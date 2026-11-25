@@ -41,9 +41,10 @@ import qualified Text.URI as URI
 renderButton cls text =
   tag "button" $ Div ("", [cls], []) [Plain [Str text]]
 
--- | Renders a question to Pandoc AST.
-renderQuestion :: Attr -> Meta -> FilePath -> Question -> Block
-renderQuestion attr meta base qst =
+-- | Renders a question to Pandoc AST. The poll related buttons (qrcode, poll,
+-- stop) need Reveal.js and are only rendered if @withPoll@ is set.
+renderQuestion :: Bool -> Attr -> Meta -> FilePath -> Question -> Block
+renderQuestion withPoll attr meta base qst =
   Div
     ( mergeAttr
         ( "",
@@ -63,9 +64,14 @@ renderQuestion attr meta base qst =
         <> renderAnswer (_qstAnswer qst)
         <> [renderButton "solve" (Text.strip $ lookupInDictionary "exam.solve-button" meta)]
         <> [renderButton "again" (Text.strip $ lookupInDictionary "exam.again-button" meta)]
-        <> [renderButton "qrcode" (Text.strip $ lookupInDictionary "exam.qrcode-button" meta)]
-        <> [renderButton "poll" (Text.strip $ lookupInDictionary "exam.poll-button" meta)]
-        <> [renderButton "stop" (Text.strip $ lookupInDictionary "exam.stop-button" meta)]
+        <> ( if withPoll
+               then
+                 [ renderButton "qrcode" (Text.strip $ lookupInDictionary "exam.qrcode-button" meta),
+                   renderButton "poll" (Text.strip $ lookupInDictionary "exam.poll-button" meta),
+                   renderButton "stop" (Text.strip $ lookupInDictionary "exam.stop-button" meta)
+                 ]
+               else []
+           )
         <> [ Div
                ("", ["score"], [])
                [ Plain
@@ -213,6 +219,6 @@ examinerFilter pandoc@(Pandoc meta _) = walkM expandQuestion pandoc
         case result of
           Left err -> throw $ InternalException $ show err
           Right question -> do
-            let q = renderQuestion attr meta base question
-            return q
+            isPage <- gets ((== Page) . layout . dispo)
+            return $ renderQuestion (not isPage) attr meta base question
     expandQuestion block = return block

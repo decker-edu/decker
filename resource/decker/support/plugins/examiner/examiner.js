@@ -121,7 +121,7 @@ function addCheckBox(exam, choice) {
   });
 }
 
-function prepareExaminer() {
+export function prepareExaminer() {
   let exams = document.querySelectorAll("div.exa-quest");
   for (let exam of exams) {
     let poll = exam.classList.contains("poll");
