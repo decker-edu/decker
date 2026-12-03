@@ -60,7 +60,8 @@ Beyond what Pandoc and Reveal.js provide, Decker offers:
 - **Three kinds of output from one source.** A deck is built as a
   [presentation](#slides) and as a [handout](#notes-handouts-and-solutions), and
   [`decker pdf`](#decker-pdf) prints it to a PDF. Pages are ordinary web pages
-  written in the same Markdown.
+  written in the same Markdown, and [`decker page-pdf`](#decker-page-pdf) prints
+  them to PDFs as well.
 - **Slide layouts.** Columns, grids, popups and fragments, see [Slide
   layout](#slide-layout).
 - **Media.** Images, videos, audio, PDFs, 3D models and iframes all use the Markdown
@@ -116,7 +117,7 @@ The tap offers three install tiers, each building on the previous one:
 Some optional features need additional programs. The `decker` tier prints a
 caveats section explaining how to add them:
 
--   PDF export of decks needs Google Chrome (`brew install --cask google-chrome`)
+-   PDF export of decks and pages needs Google Chrome (`brew install --cask google-chrome`)
 -   Rendering embedded LaTeX needs a TeX distribution (`brew install texlive`)
 -   Speech transcription needs `whisper.cpp` (`brew install whisper-cpp`)
 
@@ -359,8 +360,9 @@ The default arguments of Rsync contain `--delete`, so the destination becomes a
 deleted. To change this, set the arguments in `external-tools.rsync.arguments`,
 see [External tools](#external-tools).
 
-What is published depends on the lecture flag `-l`, see [`decker
-publish`](#decker-publish).
+What is published depends on the lecture flag `-l` and on the kinds of targets
+named after `publish`, for example `decker publish -l pdf page-pdf` for the PDFs
+of decks and pages. See [`decker publish`](#decker-publish).
 
 # Targets
 
@@ -381,8 +383,8 @@ These are the files that can be given as a target:
 
 | Source                 | File target                                          |
 |------------------------|------------------------------------------------------|
-| `unit/x-deck.md`       | `public/unit/x-deck.html`, `public/unit/x-handout.html` |
-| `unit/x-page.md`       | `public/unit/x-page.html`                            |
+| `unit/x-deck.md`       | `public/unit/x-deck.html`, `public/unit/x-handout.html`, `public/unit/x-deck.pdf` |
+| `unit/x-page.md`       | `public/unit/x-page.html`, `public/unit/x-page.pdf`  |
 | `index.md`             | `public/index.html`                                  |
 | `unit/x-quest.yaml`    | `private/unit/x-quest.html`                          |
 | `unit/x-exam.yaml`     | `private/unit/x-exam.xml`                            |
@@ -410,6 +412,29 @@ support files.
 
 Builds the handouts of all decks (`public/*-handout.html`), the question
 previews, the index page and the support files.
+
+## `> decker page-pdf`
+
+Builds all pages (drafts as well) and compiles a PDF document for each one
+(`public/*-page.pdf`). Like [`decker pdf`](#decker-pdf), it prints with a headless
+Chrome browser that loads the pages from a server, and it has the same
+requirements: Google Chrome must be installed, it does not work on Windows, and the
+port has to be free (use `-p` if it is not).
+
+A page is printed as it appears in the browser, with its print styles, on A4 paper
+unless its CSS sets an `@page` size. Backgrounds are printed. If the page contains
+math, the export waits for MathJax to finish typesetting.
+
+Unlike `decker pdf`, `page-pdf` is an ordinary target, so it can be combined with
+others, and the PDF of a single page can be built by naming it:
+
+```sh
+> decker pages page-pdf
+> decker public/exercises/sheet-01-page.pdf
+```
+
+The generated index links the PDF of a page once it exists. To publish the PDFs,
+use `decker publish page-pdf`, see [`decker publish`](#decker-publish).
 
 ## `> decker questions`
 
@@ -474,8 +499,8 @@ Builds the project and copies the directory `public/` to the configured
 destination with Rsync (see [Publishing](#publishing)). `public/manifest.json`
 lists all published files with their modification times and sizes. If no
 destination is configured, Decker prints a message and exits with status 0.
-Two modes are available, depending on whether the lecture flag `-l`
-(`--lecture`) is given.
+The lecture flag `-l` (`--lecture`) selects which documents are published. Words
+after `publish` add more kinds of targets, such as PDFs and handouts.
 
 `> decker publish`
 
@@ -602,21 +627,8 @@ deck. A message `thread killed` at the end of the run is normal, it is how the b
 gets stopped.
 
 This may well be a little time consuming, so it is best called only right
-before `decker publish`.
-
-## `> decker page-pdf`
-
-Builds all pages (drafts as well) and compiles a PDF document for each one
-(`public/*-page.pdf`), the same way as [`decker pdf`](#decker-pdf) does for decks,
-with the same requirements. A page is printed as it appears in the browser, using
-its print styles, on A4 paper unless its CSS sets an `@page` size. Math is waited
-for. To build the PDF of a single page, name it:
-
-```sh
-decker public/exercises/sheet-01-page.pdf
-```
-
-The generated index links the PDF of a page once it exists.
+before `decker publish`. `decker publish pdf` builds the PDFs and publishes them in
+one go, see [`decker publish`](#decker-publish).
 
 ## `> decker crunch`
 
