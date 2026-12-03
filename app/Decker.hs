@@ -6,7 +6,8 @@ import Control.Lens ((^.))
 import Control.Lens qualified as Control.Lens.Getter
 import Control.Monad.Extra
 import Data.Aeson (encodeFile)
-import Data.Either (rights)
+import Control.Applicative ((<|>))
+import Data.Either (partitionEithers, rights)
 import Data.IORef ()
 import Data.List
 import Data.Map.Strict qualified as Map
@@ -152,6 +153,21 @@ deckerRules = do
 
   -- Only one PDF export at a time. Chrome freezes on concurrent exports.
   chromeResource <- newResource "Chrome" 1
+  -- Exports the HTML file src in public/ to the PDF file out with export.
+  let pdfFromHtml export src out = do
+        context <- actionContext
+        meta <- getGlobalMeta
+        let PortFlag port = fromMaybe (PortFlag serverPort) $ find aPort (context ^. extra)
+        let url = serverUrl port </> makeRelative publicDir src
+        withResource chromeResource 1 $ do
+          putInfo $ "# chrome started ... (for " <> out <> ")"
+          -- Chrome loads the document from the server. Both run only while
+          -- the document is exported, unless a server is running already.
+          liftIO
+            $ withPdfServer context port
+            $ withHeadlessChrome meta
+            $ export url out chromeHost chromePort
+          putInfo $ "# chrome finished (for " <> out <> ")"
 
   want ["html"]
   addHelpSuffix "Commands:"
@@ -252,19 +268,12 @@ deckerRules = do
         exists <- doesFileExist annot
         when exists $ need [annot]
         need ["support", src]
-        context <- actionContext
-        meta <- getGlobalMeta
-        let PortFlag port = fromMaybe (PortFlag serverPort) $ find aPort (context ^. extra)
-        let url = serverUrl port </> makeRelative publicDir src
-        withResource chromeResource 1 $ do
-          putInfo $ "# chrome started ... (for " <> out <> ")"
-          -- Chrome loads the deck from the server. Both run only while the
-          -- deck is exported, unless a server is running already.
-          liftIO
-            $ withPdfServer context port
-            $ withHeadlessChrome meta
-            $ exportPdf url out chromeHost chromePort
-          putInfo $ "# chrome finished (for " <> out <> ")"
+        pdfFromHtml exportPdf src out
+    --
+    publicDir <//> "*-page.pdf" %> \out -> do
+      let src = replaceSuffix "-page.pdf" "-page.html" out
+      need ["support", src]
+      pdfFromHtml exportPagePdf src out
 
     {- publicDir <//> "*-deck.pdf" %> \out -> do
         let src = replaceSuffix "-deck.pdf" "-deck.html" out
@@ -452,6 +461,11 @@ deckerRules = do
       need ["support"]
       getDeps >>= needTargets decksPdf
   --
+  withTargetDocs "Build PDF versions of all pages (*-page.md)." $
+    phony "page-pdf" $ do
+      need ["support"]
+      getDeps >>= needTargets pagesPdf
+  --
   withTargetDocs "Copy static file to public dir." $
     phony "static-files" $ do
       deps <- getDeps
@@ -496,11 +510,13 @@ deckerRules = do
       -- putNormal $ "needing: " <> (supportDir </> deckerGitCommitId)
       unless devRun $ need [supportDir </> deckerGitCommitId]
   --
-  withTargetDocs "Publish the public dir to the configured destination using rsync." $
+  withTargetDocs "Publish the public dir to the configured destination using rsync. `decker publish pdf page-pdf handouts` also publishes deck PDFs, page PDFs and handouts." $
     phony "publish" $ do
       meta <- getGlobalMeta
       context <- actionContext
       let flags = context ^. extra
+      -- check before -l cleans out the public dir
+      extras <- either fail return $ publishExtras meta
       case lookupMeta "publish.rsync.destination" meta of
         Just (destination :: String) -> do
           if LectureFlag `elem` flags
@@ -514,10 +530,8 @@ deckerRules = do
               let pageSrcs = Map.elems $ deps ^. pages
               selected <- buildIndex (publicDir </> "index.json") meta (deckSrcs <> pageSrcs)
               let decks = calcTargets deckSuffix deckHTMLSuffix selected
-              let decksPdf = calcTargets deckSuffix deckPDFSuffix selected
               let pages' = calcTargets pageSuffix pageHTMLSuffix selected
-              need (Map.keys decks <> Map.keys pages')
-              need (Map.keys decks <> Map.keys decksPdf <> Map.keys pages')
+              need (Map.keys decks <> Map.keys pages' <> extras selected)
               createPublicManifest
               let src = publicDir ++ "/"
               liftIO $ runExternal "rsync" src destination meta
@@ -525,11 +539,43 @@ deckerRules = do
               syncChattyVectorStore meta selected
             else do
               need ["support"]
-              getDeps >>= needTargets' [decks, pages]
+              deps <- getDeps
+              needTargets' [decks, pages] deps
+              need $ extras (Map.elems $ deps ^. decks)
               createPublicManifest
               let src = publicDir ++ "/"
               liftIO $ runExternal "rsync" src destination meta
         Nothing -> putError "publish.rsync.destination not configured"
+
+-- | The extra kinds of targets that `decker publish` builds on request, as the
+-- source suffix and the target suffix.
+publishKinds :: [(String, (String, String))]
+publishKinds =
+  [ ("pdf", (deckSuffix, deckPDFSuffix)),
+    ("page-pdf", (pageSuffix, pagePDFSuffix)),
+    ("handouts", (deckSuffix, handoutHTMLSuffix))
+  ]
+
+-- | Reads `publish.include`, a list like `[pdf, handouts]` or a string like
+-- `pdf,handouts`, and returns a function that maps sources to the extra
+-- targets to publish. Fails on unknown kinds.
+publishExtras :: Meta -> Either String ([FilePath] -> [FilePath])
+publishExtras meta =
+  case partitionEithers (map lookupKind kinds) of
+    ([], suffixes) -> Right $ \sources -> concatMap (\(from, to) -> Map.keys $ calcTargets from to sources) suffixes
+    (unknown, _) ->
+      Left $
+        "publish: unknown kind(s): "
+          <> intercalate ", " unknown
+          <> ". Known kinds: "
+          <> intercalate ", " (map fst publishKinds)
+  where
+    key = "publish.include"
+    kinds =
+      fromMaybe [] $
+        (lookupMeta key meta :: Maybe [String])
+          <|> (words . map (\c -> if c == ',' then ' ' else c) <$> (lookupMeta key meta :: Maybe String))
+    lookupKind kind = maybe (Left kind) Right $ lookup kind publishKinds
 
 createPublicManifest :: Action ()
 createPublicManifest = do

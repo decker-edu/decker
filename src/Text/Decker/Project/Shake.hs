@@ -99,6 +99,14 @@ runDeckerArgs args theRules = do
       meta <- commandMeta flags
       runAgentGuide meta (AllFlag `elem` flags) topics
     ["info"] | JsonFlag `elem` flags -> commandMeta flags >>= printProjectInfo
+    -- `decker publish pdf handouts`: the words after `publish` name extra kinds
+    -- of targets to publish. They reach the publish rule as `publish.include`,
+    -- which overrides the value from decker.yaml.
+    ("publish" : kinds@(_ : _)) -> do
+      let include = MetaValueFlag "publish.include" (List.intercalate "," kinds)
+      publishContext <- initContext (flags <> [include]) meta
+      warnVersion
+      runTargets publishContext ["publish"] (want ["publish"] >> withoutActions theRules)
     otherwise -> do
       warnVersion
       runTargets context targets rules

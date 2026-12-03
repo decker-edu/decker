@@ -313,6 +313,7 @@ Without the server, these are the most common things to run:
 | `decker public/lectures/01-intro-deck.html` | Builds just one file            |
 | `decker handouts`                        | Builds the [handouts](#decker-handouts) |
 | `decker pdf`                             | Builds the [PDFs](#decker-pdf), needs Chrome |
+| `decker page-pdf`                        | Builds the [PDFs of the pages](#decker-page-pdf), needs Chrome |
 | `decker check`                           | Shows which [external programs](#decker-check) are found |
 | `decker clean`                           | [Removes](#decker-clean) everything that was generated |
 
@@ -480,16 +481,16 @@ Two modes are available, depending on whether the lecture flag `-l`
 
 :   Builds all decks and pages and copies everything in `public/`. Nothing is
     filtered: **drafts are published**, and so are all files of earlier builds. To
-    publish handouts and PDFs, build them first with `decker handouts` and `decker
-    pdf`. The Chatty vector store is not touched.
+    publish handouts and PDFs as well, name them, see below. The Chatty vector
+    store is not touched.
 
 `> decker publish -l`
 
 :   *Lecture publishing.* Removes `public/`, `private/` and `chatty/` first and
     then builds only the search index and the decks and pages that are not drafts.
     A draft is a document with `draft: true` or `lecture.status: draft`. Handouts
-    and PDFs are not built, so with the default Rsync arguments they disappear from
-    the destination. The value of the `lecture.status` meta variable controls what
+    and PDFs are not built unless you name them (see below), so with the default
+    Rsync arguments they disappear from the destination. The value of the `lecture.status` meta variable controls what
     is published:
 
     - `draft` --- the document is not published.
@@ -499,6 +500,29 @@ Two modes are available, depending on whether the lecture flag `-l`
 
     If a vector store is configured, it is synced as well, see
     [Vector store](#vector-store).
+
+`> decker publish [KIND ...]`
+
+:   *Extra targets.* The words after `publish` name additional kinds of targets
+    that are built and published together with the decks and pages:
+
+    - `pdf` --- the PDF version of each deck (`*-deck.pdf`).
+    - `page-pdf` --- the PDF version of each page (`*-page.pdf`).
+    - `handouts` --- the handout of each deck (`*-handout.html`).
+
+    The extras are built for the same documents as the HTML: for all decks and
+    pages without `-l`, for those that are not drafts with `-l`. They are built before Rsync
+    runs. An unknown kind stops the command before anything is removed or copied.
+
+    ```sh
+    decker publish -l pdf             # lecture publishing, with PDFs
+    decker publish -l page-pdf        # lecture publishing, with PDFs of the pages
+    decker publish handouts pdf       # everything, with handouts and PDFs
+    ```
+
+    To make extras the default for a project, set `publish.include` in
+    `decker.yaml`. Kinds named on the
+    command line replace that list.
 
 # Commands
 
@@ -579,6 +603,20 @@ gets stopped.
 
 This may well be a little time consuming, so it is best called only right
 before `decker publish`.
+
+## `> decker page-pdf`
+
+Builds all pages (drafts as well) and compiles a PDF document for each one
+(`public/*-page.pdf`), the same way as [`decker pdf`](#decker-pdf) does for decks,
+with the same requirements. A page is printed as it appears in the browser, using
+its print styles, on A4 paper unless its CSS sets an `@page` size. Math is waited
+for. To build the PDF of a single page, name it:
+
+```sh
+decker public/exercises/sheet-01-page.pdf
+```
+
+The generated index links the PDF of a page once it exists.
 
 ## `> decker crunch`
 
@@ -1448,6 +1486,12 @@ See [rendering](wiki:Rendering_(computer_graphics)).
 `publish.rsync.destination`
 :   The target of `decker publish`, for example `user@example.org:/var/www/course/`.
     To change the options of `rsync`, set `external-tools.rsync.arguments`.
+
+`publish.include`
+:   A list of extra kinds of targets that `decker publish` builds and publishes:
+    `pdf`, `page-pdf`, `handouts`. For example `publish: {include: [pdf]}`. Kinds named on the
+    command line (`decker publish pdf`) replace this list. See [`decker
+    publish`](#decker-publish).
 
 `runtime-path-variables`
 :   A list of keys whose values are paths of files needed when a document is

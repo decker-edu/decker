@@ -81,6 +81,7 @@ and the `meta-data` files of the front matter.
 | `watch.exclude`        | Glob patterns that do not trigger a rebuild                  |
 | `strict`               | Like `--strict` on every build                               |
 | `publish.rsync.destination` | Target of `decker publish`                              |
+| `publish.include`     | Extra targets for `decker publish`: `pdf`, `page-pdf`, `handouts` |
 | `bibliography`, `csl`  | Bibliography file and citation style (`decker agent-guide decks`) |
 | `draft`                | Leaves the document out of the search index, `publish --lecture` and `decker chatty`. It is still built |
 | `reveal.width`, `reveal.height` | Slide size, 1280 by 720 by default. All of `reveal` goes to Reveal.js |

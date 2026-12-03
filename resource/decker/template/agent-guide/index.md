@@ -112,7 +112,9 @@ Run these only when the user asks for exactly that:
 
 - `decker publish` copies `public/` to the configured destination, drafts
   included, and deletes what else is there. `decker publish -l` also removes
-  `public/` and `private/` first and syncs the Chatty vector store.
+  `public/` and `private/` first and syncs the Chatty vector store. Extra words
+  add targets: `decker publish -l pdf page-pdf handouts` also publishes deck PDFs, page PDFs
+  and handouts.
 - `decker chatty` syncs the project to the Chatty vector store. With
   `--prune-files` it deletes files in the OpenAI project.
 
@@ -130,6 +132,7 @@ also the build caches. Both are safe, but the next build takes longer.
 | Build one kind of document           | `decker --strict decks` (or `pages`, `handouts`, `questions`) |
 | Build Moodle XML                     | `decker --strict moodle-xml`                     |
 | Build PDFs of all decks (needs Chrome) | `decker pdf`, on a free port: `decker pdf -p <port>` |
+| Build PDFs of all pages (needs Chrome) | `decker page-pdf`, one page: `decker public/<path>-page.pdf` |
 | Serve `public/` for a layout check   | `decker serve -p <free port>` (in the background, builds nothing) |
 | Project facts as JSON                | `decker info --json`                             |
 | One guide topic / everything         | `decker agent-guide <topic>` / `--all`           |

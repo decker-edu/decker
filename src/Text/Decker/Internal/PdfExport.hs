@@ -18,7 +18,7 @@ import Data.Text (unpack)
 import Network.Socket (withSocketsDo)
 import Network.WebSockets qualified as WS
 import Network.Wreq
-import Prelude (Bool (..), Either (..), IO, Int, Maybe (..), Show, String, putStrLn, return, show, ($), (&&), (+), (++), (.), (/=), (==))
+import Prelude (Bool (..), Double, Either (..), IO, Int, Maybe (..), Show, String, concat, putStrLn, return, show, ($), (&&), (+), (++), (.), (/=), (==))
 
 -- This listens to a websocket recieving all messages until a message fullfills the check.
 -- Then it returns the data calculated by the check function
@@ -44,6 +44,59 @@ waitForMessageEither check last conn = do
         Right x -> do
             waitForMessageEither check x conn
 
+-- How a kind of document is exported: what to append to its URL, the
+-- JavaScript function that resolves once the document is ready to print, and
+-- the parameters for Page.printToPDF.
+data PdfStyle = PdfStyle
+    { pdfUrlSuffix :: String
+    , pdfReadyFunction :: String
+    , pdfPrintParams :: [Pair]
+    }
+
+-- A Reveal.js deck. Reveal lays out the slides for printing with `?print-pdf`
+-- and fires `pdf-ready` on `.reveal` when it is done.
+-- NOTE: The ready function freezes on documents that are not Reveal.js decks.
+deckPdfStyle :: PdfStyle
+deckPdfStyle =
+    PdfStyle
+        { pdfUrlSuffix = "?print-pdf#/"
+        , pdfReadyFunction = "() => { return new Promise((resolve) => { let reveal = document.querySelector(\".reveal\"); while(reveal === null) {reveal = document.querySelector(\".reveal\")}; reveal.addEventListener(\"pdf-ready\", () => { resolve(); }); }); }"
+        , pdfPrintParams = ["displayHeaderFooter" .= False, "preferCSSPageSize" .= True]
+        }
+
+-- A page (*-page.html). It is printed as it is, on A4 unless its CSS sets an
+-- @page size. The ready function waits for the fonts and, if the page contains
+-- math, for MathJax to finish the initial typesetting. MathJax is waited for at
+-- most 10 seconds to appear and 30 seconds to typeset, so a page whose MathJax
+-- fails to load is still exported.
+pagePdfStyle :: PdfStyle
+pagePdfStyle =
+    PdfStyle
+        { pdfUrlSuffix = ""
+        , pdfReadyFunction =
+            concat
+                [ "async () => {"
+                , -- never resolve in contexts left over from the blank tab
+                  "  if (location.protocol === 'about:') return new Promise(() => {});"
+                , "  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));"
+                , "  const mathjax = () => window.MathJax && window.MathJax.startup && window.MathJax.startup.promise;"
+                , "  await document.fonts.ready;"
+                , "  if (document.querySelector('.math')) {"
+                , "    const deadline = Date.now() + 10000;"
+                , "    while (!mathjax() && Date.now() < deadline) await sleep(100);"
+                , "    if (mathjax()) await Promise.race([window.MathJax.startup.promise, sleep(30000)]);"
+                , "  }"
+                , "}"
+                ]
+        , pdfPrintParams =
+            [ "displayHeaderFooter" .= False
+            , "preferCSSPageSize" .= True
+            , "printBackground" .= True
+            , "paperWidth" .= (8.27 :: Double)
+            , "paperHeight" .= (11.69 :: Double)
+            ]
+        }
+
 -- This method exports the given revealJS page found at baseUrl to a file specified by out.
 -- For the exporting a connection to a chrome remote debugging port at chromeHost:chromePort is used.
 -- Chrome freezes on concurrent exports, so callers have to run only one export at a time.
@@ -51,8 +104,15 @@ waitForMessageEither check last conn = do
 -- A description of the chrome debugging API can be found here:
 -- https://chromedevtools.github.io/devtools-protocol/ or https://github.com/ChromeDevTools/devtools-protocol/?tab=readme-ov-file
 exportPdf :: String -> String -> String -> Int -> IO ()
-exportPdf baseUrl out chromeHost chromePort = do
-    let url = baseUrl ++ "?print-pdf#/"
+exportPdf = exportPdfWith deckPdfStyle
+
+-- Exports the page (*-page.html) found at baseUrl to the file out, like 'exportPdf'.
+exportPagePdf :: String -> String -> String -> Int -> IO ()
+exportPagePdf = exportPdfWith pagePdfStyle
+
+exportPdfWith :: PdfStyle -> String -> String -> String -> Int -> IO ()
+exportPdfWith style baseUrl out chromeHost chromePort = do
+    let url = baseUrl ++ pdfUrlSuffix style
     putStrLn $ "[PDF-Export] [" ++ url ++ "] Creating new tab!"
     -- Create a new chrome tab with page `about:blank` loaded.
     -- NOTE: You need to load here another page than the one you want to export.
@@ -65,7 +125,7 @@ exportPdf baseUrl out chromeHost chromePort = do
             get ("http://" ++ chromeHost ++ ":" ++ show chromePort ++ "/json/activate/" ++ id)
 
             putStrLn $ "[PDF-Export] [" ++ url ++ "] Open websocket connection at '" ++ chromeHost ++ ":" ++ show chromePort ++ "/devtools/page/" ++ id ++ "'!"
-            pdfData <- withSocketsDo $ WS.runClient chromeHost chromePort ("/devtools/page/" ++ id) $ exportPdfWebsocketHandler url id
+            pdfData <- withSocketsDo $ WS.runClient chromeHost chromePort ("/devtools/page/" ++ id) $ exportPdfWebsocketHandler style url id
             putStrLn $ "[PDF-Export] [" ++ url ++ "] Closing websocket connection at '" ++ chromeHost ++ ":" ++ show chromePort ++ "/devtools/page/" ++ id ++ "'!"
 
             get ("http://" ++ chromeHost ++ ":" ++ show chromePort ++ "/json/close/" ++ id)
@@ -84,8 +144,8 @@ exportPdf baseUrl out chromeHost chromePort = do
 
 -- Chrome remote debugging websocket pdf export connection handling function.
 -- This function handles a websocket connection to export the given url using the chrome tab (targetId).
-exportPdfWebsocketHandler :: String -> String -> WS.ClientApp (Maybe String)
-exportPdfWebsocketHandler url targetID conn = do
+exportPdfWebsocketHandler :: PdfStyle -> String -> String -> WS.ClientApp (Maybe String)
+exportPdfWebsocketHandler style url targetID conn = do
     let mId = 1
     connectionData <- establishConnection targetID mId conn -- one message
     putStrLn $ "[PDF-Export] [" ++ url ++ "] Websocket connected to target tab!"
@@ -98,9 +158,9 @@ exportPdfWebsocketHandler url targetID conn = do
             nextExecContext <- navigateToSite frameId url sessionId mId conn -- one message
             putStrLn $ "[PDF-Export] [" ++ url ++ "] Chrome navigated to site!"
             let mId = 6
-            nextMessageId <- waitForPdfReady (nextExecContext : executionContexts) sessionId mId conn
+            nextMessageId <- waitForPdfReady (pdfReadyFunction style) (nextExecContext : executionContexts) sessionId mId conn
             putStrLn $ "[PDF-Export] [" ++ url ++ "] Side ready for pdf export!"
-            result <- websocketRequestPdf sessionId nextMessageId conn
+            result <- websocketRequestPdf (pdfPrintParams style) sessionId nextMessageId conn
             putStrLn $ "[PDF-Export] [" ++ url ++ "] PDF data received!"
             return result
         _ -> return Nothing
@@ -208,12 +268,12 @@ navigateToSite frameId url sessionId mId conn = do
     waitForMessage (loadEventFired sessionId) conn
     return newContext
 
--- Waits for the pdf to become ready to render. This executes a message in all executionContexts and waits for the first function to return.
+-- Waits for the pdf to become ready to render. This executes the ready function in all executionContexts and waits for the first function to return.
 -- This therefore makes count executionContexts + 1 requests
 -- Returns the next message ID.
--- NOTE: This message may freeze on non revealJS websites!
-waitForPdfReady :: [(Int, String)] -> String -> Int -> WS.ClientApp Int
-waitForPdfReady executionContextId sessionId requestCounter conn = do
+-- NOTE: This may freeze if the ready function never resolves (see 'deckPdfStyle').
+waitForPdfReady :: String -> [(Int, String)] -> String -> Int -> WS.ClientApp Int
+waitForPdfReady jsWaitForReadyFunction executionContextId sessionId requestCounter conn = do
     -- Sends a function to be executed to all execution contexts and then waits for the first to finish
     messagesSend <- sendWaitForReadyMessage executionContextId sessionId requestCounter conn
     (expectedId, executionContextId, frameId, message) <- waitForMessage (messageResponses messagesSend) conn
@@ -228,7 +288,6 @@ waitForPdfReady executionContextId sessionId requestCounter conn = do
   where
     sendWaitForReadyMessage :: [(Int, String)] -> String -> Int -> WS.ClientApp [(Int, Int, String)]
     sendWaitForReadyMessage ((executionContextId, frameId) : remainder) sessionId mId conn = do
-        let jsWaitForReadyFunction :: String = "() => { return new Promise((resolve) => { let reveal = document.querySelector(\".reveal\"); while(reveal === null) {reveal = document.querySelector(\".reveal\")}; reveal.addEventListener(\"pdf-ready\", () => { resolve(); }); }); }"
         let jsonMessage = AE.encode (object ["method" .= ("Runtime.callFunctionOn" :: String), "params" .= object ["functionDeclaration" .= jsWaitForReadyFunction, "executionContextId" .= executionContextId, "returnByValue" .= True, "awaitPromise" .= True, "userGesture" .= True], "id" .= mId, "sessionId" .= sessionId])
 
         WS.sendTextData conn jsonMessage
@@ -244,9 +303,9 @@ pdfResponsePdfParser :: Object -> Parser String
 pdfResponsePdfParser obj = obj .: "data"
 
 -- Requests the pdf and returns it as base64 string
-websocketRequestPdf :: String -> Int -> WS.ClientApp (Maybe String)
-websocketRequestPdf sessionId requestCounter conn = do
-    let pagePrintPdf = AE.encode (object ["method" .= ("Page.printToPDF" :: String), "params" .= object ["displayHeaderFooter" .= False, "preferCSSPageSize" .= True], "id" .= requestCounter, "sessionId" .= sessionId])
+websocketRequestPdf :: [Pair] -> String -> Int -> WS.ClientApp (Maybe String)
+websocketRequestPdf printParams sessionId requestCounter conn = do
+    let pagePrintPdf = AE.encode (object ["method" .= ("Page.printToPDF" :: String), "params" .= object printParams, "id" .= requestCounter, "sessionId" .= sessionId])
     WS.sendTextData conn pagePrintPdf
 
     pdfResponse <- waitForMessage (messageResponse requestCounter) conn
