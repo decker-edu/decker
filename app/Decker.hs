@@ -22,7 +22,6 @@ import System.FilePath.Glob qualified as Glob
 
 -- import System.FilePath.Posix
 
-import Network.Socket.Wait (wait)
 import Path (parseRelDir)
 import Path.IO (copyDirRecur)
 import System.Directory (makeRelativeToCurrentDirectory)
@@ -42,6 +41,7 @@ import Text.Decker.Internal.External (
  )
 import Text.Decker.Internal.Helper
 import Text.Decker.Internal.Meta
+import Text.Decker.Internal.PdfBrowser (chromeHost, chromePort, withHeadlessChrome, withPdfServer)
 import Text.Decker.Internal.PdfExport
 import Text.Decker.Project.ActionContext (Flags (LectureFlag, PortFlag, ProjectDirFlag), actionContext, extra)
 import Text.Decker.Project.Glob (fastGlobFiles')
@@ -150,10 +150,7 @@ deckerRules = do
   transient <- liftIO transientDir
   devRun <- liftIO isDevelopmentRun
 
-  -- Create websocket lock to only let one thread at a time open a websocket connection to chrome.
-  -- As for now requesting more pdfs concurrently breaks and all but one pdf generation thread freezes.
-  websocketLock <- liftIO newEmptyMVar
-
+  -- Only one PDF export at a time. Chrome freezes on concurrent exports.
   chromeResource <- newResource "Chrome" 1
 
   want ["html"]
@@ -202,24 +199,6 @@ deckerRules = do
       need ["support", "questions"]
       getDeps >>= needTargets' [pages]
   --
-  phony "pdf-start" $ do
-    need ["support"]
-    meta <- do getGlobalMeta
-
-    -- start chrome in a seperate thread
-    chromeId <- liftIO $ do
-      forkIO $ runExternal "chromeheadless" "9222" "" meta
-    liftIO $ putStrLn "Started external chrome browser"
-    -- Wait for the chrome remote debugging service to become reachable
-    liftIO $ wait "127.0.0.1" 9222
-    -- Save our chrome thread id into our lock to
-    -- later clean it up and signal the pdf generation process,
-    -- that chrome is ready to accept connections
-    liftIO $ putMVar websocketLock chromeId
-
-    getDeps >>= needTargets decksPdf
-  --
-
   --
   withTargetDocs "Compile global search index." $
     phony "search-index" $ do
@@ -272,13 +251,19 @@ deckerRules = do
         -- files existence with the Shake function `doesFileExist`.
         exists <- doesFileExist annot
         when exists $ need [annot]
-        need [src]
+        need ["support", src]
         context <- actionContext
+        meta <- getGlobalMeta
         let PortFlag port = fromMaybe (PortFlag serverPort) $ find aPort (context ^. extra)
         let url = serverUrl port </> makeRelative publicDir src
         withResource chromeResource 1 $ do
           putInfo $ "# chrome started ... (for " <> out <> ")"
-          liftIO $ exportPdf url out "127.0.0.1" 9222 websocketLock
+          -- Chrome loads the deck from the server. Both run only while the
+          -- deck is exported, unless a server is running already.
+          liftIO
+            $ withPdfServer context port
+            $ withHeadlessChrome meta
+            $ exportPdf url out chromeHost chromePort
           putInfo $ "# chrome finished (for " <> out <> ")"
 
     {- publicDir <//> "*-deck.pdf" %> \out -> do
@@ -464,12 +449,8 @@ deckerRules = do
   --
   withTargetDocs "Build PDF versions of all decks (*-deck.md)." $
     phony "pdf" $ do
-      need ["pdf-start"]
-
-      -- Stop chrome after all documents are exported using the saved chrome thread id.
-      -- This produces errors in the log but cleans up quite nicely ;)
-      chromeId <- liftIO $ takeMVar websocketLock
-      liftIO $ killThread chromeId
+      need ["support"]
+      getDeps >>= needTargets decksPdf
   --
   withTargetDocs "Copy static file to public dir." $
     phony "static-files" $ do
