@@ -514,10 +514,10 @@ deckerRules = do
               let pageSrcs = Map.elems $ deps ^. pages
               selected <- buildIndex (publicDir </> "index.json") meta (deckSrcs <> pageSrcs)
               let decks = calcTargets deckSuffix deckHTMLSuffix selected
-              -- let decksPdf = calcTargets deckSuffix deckPDFSuffix selected
+              let decksPdf = calcTargets deckSuffix deckPDFSuffix selected
               let pages' = calcTargets pageSuffix pageHTMLSuffix selected
               need (Map.keys decks <> Map.keys pages')
-              -- need (Map.keys decks <> Map.keys decksPdf <> Map.keys pages')
+              need (Map.keys decks <> Map.keys decksPdf <> Map.keys pages')
               createPublicManifest
               let src = publicDir ++ "/"
               liftIO $ runExternal "rsync" src destination meta
