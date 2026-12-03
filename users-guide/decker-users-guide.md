@@ -2757,14 +2757,16 @@ The classes below select where content appears. They only work on level-1 and
 level-2 headings, and apply to the whole slide or block. **On divs, spans and images
 they have no effect, and the content appears everywhere.**
 
-| Class       | Deck              | Handout |
-|-------------|-------------------|---------|
-| `.deck`     | yes               | no      |
-| `.handout`  | no                | yes     |
-| `.comment`  | no                | no      |
-| `.notes`    | as speaker notes  | no      |
+| Class       | Deck              | Handout | Chatty |
+|-------------|-------------------|---------|--------|
+| `.deck`     | yes               | no      | yes    |
+| `.handout`  | no                | yes     | yes    |
+| `.comment`  | no                | no      | no     |
+| `.notes`    | as speaker notes  | no      | yes    |
 
-A fenced code block with the class `.comment` is removed everywhere, too.
+A fenced code block with the class `.comment` is removed everywhere, too. The
+Markdown for [Chatty](#chatty) leaves out *everything* with the class `.comment`,
+also divs, spans and the headings of pages.
 
 ``` {.markdown .decker-example file="selection-deck.md"}
 ---
@@ -3569,6 +3571,11 @@ If a vector store is configured (meta variable `chatty.vector-store-id:`),
 deck and page and syncs it to the store. The exact same filtering is applied: drafts
 never reach the store, and for `upcoming` lectures the `.solution` content is
 stripped before upload. Plain `decker publish` does not touch the store.
+
+Chatty sees what students can see. The Markdown keeps content marked `.deck` and
+`.handout` and the speaker notes, which are part of the published deck. It leaves
+out all content with the class `.comment`: slides, blocks, fenced code blocks, divs
+and spans, in decks and in pages.
 
 To keep a document published while excluding its generated Markdown from
 Chatty, set the following in its YAML front matter:

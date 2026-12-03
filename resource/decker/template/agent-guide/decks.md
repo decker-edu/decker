@@ -118,12 +118,12 @@ Appears after a click.
 These classes only work on level-1 and level-2 headings. On divs, spans and images
 they do nothing, and the content appears everywhere.
 
-| Class      | Deck          | Handout |
-|------------|---------------|---------|
-| `.deck`    | yes           | no      |
-| `.handout` | no            | yes     |
-| `.comment` | no            | no      |
-| `.notes`   | speaker notes | no      |
+| Class      | Deck          | Handout | Chatty |
+|------------|---------------|---------|--------|
+| `.deck`    | yes           | no      | yes    |
+| `.handout` | no            | yes     | yes    |
+| `.comment` | no            | no      | no     |
+| `.notes`   | speaker notes | no      | yes    |
 
 `# Heading {.notes}` becomes the notes of the slide before it. A `::: notes` div is
 also a speaker note, but it stays visible in handouts. `[text]{.notes}` stays on the
@@ -146,6 +146,10 @@ Not shown in the deck.
 
 Pages have no slides, so none of this applies there: the classes, `. . .` and
 `columns-N-M` do nothing and the content stays visible.
+
+The Markdown in `chatty/` (for the Chatty vector store) leaves out everything with
+`.comment`, also code blocks, divs, spans and headings in pages. Put nothing there
+that students must not see unless it is marked `.comment`.
 
 ## Icons and macros
 

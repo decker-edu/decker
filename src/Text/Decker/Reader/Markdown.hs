@@ -32,7 +32,7 @@ import Text.Decker.Filter.Macro
 import Text.Decker.Filter.Paths
 import Text.Decker.Filter.Poll
 import Text.Decker.Filter.Quiz
-import Text.Decker.Filter.Select (dropSolutionContent, filterSelectedSlides)
+import Text.Decker.Filter.Select (chattyContent, filterSelectedSlides)
 import Text.Decker.Filter.ShortLink
 import Text.Decker.Filter.Template (expandTemplateMacros)
 import Text.Decker.Internal.Common
@@ -143,9 +143,10 @@ readMarkdownFile globalMeta path = readMarkdownFile' globalMeta path path
 
 -- | (Re)generates the annotated chatty markdown for the given source documents
 -- (decks and pages), one file per source. Each source is read with all includes
--- expanded and its meta merged with the global meta, then the publishing filter
--- is applied (dropping solution slides and boxes for upcoming lectures, see
--- 'dropSolutionContent') before the document is written to @chatty\/<source>.md@.
+-- expanded and its meta merged with the global meta, then the chatty filter is
+-- applied (dropping @.comment@ content and, for upcoming lectures, solution
+-- slides and boxes, see 'chattyContent') before the document is written to
+-- @chatty\/<source>.md@.
 -- Drafts are expected to have been excluded from the input list by the caller.
 -- Sources with @chatty.exclude: true@ in their merged metadata are skipped.
 -- Used by `decker publish` and `decker chatty` to populate the directory synced
@@ -157,7 +158,7 @@ generateChattyMarkdown globalMeta = mapM_ generate
       pandoc <- readMarkdownFile globalMeta path
       Pandoc mergedMeta _ <- mergeDocumentMeta globalMeta pandoc
       unless (lookupMetaOrElse False "chatty.exclude" mergedMeta) $
-        inlineMediaSources (dropSolutionContent mergedMeta pandoc)
+        inlineMediaSources (chattyContent mergedMeta pandoc)
           >>= writeToMarkdownFile path "chatty" path
 
 -- | Inlines the source of external media that the slides show rendered or as
