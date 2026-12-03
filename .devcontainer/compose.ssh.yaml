@@ -1,0 +1,16 @@
+# Added by `agent` when the host has an ssh agent: git over ssh to GitHub with
+# keys that stay on the host. AGENT_SSH_SOCK is the host-side socket
+# (OrbStack / Docker Desktop: their magic /run/host-services path; native
+# Linux: $SSH_AUTH_SOCK), AGENT_KNOWN_HOSTS the host's known_hosts.
+services:
+  dev:
+    environment:
+      SSH_AUTH_SOCK: /run/host-services/ssh-auth.sock
+    volumes:
+      - type: bind
+        source: ${AGENT_SSH_SOCK}
+        target: /run/host-services/ssh-auth.sock
+      - type: bind
+        source: ${AGENT_KNOWN_HOSTS}
+        target: /home/dev/.ssh/known_hosts
+        read_only: true

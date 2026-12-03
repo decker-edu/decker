@@ -1,96 +1,112 @@
-# Dev container image for developing Decker.
+# Container for coding agents (Claude Code, Codex, Gemini CLI) on this repo,
+# and for developing Decker in general. The container is the sandbox: agents
+# see only the mounted repo, reach the network only through a domain
+# allowlist (see egress-init), and keep their logins in named volumes. Build
+# and run it through `.devcontainer/agent`.
 #
-# Provides the full Haskell toolchain (GHC 9.8.4 to match stack resolver
-# lts-23.28), plus the native tools Decker shells out to at runtime
-# (sassc, graphviz, gnuplot, plantuml, pdflatex/xelatex, pdf2svg, ffmpeg,
-# d2, rsync, headless chrome, mermaid). Node + Claude Code are layered on
-# top via devcontainer features / the post-create script; the
-# Node-dependent tools (mermaid-cli, headless chrome) are installed there
-# too, see post-create.sh.
+# Same sandbox as we1-ng/.devcontainer and graders/.devcontainer, plus the
+# Haskell toolchain (GHC 9.8.4 for stack resolver lts-23.28, stack, HLS) and
+# the native tools Decker shells out to (see external-tools in
+# resource/decker/template/default.yaml).
+FROM debian:trixie-slim
 
-FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
+# GHC that matches the stack resolver in stack.yaml.
+ARG GHC_VERSION=9.8.4
+# Node major for mermaid-cli and the npm-installed agent CLIs.
+ARG NODE_MAJOR=26
+# Which agent CLIs to install (any of: claude codex gemini).
+ARG AGENTS="claude codex gemini"
+# The agent user's ids. `agent` passes the host user's on native Linux Docker,
+# so files it writes in the bind-mounted repo belong to that user. Under
+# OrbStack / Docker Desktop, ownership is mapped and 1000 is fine.
+ARG DEV_UID=1000
+ARG DEV_GID=1000
+# `agent update` sets this to the current time, so the layers below it are
+# rebuilt with the newest Node, d2, mermaid-cli and agent CLIs.
+ARG REFRESH=0
 
-# --- System dependencies -----------------------------------------------------
-# Build-time deps for GHC/HLS (build-essential, libgmp, libffi, libncurses,
-# zlib) and Decker's runtime tools:
-#   sassc, graphviz (dot), gnuplot, rsync, zip, pdf2svg, ffmpeg
-#   default-jre-headless + plantuml    -> "plantuml" renderer
-#   texlive-xetex                      -> xelatex, used by the PDF page/handout writer
-#   texlive-latex-recommended/-extra,
-#   texlive-fonts-recommended, lmodern -> pdflatex renderer + fonts/packages
-#     pulled in by pandoc's default LaTeX template
-RUN export DEBIAN_FRONTEND=noninteractive \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends \
-        build-essential \
-        curl \
-        git \
-        pkg-config \
-        libffi-dev \
-        libffi8 \
-        libgmp-dev \
-        libgmp10 \
-        libncurses-dev \
-        libtinfo6 \
-        zlib1g-dev \
-        libbz2-dev \
-        sassc \
-        graphviz \
-        gnuplot \
-        rsync \
-        unzip \
-        zip \
-        locales \
-        default-jre-headless \
-        plantuml \
-        texlive-xetex \
-        texlive-latex-recommended \
-        texlive-latex-extra \
-        texlive-fonts-recommended \
-        lmodern \
-        pdf2svg \
-        ffmpeg \
-    && sed -i 's/# de_DE.UTF-8 UTF-8/de_DE.UTF-8 UTF-8/' /etc/locale.gen \
-    && sed -i 's/# en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
-    && locale-gen \
-    && rm -rf /var/lib/apt/lists/*
+ENV LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 
-# d2 (diagram renderer). Installed from upstream's release assets rather
-# than apt (not packaged for Ubuntu); the install script picks the right
-# arch, including arm64.
-RUN curl -fsSL https://d2lang.com/install.sh | sh -s -- --force
+# Build deps of GHC and Decker's Haskell dependencies; Decker's external tools
+#   sassc, graphviz (dot), gnuplot, plantuml, pdf2svg, ffmpeg, rsync,
+#   xelatex (PDF pages/handouts), pdflatex + fonts/packages of pandoc's
+#   LaTeX template, chromium (`chrome`, and the browser behind mermaid-cli);
+# and the sandbox's own plumbing.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential pkg-config libffi-dev libgmp-dev libncurses-dev zlib1g-dev libbz2-dev \
+      sassc graphviz gnuplot-nox plantuml pdf2svg ffmpeg \
+      texlive-xetex texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended lmodern \
+      chromium fonts-dejavu-core \
+      ca-certificates curl jq less procps unzip xz-utils zip ripgrep \
+      git make rsync openssh-client netcat-openbsd \
+      iptables tinyproxy \
+  && rm -rf /var/lib/apt/lists/*
 
-# Decker's Markdown parser expects a UTF-8 locale (umlauts).
-ENV LANG=en_US.UTF-8 \
-    LC_ALL=en_US.UTF-8
+# Decker calls the browser `chrome` on Linux. Without user namespaces (Docker's
+# seccomp profile, no-new-privileges) Chromium's own sandbox can't start; the
+# container is the sandbox.
+RUN ln -s /usr/bin/chromium /usr/local/bin/chrome \
+  && echo 'export CHROMIUM_FLAGS="$CHROMIUM_FLAGS --no-sandbox"' > /etc/chromium.d/agent-no-sandbox
 
-# Ubuntu only ships "chromium" as a snap-only transitional package (no real
-# deb, on any arch), which doesn't work in a plain container. Headless
-# Chrome is instead provisioned in post-create.sh via Playwright, whose
-# Chromium build (unlike Google Chrome / Puppeteer's default download) is
-# available for linux-arm64 as well as amd64. These vars make that
-# Playwright-installed browser double as both `mmdc`'s (mermaid-cli) and
-# decker's `chrome` external tool, and stop mermaid-cli from trying (and,
-# on arm64, failing) to download its own copy.
+RUN groupadd --non-unique --gid "$DEV_GID" dev \
+  && useradd --create-home --shell /bin/bash --non-unique --uid "$DEV_UID" --gid "$DEV_GID" dev \
+  && install -d -o dev -g dev /home/dev/.claude /home/dev/.codex /home/dev/.gemini /home/dev/.ssh \
+       /home/dev/.stack
+
+# GHC, cabal, stack and HLS from ghcup, in the agent user's home. stack uses
+# that GHC (system-ghc) instead of downloading its own, so the build and HLS
+# use the same compiler. Global stack config in /etc, because ~/.stack is a
+# volume (compose.yaml).
+USER dev
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://get-ghcup.haskell.org \
+    | BOOTSTRAP_HASKELL_NONINTERACTIVE=1 \
+      BOOTSTRAP_HASKELL_GHC_VERSION="$GHC_VERSION" \
+      BOOTSTRAP_HASKELL_INSTALL_STACK=1 \
+      BOOTSTRAP_HASKELL_INSTALL_HLS=1 \
+      BOOTSTRAP_HASKELL_INSTALL_NO_STACK_HOOK=1 \
+      sh \
+  && /home/dev/.ghcup/bin/ghcup gc --cache --tmpdirs
+USER root
+RUN mkdir -p /etc/stack && printf 'system-ghc: true\ninstall-ghc: false\n' > /etc/stack/config.yaml
+
+# Every ssh connection (git over ssh) goes through the filtering proxy.
+COPY ssh_config /etc/ssh/ssh_config.d/50-agent-proxy.conf
+COPY agent-domains.txt /etc/agent/agent-domains.txt
+COPY egress-init /usr/local/sbin/egress-init
+
+# Node from nodejs.org: Debian's is too old for NODE_USE_ENV_PROXY, so Node
+# tools wouldn't use the proxy.
+RUN set -eu; echo "refresh ${REFRESH}" >/dev/null; \
+    case "$(dpkg --print-architecture)" in arm64) arch=arm64 ;; amd64) arch=x64 ;; esac; \
+    base="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x"; \
+    file=$(curl -fsSL "$base/SHASUMS256.txt" | awk -v a="linux-$arch.tar.xz" '$2 ~ a"$" {print $2}'); \
+    test -n "$file" || { echo "node: no linux-$arch build in $base" >&2; exit 1; }; \
+    curl -fsSLO "$base/$file"; \
+    curl -fsSL "$base/SHASUMS256.txt" | grep " $file\$" | sha256sum -c -; \
+    tar -xJf "$file" -C /usr/local --strip-components=1 --no-same-owner; rm "$file"
+
+# d2 (diagram renderer), not packaged for Debian.
+RUN set -eu; echo "refresh ${REFRESH}" >/dev/null; \
+    arch=$(dpkg --print-architecture); \
+    url=$(curl -fsSL https://api.github.com/repos/terrastruct/d2/releases/latest \
+      | jq -r --arg a "linux-$arch.tar.gz" '.assets[] | select(.name | endswith($a)) | .browser_download_url' | head -n1); \
+    test -n "$url" || { echo "d2: no linux-$arch build" >&2; exit 1; }; \
+    mkdir /tmp/d2 && curl -fsSL "$url" | tar -xz -C /tmp/d2 --strip-components=1; \
+    install -m 755 /tmp/d2/bin/d2 /usr/local/bin/d2; rm -rf /tmp/d2
+
+# mermaid-cli (`mmdc`), on Debian's chromium instead of puppeteer's download.
 ENV PUPPETEER_SKIP_DOWNLOAD=true \
-    PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chrome
+    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
-# --- Haskell toolchain (as the non-root user) --------------------------------
-USER vscode
+# Agent CLIs. Claude Code's own updater is off (DISABLE_AUTOUPDATER in
+# compose.yaml): updates come from `agent update`, like everything else here.
+RUN set -eu; echo "refresh ${REFRESH}" >/dev/null; \
+    case " $AGENTS " in *" claude "*) su dev -c 'curl -fsSL https://claude.ai/install.sh | bash' ;; esac; \
+    pkgs="@mermaid-js/mermaid-cli"; \
+    case " $AGENTS " in *" codex "*) pkgs="$pkgs @openai/codex" ;; esac; \
+    case " $AGENTS " in *" gemini "*) pkgs="$pkgs @google/gemini-cli" ;; esac; \
+    npm install -g --no-fund --no-audit $pkgs; \
+    npm cache clean --force
 
-ENV BOOTSTRAP_HASKELL_NONINTERACTIVE=1 \
-    BOOTSTRAP_HASKELL_GHC_VERSION=9.8.4 \
-    BOOTSTRAP_HASKELL_INSTALL_STACK=1 \
-    BOOTSTRAP_HASKELL_INSTALL_HLS=1 \
-    BOOTSTRAP_HASKELL_ADJUST_BASHRC=1
-
-# ghcup installs GHC 9.8.4, cabal, stack and HLS into ~/.ghcup and wires up a
-# stack hook so `stack` reuses the ghcup-managed GHC instead of downloading its
-# own. That keeps the LSP (HLS) and the build using the exact same compiler.
-RUN curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org | sh
-
-ENV PATH=/home/vscode/.ghcup/bin:/home/vscode/.local/bin:$PATH
-
-# Make stack reuse the system/ghcup GHC rather than provisioning its own.
-RUN stack config set system-ghc true --global \
-    && stack config set install-ghc false --global
+ENV PATH=/home/dev/.local/bin:/home/dev/.ghcup/bin:$PATH
+ENTRYPOINT ["/usr/local/sbin/egress-init"]

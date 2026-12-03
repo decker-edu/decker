@@ -1,0 +1,126 @@
+# gehege config for decker, written by `gehege init` on 2026-11-27.
+# `gehege edit` edits, validates and approves it (and reloads the gate if
+# only [network] changed); after editing by hand, `gehege restart`.
+# Every change must be approved on the host before it takes effect.
+version = 1
+backend = "container"
+
+[agents]
+enabled = ["claude", "codex", "gemini", "opencode"]
+# Logins, settings, hooks and memory. "project": per project (log in once
+# per agent here). "shared": one set for all projects that say so; a
+# compromised session could then plant a hook that runs in another project.
+config = "project"
+
+[agents.args]   # appended to `gehege <agent>`
+# The sandbox is the fence, so the agents run without permission prompts.
+claude = ["--dangerously-skip-permissions"]
+codex = ["--yolo"]
+gemini = ["--yolo"]
+
+[image]
+toolchain = [  # presets; name@version pins one
+  "d2",        # d2 download
+  "chromium",  # package chromium
+  "node@26",   # Node.js download
+]
+packages = [  # extra Debian packages
+  "build-essential",
+  "pkg-config",
+  "libffi-dev",
+  "libgmp-dev",
+  "libncurses-dev",
+  "zlib1g-dev",
+  "libbz2-dev",
+  "sassc",
+  "graphviz",
+  "gnuplot-nox",
+  "plantuml",
+  "pdf2svg",
+  "ffmpeg",
+  "texlive-xetex",
+  "texlive-latex-recommended",
+  "texlive-latex-extra",
+  "texlive-fonts-recommended",
+  "lmodern",
+  "zip",
+  "ripgrep",
+  "make",
+  "rsync",
+]
+dockerfile = ".gehege/Dockerfile"   # appended to the image; review it
+# base = "debian:trixie-slim"
+
+[files]
+# Mounted at the same absolute paths as on the host.
+rw = ["."]
+ro = [
+  "../codapi-server",  # git repo
+  "../decker-chatty",  # git repo
+  "../geometry",       # git repo
+]
+# Read-only inside rw paths: what the host executes or obeys later. Built
+# in: .gehege, the git config and hooks.
+protect = [
+  ".claude",            # agent settings and hooks
+  ".devcontainer",      # scripts the host runs
+  ".github/workflows",  # CI definitions (protect if CI has secrets)
+]
+# Overlaid with empty files at each start: secrets the agent must not read.
+hide = ["chatty-key.json", "tls/decker-ssl.key"]
+# Volumes instead of the host directory: Linux builds of dependencies.
+linux_only = [
+  "node_modules",                           # from the node-modules volume
+  "third-party/codapi-js/node_modules",     # Linux builds of the npm packages; the host keeps its own
+  "third-party/highlight/es/node_modules",  # Linux builds of the npm packages; the host keeps its own
+  "third-party/reveal.js/node_modules",     # Linux builds of the npm packages; the host keeps its own
+  ".stack-work",                            # from the stack-work volume
+]
+# Sandbox-only directories (toolchain caches), kept across restarts; ~ is
+# the agent's home inside.
+cache = [
+  "~/.npm",    # node cache
+  "~/.stack",  # stack cache
+]
+
+[network]
+# The agents' presets are added automatically. Refused hosts: `gehege log
+# --denied`; `gehege log --suggest` turns them into entries.
+presets = [
+  "github",  # git remote
+  "npm",     # for node
+]
+# host (port 443), *.domain (and subdomains), host:22, http://host
+allow = [
+  "hackage.haskell.org",       # stack build: package index and sources
+  "casa.stackage.org",         # stack build: package index and sources
+  "http://100.64.0.21:11434",  # OpenCode provider ollama
+]
+# Hosts allowed to resolve to private addresses (a tailnet, the LAN).
+allow_private = ["100.64.0.21"]
+
+[ssh]
+# "host": the host's ssh agent. Its keys work for every allowed host, to
+# fetch *and* to push. "none": no ssh keys inside.
+agent = "host"
+
+[git]
+identity = "host"   # the host's user.name and user.email for commits
+
+[ports]
+# "hostport:sandboxport": 127.0.0.1:hostport on the host reaches the sandbox.
+forward = [
+  "18890:8888",  # from the old setup
+]
+
+[env]
+pass = []   # host variables passed through at each start (values never stored)
+
+[limits]
+# cpus = 4   # default: half the host's CPUs
+memory = "8g"
+pids = 2048
+
+[container]
+engine = "auto"   # "auto" | "docker" | "podman"
+# runtime = "runsc"   # gVisor, on Linux

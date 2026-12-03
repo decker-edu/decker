@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Run coding agents in the project's container (see README.md next to this file).
+#
+#   agent claude|codex|gemini [args]   the agent, in the directory you are in
+#   agent shell                        a shell in the container
+#   agent run <cmd> [args]             any command in the container
+#   agent restart                      re-read project-domains.txt
+#   agent update                       rebuild with the newest Node, d2 and agent CLIs
+#   agent stop                         stop and remove the container (volumes stay)
+#   agent log                          proxy log: which hosts were refused
+#
+# Works from any directory inside a repo that has .devcontainer/compose.yaml,
+# so one copy on your PATH serves every project set up this way. macOS
+# (OrbStack, Docker Desktop) and Linux (Docker Engine, Docker Desktop).
+set -euo pipefail
+
+root=$PWD
+until [[ -f $root/.devcontainer/compose.yaml ]]; do
+  if [[ $root == / ]]; then
+    echo "agent: no .devcontainer/compose.yaml in $PWD or above" >&2
+    exit 1
+  fi
+  root=$(dirname "$root")
+done
+
+# The copy on PATH may be another project's: let this project's own run.
+own=$root/.devcontainer/agent
+if [[ -x $own && ${AGENT_DELEGATED:-} != "$root" ]] && ! [[ $own -ef ${BASH_SOURCE[0]} ]]; then
+  AGENT_DELEGATED=$root exec "$own" "$@"
+fi
+
+name=$(basename "$root")
+dc=(docker compose --project-directory "$root/.devcontainer" -f "$root/.devcontainer/compose.yaml" -p "agent-$name")
+workdir=/workspace/$name${PWD#"$root"} # compose.yaml mounts the repo at /workspace/<name>
+
+# Native Linux Docker shares the host's file ownership: build the agent user
+# with your uid, and forward $SSH_AUTH_SOCK itself. OrbStack and Docker Desktop
+# map ownership and forward the ssh agent at a fixed path inside their VM.
+if [[ $(uname -s) == Darwin ]] || docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Desktop'; then
+  sock=/run/host-services/ssh-auth.sock
+else
+  if [[ $(id -u) == 0 ]]; then
+    echo "agent: run as your own user, not root" >&2
+    exit 1
+  fi
+  export DEV_UID=${DEV_UID:-$(id -u)} DEV_GID=${DEV_GID:-$(id -g)}
+  sock=${SSH_AUTH_SOCK:-}
+  [[ -S $sock ]] || sock=
+fi
+if [[ -n $sock && -f $root/.devcontainer/compose.ssh.yaml ]]; then
+  export AGENT_SSH_SOCK=$sock
+  export AGENT_KNOWN_HOSTS=$HOME/.ssh/known_hosts
+  [[ -f $AGENT_KNOWN_HOSTS ]] || AGENT_KNOWN_HOSTS=/dev/null
+  dc+=(-f "$root/.devcontainer/compose.ssh.yaml")
+fi
+
+# Mount points inside the repo: create them as you, or Docker creates them as
+# root on the host (native Linux), where they'd get in your way.
+mkdir -p "$root/.claude" "$root/.stack-work" "$root/node_modules" "$root/.git/modules"
+
+in_container() {
+  "${dc[@]}" up --detach --wait >&2
+  local tty=()
+  [[ -t 0 && -t 1 ]] || tty=(-T)
+  local who
+  who=(-e "GIT_AUTHOR_NAME=$(git -C "$root" config user.name || true)"
+       -e "GIT_AUTHOR_EMAIL=$(git -C "$root" config user.email || true)")
+  who+=(-e "GIT_COMMITTER_NAME=${who[1]#*=}" -e "GIT_COMMITTER_EMAIL=${who[3]#*=}")
+  exec "${dc[@]}" exec "${tty[@]}" --user dev --workdir "$workdir" "${who[@]}" dev "$@"
+}
+
+case "${1:-shell}" in
+  claude | codex | gemini) in_container "$@" ;;
+  shell) in_container bash ;; # not -l: Debian's /etc/profile would reset PATH
+  run) shift; in_container "$@" ;;
+  restart) "${dc[@]}" up --detach --wait --force-recreate ;;
+  update)
+    "${dc[@]}" build --build-arg "REFRESH=$(date +%s)"
+    "${dc[@]}" up --detach --wait --force-recreate
+    ;;
+  stop) "${dc[@]}" down ;;
+  log) "${dc[@]}" logs --follow ;;
+  *) sed -n '2,10p' "$0" >&2; exit 2 ;;
+esac

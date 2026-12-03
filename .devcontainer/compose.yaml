@@ -1,0 +1,74 @@
+# One long-running container per project; agents are started in it with
+# `docker compose exec` by .devcontainer/agent. Paths are relative to this
+# directory: `..` is the repo, `../..` the folder with its sibling repos.
+#
+# The ssh agent and known_hosts are mounted by compose.ssh.yaml, which `agent`
+# adds when the host has an ssh agent to forward (the socket's path differs
+# between OrbStack / Docker Desktop and native Linux Docker).
+services:
+  dev:
+    build:
+      context: .
+      args:
+        DEV_UID: ${DEV_UID:-1000}
+        DEV_GID: ${DEV_GID:-1000}
+    init: true
+    cap_add: [NET_ADMIN] # for egress-init's iptables rules; the agent user has no capabilities
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HTTP_PROXY: http://127.0.0.1:3128
+      HTTPS_PROXY: http://127.0.0.1:3128
+      http_proxy: http://127.0.0.1:3128
+      https_proxy: http://127.0.0.1:3128
+      NO_PROXY: localhost,127.0.0.1,::1
+      no_proxy: localhost,127.0.0.1,::1
+      NODE_USE_ENV_PROXY: "1"
+      CLAUDE_CONFIG_DIR: /home/dev/.claude
+      DISABLE_AUTOUPDATER: "1"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      NO_BROWSER: "true" # Gemini CLI: print the login URL instead of opening a browser
+      # git on files checked out by the host: trust the mount, and ignore the
+      # stat fields (inode, ctime) that differ between macOS and Linux.
+      GIT_CONFIG_COUNT: "3"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: "*"
+      GIT_CONFIG_KEY_1: core.checkStat
+      GIT_CONFIG_VALUE_1: minimal
+      GIT_CONFIG_KEY_2: core.trustctime
+      GIT_CONFIG_VALUE_2: "false"
+      AGENT_OWNED: /workspace/decker/.stack-work:/workspace/decker/node_modules:/home/dev/.stack
+    volumes:
+      # Sibling repos readable, this repo writable.
+      - ../..:/workspace:ro
+      - ..:/workspace/decker
+      # Read-only: whatever the host would execute or obey later, so the agent
+      # can't widen its own sandbox or plant commands outside it. That includes
+      # the submodules' git dirs (their config and hooks).
+      - .:/workspace/decker/.devcontainer:ro
+      - ../.git/config:/workspace/decker/.git/config:ro
+      - ../.git/hooks:/workspace/decker/.git/hooks:ro
+      - ../.git/modules:/workspace/decker/.git/modules:ro
+      - ../.claude:/workspace/decker/.claude:ro
+      - ./project-domains.txt:/etc/agent/project-domains.txt:ro
+      # Linux builds; the host keeps its own .stack-work and node_modules.
+      - stack-work:/workspace/decker/.stack-work
+      - node-modules:/workspace/decker/node_modules
+      - stack:/home/dev/.stack
+      # Agent logins and settings, shared by all projects using these names.
+      - claude:/home/dev/.claude
+      - codex:/home/dev/.codex
+      - gemini:/home/dev/.gemini
+    ports:
+      # `stack run -- decker --server --bind 0.0.0.0` at http://localhost:18890
+      - 127.0.0.1:18890:8888
+
+volumes:
+  stack-work:
+  node-modules:
+  stack:
+  claude:
+    name: agent-claude-config
+  codex:
+    name: agent-codex-config
+  gemini:
+    name: agent-gemini-config

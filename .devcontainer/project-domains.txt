@@ -1,0 +1,17 @@
+# Hosts this project needs, besides the agent vendors (agent-domains.txt).
+# One per line; "*.example.org" also matches subdomains. Read at container
+# start: `agent restart` after a change.
+
+# GitHub: git over ssh (origin) and https (submodules), stack snapshots
+github.com
+codeload.github.com
+raw.githubusercontent.com
+objects.githubusercontent.com
+release-assets.githubusercontent.com
+
+# stack build: package index and sources
+hackage.haskell.org
+casa.stackage.org
+
+# npm install (mermaid)
+registry.npmjs.org

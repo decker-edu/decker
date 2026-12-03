@@ -1,0 +1,77 @@
+#!/bin/sh
+# Container entrypoint, runs as root: lock down outgoing traffic, then run the
+# filtering proxy in the foreground. If the proxy dies, the container stops,
+# so the network fails closed.
+#
+# Rules: only the proxy's user (tinyproxy) may open connections to the outside.
+# Everyone else reaches loopback (the proxy, own dev servers) and nothing else,
+# not even DNS. The proxy lets through only the hosts in
+#   /etc/agent/agent-domains.txt     the agent vendors (baked into the image)
+#   /etc/agent/project-domains.txt   this project (mounted read-only)
+# one per line; "*.example.org" also matches subdomains.
+set -eu
+
+conf=/run/tinyproxy/tinyproxy.conf
+filter=/run/tinyproxy/filter
+install -d -o tinyproxy -g tinyproxy /run/tinyproxy
+
+# Domain list -> anchored extended regexes.
+cat /etc/agent/agent-domains.txt /etc/agent/project-domains.txt 2>/dev/null \
+  | sed -e 's/#.*//' -e 's/[[:space:]]//g' -e '/^$/d' \
+  | sed -e 's/\./\\./g' -e 's/^\*\\\./(.*\\.)?/' -e 's/^/^/' -e 's/$/$/' \
+  > "$filter"
+
+cat > "$conf" <<EOF
+User tinyproxy
+Group tinyproxy
+Listen 127.0.0.1
+Port 3128
+Allow 127.0.0.1
+Timeout 600
+MaxClients 100
+LogLevel Notice
+PidFile "/run/tinyproxy/tinyproxy.pid"
+ConnectPort 443
+ConnectPort 22
+FilterDefaultDeny Yes
+FilterType ere
+FilterURLs Off
+Filter "$filter"
+EOF
+
+# nftables backend first; legacy for a Linux host whose kernel lacks it.
+# Whichever is picked must work, or the container stops (fails closed).
+if iptables-nft -L OUTPUT >/dev/null 2>&1; then v=nft; else v=legacy; fi
+ip4="iptables-$v"
+ip6="ip6tables-$v"
+# Without an IPv6 stack there is no IPv6 to lock down.
+[ -e /proc/net/if_inet6 ] || ip6=
+
+for ipt in $ip4 $ip6; do
+  $ipt -P OUTPUT ACCEPT
+  $ipt -F OUTPUT
+  $ipt -A OUTPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+  $ipt -A OUTPUT -m owner --uid-owner tinyproxy -j ACCEPT
+done
+# Docker's DNS server sits on loopback (127.0.0.11); keep it for the proxy only.
+$ip4 -A OUTPUT -d 127.0.0.11 -j REJECT
+for ipt in $ip4 $ip6; do
+  $ipt -A OUTPUT -o lo -j ACCEPT
+  $ipt -A OUTPUT -j REJECT
+done
+
+# Named volumes start out owned by root; hand them to the agent user.
+for d in /home/dev/.claude /home/dev/.codex /home/dev/.gemini $(echo "${AGENT_OWNED:-}" | tr ':' ' '); do
+  if [ -d "$d" ]; then chown dev:dev "$d"; fi
+done
+
+# The forwarded ssh agent socket. Under OrbStack / Docker Desktop it is root's
+# and must be opened up; on native Linux it is the host user's own socket,
+# already owned by dev (same uid), and its mode on the host stays untouched.
+sock=/run/host-services/ssh-auth.sock
+if [ -S "$sock" ] && [ "$(stat -c %u "$sock")" != "$(id -u dev)" ]; then
+  chmod 666 "$sock" 2>/dev/null || true
+fi
+
+echo "egress ($v): $(wc -l < "$filter") allowed host patterns; everything else is refused"
+exec tinyproxy -d -c "$conf"
