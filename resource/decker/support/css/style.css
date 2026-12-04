@@ -7,6 +7,12 @@ body {
   background-color: var(--background-color);
 }
 
+/* Fill whole printed pages, including the page margins, with the background
+color. Chrome paints @page backgrounds over the entire sheet. */
+@page {
+  background: var(--background-color);
+}
+
 /* Inline code */
 code {
   font-family: monospace;

@@ -71,7 +71,12 @@ deckPdfStyle =
                 , "  document.addEventListener('decker-pdf-ready', () => resolve(), { once: true });"
                 , "})"
                 ]
-        , pdfPrintParams = ["displayHeaderFooter" .= False, "preferCSSPageSize" .= True]
+        , pdfPrintParams =
+            [ "displayHeaderFooter" .= False
+            , "preferCSSPageSize" .= True
+            , -- paints the @page background into the page margins
+              "printBackground" .= True
+            ]
         }
 
 -- A page (*-page.html). It is printed as it is, on A4 unless its CSS sets an
