@@ -163,6 +163,22 @@ figure.live-code:hover div.live-code div.label {
     transition:0s;
 }
 
+/* PDF export: the run and peek buttons are useless on paper. The resizer
+becomes a function-based shading and the ▶ a Type 3 font, both are slow and
+first blurry in PDF viewers. */
+html.reveal-print {
+  & codapi-toolbar button,
+  & button.live-code-peek {
+    display: none !important;
+  }
+
+  & div.live-code,
+  & codapi-output {
+    resize: none;
+    overflow: hidden;
+  }
+}
+
 /*
 Result placement. The figure carries data-result (from the result attribute of
 the code block). All modes except below keep the slide layout unchanged when
