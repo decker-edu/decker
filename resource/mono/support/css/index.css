@@ -261,9 +261,9 @@ details.chatty {
   }
 
   & summary::before {
-    content: "\f075";
-    font-family: "Font Awesome 7 Free";
-    font-weight: 900;
+    content: "\e7cf";
+    font-family: "Font Awesome 7 Brands";
+    font-weight: 400;
     color: var(--primary-color);
     padding-right: 0.5rem;
   }

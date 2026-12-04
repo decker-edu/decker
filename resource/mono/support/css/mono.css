@@ -903,7 +903,7 @@ pack.css, so these rules win at equal specificity. */
   }
 
   /* The default bot avatar is the 🤖 emoji, it becomes the Font Awesome
-  comment icon. The emoji keeps the size of the box. */
+  OpenAI icon. The emoji keeps the size of the box. */
   & .msg.bot .avatar.emoji {
     position: relative;
     visibility: hidden;
@@ -914,9 +914,9 @@ pack.css, so these rules win at equal specificity. */
       inset: 0;
       display: grid;
       place-items: center;
-      font: var(--fa-font-regular);
+      font: var(--fa-font-brands);
       font-size: 0.8em;
-      content: "\f075";
+      content: "\e7cf";
       color: var(--primary-color);
     }
   }
@@ -928,5 +928,7 @@ pack.css, so these rules win at equal specificity. */
 
 /* The robot on the launcher and the test-me buttons */
 :is(#chatty-button, .chatty-testme-button) i.fa-robot {
-  --fa: "\f075";
+  --fa-family: var(--fa-family-brands);
+  --fa-style: 400;
+  --fa: "\e7cf";
 }
