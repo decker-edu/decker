@@ -151,6 +151,13 @@ html.reveal-print
   box-shadow: 0 0 0 15px rgba(0, 0, 0, 0.25);
 }
 
+/* Editor links (experiments.add-document-path) are useless in PDFs. Packs may
+position them fixed, and fixed elements are repeated on every printed page:
+each page would get the links of all slides. */
+html.reveal-print a.document-url {
+  display: none;
+}
+
 /* A centered block. This is very clever. */
 div.block[popup="center"] {
   /* Percentages here are relative to the enclosing `position: relative`
