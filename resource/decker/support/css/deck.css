@@ -144,6 +144,13 @@ div.block[popup] {
   z-index: 3000;
 }
 
+/* Chrome embeds blurred shadows in PDFs as large bitmaps (several megapixels
+each), which makes PDF viewers slow. Use a sharp shadow when printing. */
+html.reveal-print
+  :is(div.block[popup], div.details-frame details[open].popup) {
+  box-shadow: 0 0 0 15px rgba(0, 0, 0, 0.25);
+}
+
 /* A centered block. This is very clever. */
 div.block[popup="center"] {
   /* Percentages here are relative to the enclosing `position: relative`
