@@ -195,8 +195,9 @@ function setupMargin() {
   // override Reveals page size and setting (hence !important)
   let css = `@page{size: ${width}px ${height}px !important; margin: ${marginY}px ${marginX}px !important;} `;
   // add transparent top border to prevent margin of page and margin of first element
-  // on a slide (mostly h1) to collapse
-  css += `.reveal .slides section { border-top: 1px solid transparent; }`;
+  // on a slide (mostly h1) to collapse. Not on vertical stacks: they stay in
+  // the flow, empty, in front of the pages, and would push the pages down.
+  css += `.reveal .slides section:not(.stack) { border-top: 1px solid transparent; }`;
   injectStyleSheet(css);
   Reveal.configure({ margin: 0.0 });
 }
