@@ -201,6 +201,17 @@ function setupMargin() {
   Reveal.configure({ margin: 0.0 });
 }
 
+// Reveal's print view skips vertical stacks only if they have class "stack",
+// which Reveal adds in slide(). That runs after the print layout if the
+// document has already loaded when Reveal starts. Unmarked stacks get a page
+// of their own: an empty one, plus copies of the whole stack for each fragment
+// step, with the sub-slides drawn on top of each other.
+function markStacks() {
+  for (const section of document.querySelectorAll(".reveal .slides > section")) {
+    if (section.querySelector("section")) section.classList.add("stack");
+  }
+}
+
 // Largest scale factor s <= 1 such that the interval [lo, hi], scaled by s
 // around origin o, fits into [0, size].
 function fitScale(lo, hi, o, size) {
@@ -317,6 +328,7 @@ const Plugin = {
         .catch((err) => console.error("[PRINT] fitting slides failed:", err))
         .finally(signalPdfReady);
 
+      markStacks();
       setupIframes();
       await setupVideos();
       setupTitle();
