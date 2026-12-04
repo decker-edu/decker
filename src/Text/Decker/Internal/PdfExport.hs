@@ -53,14 +53,24 @@ data PdfStyle = PdfStyle
     , pdfPrintParams :: [Pair]
     }
 
--- A Reveal.js deck. Reveal lays out the slides for printing with `?print-pdf`
--- and fires `pdf-ready` on `.reveal` when it is done.
--- NOTE: The ready function freezes on documents that are not Reveal.js decks.
+-- A Reveal.js deck. Reveal lays out the slides for printing with `?print-pdf`.
+-- Decker's print plugin then finishes the layout (e.g. scales down overfull
+-- slides), sets `window.deckerPdfReady` and fires `decker-pdf-ready` on the
+-- document.
+-- NOTE: The ready function freezes on documents that are not Decker decks.
 deckPdfStyle :: PdfStyle
 deckPdfStyle =
     PdfStyle
         { pdfUrlSuffix = "?print-pdf#/"
-        , pdfReadyFunction = "() => { return new Promise((resolve) => { let reveal = document.querySelector(\".reveal\"); while(reveal === null) {reveal = document.querySelector(\".reveal\")}; reveal.addEventListener(\"pdf-ready\", () => { resolve(); }); }); }"
+        , pdfReadyFunction =
+            concat
+                [ "() => new Promise((resolve) => {"
+                , -- never resolve in contexts left over from the blank tab
+                  "  if (location.protocol === 'about:') return;"
+                , "  if (window.deckerPdfReady) return resolve();"
+                , "  document.addEventListener('decker-pdf-ready', () => resolve(), { once: true });"
+                , "})"
+                ]
         , pdfPrintParams = ["displayHeaderFooter" .= False, "preferCSSPageSize" .= True]
         }
 

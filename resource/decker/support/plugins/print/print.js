@@ -201,6 +201,83 @@ function setupMargin() {
   Reveal.configure({ margin: 0.0 });
 }
 
+// Largest scale factor s <= 1 such that the interval [lo, hi], scaled by s
+// around origin o, fits into [0, size].
+function fitScale(lo, hi, o, size) {
+  let s = 1;
+  if (hi > size && hi > o) s = Math.min(s, (size - o) / (hi - o));
+  if (lo < 0 && lo < o) s = Math.min(s, o / (o - lo));
+  return Math.max(s, 0);
+}
+
+// True if the whiteboard plugin has put annotations on this slide.
+function hasAnnotations(slide) {
+  const svg = slide.querySelector(":scope > svg.whiteboard");
+  return !!svg && svg.childElementCount > 0;
+}
+
+// Overfull slides would either be clipped or spill onto additional PDF pages.
+// Instead, scale the slide content (div.alignment) down until it fits on one
+// page. Must run after Reveal's print layout ("pdf-ready") and after all
+// "ready" handlers (e.g. the whiteboard sets slide heights). Slides with
+// whiteboard annotations are left alone, since the annotations are positioned
+// relative to the unscaled content and may extend the slide over multiple
+// pages.
+function fitOverfullSlides() {
+  const config = Reveal.getConfig();
+  if (config.pdfFitOverflow === false) return;
+
+  const size = Reveal.getComputedSlideSize(
+    window.innerWidth,
+    window.innerHeight
+  );
+  const pageHeight =
+    Math.floor(size.height * (1 + config.margin)) + config.pdfPageHeightOffset;
+
+  for (const page of document.querySelectorAll(".reveal .slides .pdf-page")) {
+    const slide = page.querySelector(":scope > section");
+    const content = slide?.querySelector(":scope > .decker > .alignment");
+    if (!content || hasAnnotations(slide)) continue;
+
+    const W = slide.clientWidth;
+    const H = slide.clientHeight;
+    const sr = slide.getBoundingClientRect();
+    const cr = content.getBoundingClientRect();
+
+    // Content extent relative to the slide, including overflowing descendants.
+    const x0 = cr.left - sr.left;
+    const y0 = cr.top - sr.top;
+    const x1 = x0 + Math.max(cr.width, content.scrollWidth);
+    const y1 = y0 + Math.max(cr.height, content.scrollHeight);
+
+    // Centered slides shrink towards their center, others towards the top.
+    const centered = slide.classList.contains("center");
+    const ox = x0 + cr.width / 2;
+    const oy = centered ? y0 + cr.height / 2 : y0;
+
+    const s = Math.min(fitScale(x0, x1, ox, W), fitScale(y0, y1, oy, H));
+    if (s >= 0.999) continue;
+
+    content.style.transformOrigin = `${ox - x0}px ${oy - y0}px`;
+    content.style.transform = `scale(${s})`;
+
+    // Reveal may have allocated multiple pages for the overflowing content.
+    page.style.height = pageHeight + "px";
+    slide.style.top = Math.max((pageHeight - size.height) / 2, 0) + "px";
+
+    console.log(
+      `[PRINT] scaled overfull slide '${slide.id}' by ${s.toFixed(3)}`
+    );
+  }
+}
+
+// Tells the PDF exporter (Text.Decker.Internal.PdfExport) that the deck is
+// completely laid out. The flag covers exporters that start listening late.
+function signalPdfReady() {
+  window.deckerPdfReady = true;
+  document.dispatchEvent(new Event("decker-pdf-ready"));
+}
+
 // Corrects the color mode for pdf export by applying the correct classes to the document.
 function correctColorMode() {
   if (sessionStorage.getItem("color-mode") == "dark") {
@@ -230,6 +307,16 @@ const Plugin = {
     /* are we exporting a PDF? */
     var pdf = !!window.location.search.match(/print-pdf/gi);
     if (pdf) {
+      // Reveal fires "pdf-ready" and "ready" in either order. The final layout
+      // is known only after both.
+      const revealReady = new Promise((r) => Reveal.on("ready", r));
+      const printReady = new Promise((r) => Reveal.on("pdf-ready", r));
+      Promise.all([revealReady, printReady, document.fonts.ready])
+        .then(() => new Promise((r) => setTimeout(r, 0)))
+        .then(fitOverfullSlides)
+        .catch((err) => console.error("[PRINT] fitting slides failed:", err))
+        .finally(signalPdfReady);
+
       setupIframes();
       await setupVideos();
       setupTitle();
@@ -238,7 +325,7 @@ const Plugin = {
 
       // automatically press the print button when not in headless mode
       if (!navigator.webdriver && !Decker.isElectron()) {
-        Reveal.addEventListener("pdf-ready", function () {
+        document.addEventListener("decker-pdf-ready", function () {
           setTimeout(window.print, 2000);
         });
       }

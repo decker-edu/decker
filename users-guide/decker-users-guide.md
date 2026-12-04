@@ -631,6 +631,10 @@ or `/Users/<username>/Applications`, on Linux `chrome` has to be on the `PATH`.
 deck. A message `thread killed` at the end of the run is normal, it is how the browser
 gets stopped.
 
+Slides whose content is too large for the slide are scaled down to fit on one page.
+Slides with [whiteboard](#whiteboard) annotations are not scaled. To turn scaling off,
+set `reveal.pdfFitOverflow: false` in the deck's meta data.
+
 This may well be a little time consuming, so it is best called only right
 before `decker publish`. `decker publish pdf` builds the PDFs and publishes them in
 one go, see [`decker publish`](#decker-publish).

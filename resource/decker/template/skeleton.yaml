@@ -103,6 +103,7 @@ math:
 
 # Has no config but uses:
 # reveal.width, reveal.height, reveal.margin, reveal.center and reveal.checkOverflow()
+# reveal.pdfFitOverflow: true | false (scale overfull slides to fit in PDFs, default true)
 
 ## Quiz Plugin
 
