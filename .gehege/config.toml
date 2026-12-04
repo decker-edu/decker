@@ -58,6 +58,9 @@ ro = [
   "../codapi-server",  # git repo
   "../decker-chatty",  # git repo
   "../geometry",       # git repo
+  "../../cgg-ng",
+  "../../plc-ng",
+  "../../we1/we1-ng",
 ]
 # Read-only inside rw paths: what the host executes or obeys later. Built
 # in: .gehege, the git config and hooks.
