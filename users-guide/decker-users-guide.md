@@ -1111,7 +1111,8 @@ fixed list of plugins, and these keys have no effect there, although `decker inf
 ### mono
 
 `mono` has no templates of its own. It changes the defaults and replaces the styles,
-with the Recursive font and the [OKSolar](https://meat.io/oksolar) palette.
+with the fonts DejaVu Sans and Source Code Pro and the [OKSolar](https://meat.io/oksolar)
+palette.
 
 - **Plugins:** `chatty` and `quizzer` are on. `zoom`, `jingles`, `quiz`, `quiz-wue`,
   `feedback` and `notes` are off.

@@ -1,8 +1,6 @@
 @import url("./colors.css");
 
 :root {
-  /* Recursive variable font settings */
-  --casl: 0.2;
   --normal-font-weight: 400;
   --code-font-weight: 500;
   --bold-font-weight: 600;

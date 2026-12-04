@@ -4,21 +4,103 @@ variables are in variables.css, where `css-variables` can override them. */
   --root-font-size: 40px;
 }
 
-/* Recursive has a slant axis, so `italic` and `oblique` use real slanted
-glyphs. */
+/* Static fonts only: Chrome embeds variable fonts in PDFs as Type 3 fonts,
+which PDF viewers render slowly and blurry. DejaVu Sans has no medium or
+semibold, 500 falls back to 400, 600 to 700. */
 @font-face {
-  font-family: "Recursive";
-  src: url("../fonts/Recursive.woff2") format("woff2-variations");
-  font-weight: 300 1000;
-  font-style: oblique 0deg 15deg;
+  font-family: "DejaVu Sans";
+  src: url("../fonts/DejaVuSans-ExtraLight.ttf") format("truetype");
+  font-weight: 200;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "DejaVu Sans";
+  src: url("../fonts/DejaVuSans.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "DejaVu Sans";
+  src: url("../fonts/DejaVuSans-Oblique.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "DejaVu Sans";
+  src: url("../fonts/DejaVuSans-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "DejaVu Sans";
+  src: url("../fonts/DejaVuSans-BoldOblique.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-It.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-MediumIt.ttf") format("truetype");
+  font-weight: 500;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-Semibold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-SemiboldIt.ttf") format("truetype");
+  font-weight: 600;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("../fonts/SourceCodePro-BoldIt.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
 }
 
 body:is(.deck, .handout, .page, .index) {
   color: var(--foreground-color);
-  font-family: "Recursive", system-ui, sans-serif;
-  font-variation-settings:
-    "MONO" 0,
-    "CASL" var(--casl);
+  font-family: "DejaVu Sans", system-ui, sans-serif;
   font-weight: var(--normal-font-weight);
   -webkit-user-select: text;
   user-select: text;
@@ -40,13 +122,10 @@ styles. `:where()` keeps the specificity of the plain element selectors. */
   & code {
     font-size: 100%;
     color: var(--foreground-color);
-    /* Recursive covers Latin only. Arrows, math symbols and Greek fall back
-    to a system monospace font. */
+    /* Source Code Pro lacks some symbols (e.g. many arrows and math
+    operators), they fall back to a system monospace font. */
     font-family:
-      "Recursive", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-variation-settings:
-      "MONO" 1,
-      "CASL" var(--casl);
+      "Source Code Pro", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-weight: var(--code-font-weight);
     caret-color: var(--shade7);
   }
