@@ -18,6 +18,8 @@ decker-plugins:
   notes: false
   chatty: true
   quizzer: true
+chatty:
+  scale-font: true
 page-features:
   codapi: true
   math-module: true

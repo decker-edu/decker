@@ -831,3 +831,102 @@ body.deck div#chatty-dialog {
 body.deck button.chatty-testme-button {
   font-size: unset;
 }
+
+/* Chatty in the style of the slides: flat boxes with 1px borders and the
+block radius, Noto Sans, palette colors. chatty.js inserts chatty.css before
+pack.css, so these rules win at equal specificity. */
+#chatty-popover {
+  background-color: var(--background-color);
+  border: 1px solid var(--shade2);
+  border-radius: var(--block-border-radius);
+  box-shadow: none;
+}
+
+#chatty-dialog {
+  --gap: 0.5em;
+  --radius: var(--block-border-radius);
+
+  color: var(--foreground-color);
+  font-family: "Noto Sans", system-ui, sans-serif;
+  font-weight: var(--normal-font-weight);
+
+  & :is(input, select, textarea, button) {
+    font-family: inherit;
+    font-weight: inherit;
+    color: var(--foreground-color);
+    background-color: var(--background-color);
+    border: 1px solid var(--shade2);
+    border-radius: var(--block-border-radius);
+  }
+
+  & :is(input, select, textarea):focus-visible {
+    outline: none;
+    border-color: var(--primary-color);
+  }
+
+  & button:not(:disabled):hover {
+    background-color: var(--hover-color);
+    border-color: var(--primary-color);
+  }
+
+  & button#send {
+    color: color-mix(in srgb, var(--primary-color), var(--foreground-color) 60%);
+    background-color: color-mix(in srgb, var(--primary-color), var(--background-color) 80%);
+    border-color: var(--primary-color);
+    font-weight: var(--bold-font-weight);
+  }
+
+  & #chat {
+    background-color: var(--code-background-color);
+    border: 1px solid var(--shade2);
+    border-radius: var(--block-border-radius);
+  }
+
+  & .msg .bubble {
+    border: 1px solid var(--shade2);
+    border-radius: var(--block-border-radius);
+    padding: 0.4em 0.8em;
+  }
+
+  & .msg.bot .bubble {
+    background-color: var(--background-color);
+  }
+
+  & .msg.user .bubble {
+    background-color: color-mix(in srgb, var(--primary-color), var(--background-color) 80%);
+    border-color: var(--primary-color);
+  }
+
+  /* The speech bubble tails cannot carry a border */
+  & .msg .bubble::after {
+    display: none;
+  }
+
+  /* The default bot avatar is the 🤖 emoji, it becomes the Font Awesome
+  comment icon. The emoji keeps the size of the box. */
+  & .msg.bot .avatar.emoji {
+    position: relative;
+    visibility: hidden;
+
+    &::before {
+      visibility: visible;
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      font: var(--fa-font-regular);
+      font-size: 0.8em;
+      content: "\f075";
+      color: var(--primary-color);
+    }
+  }
+
+  & .bot .bubble .content:empty {
+    color: var(--shade4);
+  }
+}
+
+/* The robot on the launcher and the test-me buttons */
+:is(#chatty-button, .chatty-testme-button) i.fa-robot {
+  --fa: "\f075";
+}

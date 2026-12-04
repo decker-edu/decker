@@ -261,10 +261,10 @@ details.chatty {
   }
 
   & summary::before {
-    content: "\f544";
+    content: "\f075";
     font-family: "Font Awesome 7 Free";
     font-weight: 900;
-    color: var(--greenish);
+    color: var(--primary-color);
     padding-right: 0.5rem;
   }
 }

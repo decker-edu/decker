@@ -1,7 +1,7 @@
 @import url("./colors.css");
 
 :root {
-  --normal-font-weight: 400;
+  --normal-font-weight: 500;
   --code-font-weight: 500;
   --bold-font-weight: 600;
   --header-font-weight: 700;
@@ -86,7 +86,7 @@
   --background-color: var(--shade0);
   --foreground-color: var(--shade7);
   --heading-color: var(--shade5);
-  --primary-color: var(--accent5);
+  --primary-color: var(--accent3);
   --secondary-color: var(--accent1);
   --hover-color: var(--accent5-bg);
   --code-background-color: var(--shade1);

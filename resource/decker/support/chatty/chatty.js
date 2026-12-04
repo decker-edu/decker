@@ -103,7 +103,10 @@ function setup(anchor, revealOrOptions, maybeOptions) {
       style.rel = "stylesheet";
       style.type = "text/css";
       style.href = href;
-      document.head.appendChild(style);
+      // before the pack and `template.css` styles, so these can override it
+      const pack = document.querySelector('link[href$="css/pack.css"]');
+      if (pack) pack.before(style);
+      else document.head.appendChild(style);
     }
   }
 
