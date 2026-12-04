@@ -2,44 +2,67 @@
 -- renders the deck, and an HTTP server that Chrome loads the deck from.
 module Text.Decker.Internal.PdfBrowser
   ( chromeHost,
-    chromePort,
+    freePort,
     withHeadlessChrome,
     withPdfServer,
   )
 where
 
 import Control.Concurrent
+import Control.Concurrent.STM (newTVarIO, readTVarIO)
 import Control.Exception
+import Control.Lens ((&), (.~), (^.))
 import Control.Monad (unless, void)
 import Network.Socket qualified as Socket
 import Text.Decker.Internal.External (runExternal)
-import Text.Decker.Project.ActionContext (ActionContext)
-import Text.Decker.Server.Server (runHttpServer)
+import Text.Decker.Project.ActionContext (ActionContext, Flags (PortFlag), extra, server)
+import Text.Decker.Server.Server (aPort, runHttpServer)
+import Text.Decker.Server.Types (ServerState (..), boundPort)
 import Text.Pandoc (Meta)
 
 chromeHost :: String
 chromeHost = "127.0.0.1"
 
-chromePort :: Int
-chromePort = 9222
-
 -- | Runs the action with a headless Chrome that accepts remote debugging
--- connections on 'chromePort'. Chrome is stopped when the action ends, also if
--- it fails.
-withHeadlessChrome :: Meta -> IO a -> IO a
-withHeadlessChrome meta =
-  withListening "chrome" chromePort $
-    runExternal "chromeheadless" (show chromePort) "" meta
+-- connections on the port passed to the action. Chrome is stopped when the
+-- action ends, also if it fails. Each Chrome gets a free port of its own, so
+-- that concurrent exports of other decker processes do not use it.
+withHeadlessChrome :: Meta -> (Int -> IO a) -> IO a
+withHeadlessChrome meta action = do
+  port <- freePort
+  withListening "chrome" port (runExternal "chromeheadless" (show port) "" meta) (action port)
 
--- | Runs the action with the decker HTTP server listening on the port. A
--- server that already listens there (started by @decker pdf@ or @decker
--- --server@) is used as it is, otherwise one is started just for the action.
-withPdfServer :: ActionContext -> Int -> IO a -> IO a
-withPdfServer context port action = do
-  running <- isListening port
-  if running
-    then action
-    else withListening "server" port (runHttpServer context) action
+-- | Runs the action with a decker HTTP server of this process. The action gets
+-- the port of the server. A server that already runs in this process (started
+-- by @decker pdf@ or @decker --server@) is used as it is, otherwise one is
+-- started on a free port just for the action. A server on the configured port
+-- may belong to another decker process that serves another project.
+withPdfServer :: ActionContext -> (Int -> IO a) -> IO a
+withPdfServer context action = do
+  running <- (^. boundPort) <$> readTVarIO (context ^. server)
+  case running of
+    Just port -> action port
+    Nothing -> do
+      port <- freePort
+      -- A server state of its own keeps the port out of the process' state.
+      state <- newTVarIO (ServerState [] mempty Nothing)
+      let own =
+            context
+              & extra .~ (PortFlag port : filter (not . aPort) (context ^. extra))
+              & server .~ state
+      withListening "server" port (runHttpServer own) (action port)
+
+-- | A TCP port on the loopback interface that is free right now.
+freePort :: IO Int
+freePort = do
+  let hints = Socket.defaultHints {Socket.addrSocketType = Socket.Stream, Socket.addrFlags = [Socket.AI_NUMERICHOST]}
+  addrs <- Socket.getAddrInfo (Just hints) (Just chromeHost) (Just "0")
+  case addrs of
+    [] -> throwIO $ userError $ "PDF export: cannot resolve " <> chromeHost
+    addr : _ ->
+      bracket (Socket.openSocket addr) Socket.close $ \sock -> do
+        Socket.bind sock (Socket.addrAddress addr)
+        fromIntegral <$> Socket.socketPort sock
 
 -- | Runs the service in a thread, waits until it listens on the port, runs the
 -- action and then kills the thread. Killing a thread that runs an external
@@ -62,8 +85,8 @@ waitForPort :: String -> Int -> MVar (Either SomeException ()) -> IO ()
 waitForPort name port exited = loop (300 :: Int)
   where
     loop tries = do
-      listening <- isListening port
-      unless listening $ do
+      up <- isListening port
+      unless up $ do
         status <- tryReadMVar exited
         case status of
           Just (Left e) -> failWith $ "failed to start: " <> show e
@@ -79,9 +102,9 @@ waitUntilClosed :: Int -> IO Bool
 waitUntilClosed port = loop (100 :: Int)
   where
     loop tries = do
-      listening <- isListening port
+      up <- isListening port
       if
-        | not listening -> return True
+        | not up -> return True
         | tries <= 0 -> return False
         | otherwise -> threadDelay 100000 >> loop (tries - 1)
 

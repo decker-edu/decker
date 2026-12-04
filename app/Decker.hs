@@ -42,7 +42,7 @@ import Text.Decker.Internal.External (
  )
 import Text.Decker.Internal.Helper
 import Text.Decker.Internal.Meta
-import Text.Decker.Internal.PdfBrowser (chromeHost, chromePort, withHeadlessChrome, withPdfServer)
+import Text.Decker.Internal.PdfBrowser (chromeHost, withHeadlessChrome, withPdfServer)
 import Text.Decker.Internal.PdfExport
 import Text.Decker.Project.ActionContext (Flags (LectureFlag, PortFlag, ProjectDirFlag), actionContext, extra)
 import Text.Decker.Project.Glob (fastGlobFiles')
@@ -157,16 +157,14 @@ deckerRules = do
   let pdfFromHtml export src out = do
         context <- actionContext
         meta <- getGlobalMeta
-        let PortFlag port = fromMaybe (PortFlag serverPort) $ find aPort (context ^. extra)
-        let url = serverUrl port </> makeRelative publicDir src
         withResource chromeResource 1 $ do
           putInfo $ "# chrome started ... (for " <> out <> ")"
           -- Chrome loads the document from the server. Both run only while
           -- the document is exported, unless a server is running already.
           liftIO
-            $ withPdfServer context port
-            $ withHeadlessChrome meta
-            $ export url out chromeHost chromePort
+            $ withPdfServer context
+            $ \port -> withHeadlessChrome meta
+            $ export ("http://" <> chromeHost <> ":" <> show port </> makeRelative publicDir src) out chromeHost
           putInfo $ "# chrome finished (for " <> out <> ")"
 
   want ["html"]

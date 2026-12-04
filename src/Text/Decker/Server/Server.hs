@@ -51,15 +51,13 @@ addClient :: TVar ServerState -> Client -> IO ()
 addClient tvar client =
   atomically $ modifyTVar tvar add
   where
-    add (ServerState clients pages) =
-      ServerState (client : clients) pages
+    add = over clients (client :)
 
 removeClient :: TVar ServerState -> Int -> IO ()
 removeClient tvar cid =
   atomically $ modifyTVar tvar remove
   where
-    remove (ServerState clients pages) =
-      ServerState [c | c <- clients, cid /= fst c] pages
+    remove = over clients (filter ((cid /=) . fst))
 
 -- addPage :: AppActionM ()
 -- addPage = do
@@ -123,13 +121,17 @@ runHttpServer context = do
   let state = context ^. server
   let chan = context ^. actionChan
   let server = Server chan state
-  let opts = Scotty.Options 0 (setPort port $ setHost (fromString bind) defaultSettings)
+  -- Record the port once the server listens, so that PDF exports of this
+  -- process find it (see 'Text.Decker.Internal.PdfBrowser.withPdfServer').
+  let record = atomically $ modifyTVar state (boundPort ?~ port)
+  let release = atomically $ modifyTVar state (over boundPort (\p -> if p == Just port then Nothing else p))
+  let opts = Scotty.Options 0 (setBeforeMainLoop record $ setPort port $ setHost (fromString bind) defaultSettings)
   startUpdater state
   -- Per-process boot id. Sent to clients via SSE event ids; if a client
   -- reconnects with a Last-Event-ID that does not match, the server has been
   -- restarted and we tell the browser to reload.
   bootId <- (show :: Int -> Text) <$> randomIO
-  scottyOptsT opts (useState server) $ do
+  flip finally release $ scottyOptsT opts (useState server) $ do
     -- TODO this middleware business is not the right way to do this.
     -- middleware is ecvaluated BEFORE any routes are resolved. so, if
     -- a path can be served statically, it will not be routed. this is

@@ -20,7 +20,9 @@ type Error = Text
 
 data ServerState = ServerState
   { _clients :: [Client],
-    _observed :: Set.Set FilePath
+    _observed :: Set.Set FilePath,
+    -- | The port the HTTP server of this process listens on, while it does.
+    _boundPort :: Maybe Int
   }
 
 makeLenses ''ServerState

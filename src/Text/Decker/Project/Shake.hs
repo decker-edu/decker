@@ -55,6 +55,7 @@ import Text.Decker.Internal.Meta
 import Text.Decker.Internal.MetaExtra (readDeckerMetaIO, readMetaDataIO)
 import Text.Decker.Resource.Template (readTemplateMetaIO)
 import Text.Decker.Internal.Transcribe
+import Text.Decker.Internal.PdfBrowser (freePort)
 import Text.Decker.Project.ActionContext
 import Text.Decker.Project.AgentDocs (AgentDocsOpts (..), defaultAgentDocsOpts, runAgentDocs, runAgentGuide)
 import Text.Decker.Project.Info (printProjectInfo)
@@ -305,7 +306,10 @@ runCommand context command rules = do
     "pdf" -> do
       putStrLn (toString pdfMsg)
       extractMetaIntoFile (context ^. extra)
-      id <- forkServer context
+      -- The server only serves the PDF exports. A free port keeps it from
+      -- colliding with servers of other decker processes.
+      port <- freePort
+      id <- forkServer (context & extra %~ ((PortFlag port :) . filter (not . aPort)))
       runShake context rules
       killThread id
     "format" -> formatStdin
@@ -491,7 +495,7 @@ initContext extra meta = do
   transient <- transientDir
   createDirectoryIfMissing True transient
   devRun <- isDevelopmentRun
-  server <- newTVarIO (ServerState [] Set.empty)
+  server <- newTVarIO (ServerState [] Set.empty Nothing)
   watch <- newIORef False
   public <- newResourceIO "public" 1
   chan <- atomically newTChan
@@ -556,7 +560,7 @@ withShakeLock perform = do
 currentlyServedPages :: Action [FilePath]
 currentlyServedPages = do
   context <- actionContext
-  (ServerState _ pages) <- liftIO $ readTVarIO (context ^. server)
+  pages <- liftIO $ view observed <$> readTVarIO (context ^. server)
   return $ toList pages
 
 openBrowser :: String -> IO ()
