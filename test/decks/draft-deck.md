@@ -19,7 +19,7 @@ This deck:
 -   `lecture.status:` [:meta](lecture.status)
 -   `lecture.publish:` [:meta](lecture.publish)
 
-If `lecture.status:` is `upcoming` and `lecture.publish:` is `yes` the next
+If `lecture.status:` is `upcoming` and `lecture.publish:` is `true` the next
 slide should be missing
 
 # Missing {.solution}
@@ -36,7 +36,7 @@ This deck:
 -   `lecture.status:` [:meta](lecture.status)
 -   `lecture.publish:` [:meta](lecture.publish)
 
-If `lecture.status:` is `upcoming` and `lecture.publish:` is `yes` the next box
+If `lecture.status:` is `upcoming` and `lecture.publish:` is `true` the next box
 should be missing
 
 ## Missing {.solution}

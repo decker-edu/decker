@@ -39,7 +39,7 @@ import Text.Decker.Internal.Common
 import Text.Decker.Internal.Diagnostics
 import Text.Decker.Internal.Helper
 import Text.Decker.Internal.Meta
-import Text.Decker.Internal.MetaExtra (expandMeta, mergeDocumentMeta, needMetaTargets)
+import Text.Decker.Internal.MetaExtra (expandMeta, isLectureMode, mergeDocumentMeta, needMetaTargets)
 import Text.Decker.Internal.URI
 import Text.Decker.Resource.Resource
 import Text.Decker.Writer.CSS (computeCssColorVariables, computeCssVariables)
@@ -217,7 +217,7 @@ addDocumentPath globalMeta documentPath pandoc@(Pandoc meta blocks) = do
   let editor = lookupMetaOrElse "zed://file" "editor.link-prefix" meta
   let documentUrl = toText $ editor ++ absDocumentPath;
   return
-    $ if not (lookupMetaOrElse False "lecture.publish" globalMeta)
+    $ if not (isLectureMode globalMeta)
       && lookupMetaOrElse False "experiments.add-document-path" globalMeta
       then walk (addToHeader1 documentUrl) pandoc
       else pandoc

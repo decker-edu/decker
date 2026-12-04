@@ -11,6 +11,7 @@ import Text.Pandoc.Walk (walk)
 import Text.Decker.Filter.Monad (Filter)
 import Text.Decker.Filter.Slide (fromSlides, toSlides, Slide (Slide), hasClass, header, isBoxDelim)
 import Text.Decker.Internal.Meta (lookupMeta)
+import Text.Decker.Internal.MetaExtra (isLectureMode)
 import Control.Lens ((^.))
 import Text.Pandoc.Definition (Meta)
 import Text.Decker.Internal.Common (Decker)
@@ -22,7 +23,7 @@ filterSelectedSlides pandoc@(Pandoc meta blocks) =
         else pandoc
 
 publishingUpcoming meta =
-    (lookupMeta "lecture.publish" meta :: Maybe Text) == Just "yes" &&
+    isLectureMode meta &&
     (lookupMeta "lecture.status" meta :: Maybe Text) == Just "upcoming"
 
 dropSolutionSlides :: [Block] -> [Block]

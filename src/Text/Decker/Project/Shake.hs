@@ -30,7 +30,6 @@ import Data.ByteString.UTF8 qualified as UTF8
 import Data.Char
 import Data.Dynamic
 import Data.HashMap.Strict qualified as HashMap
-import Data.HashMap.Strict qualified as Map
 import Data.List.Extra qualified as List
 import Data.Maybe
 import Data.Set qualified as Set
@@ -476,11 +475,11 @@ addMetaFlags flags meta =
 extractMetaIntoFile :: [Flags] -> IO ()
 extractMetaIntoFile flags = do
   let metaFlags = HashMap.fromList $ map (\(MetaValueFlag k v) -> (k, v)) $ filter aMetaValue flags
-  let metaFlags' =
+  let flagMeta = HashMap.foldrWithKey (\key val m -> addMetaKeyValue (toText key) (toText val) m) nullMeta metaFlags
+  let meta =
         if LectureFlag `elem` flags
-          then Map.insert "lecture.publish" "yes" metaFlags
-          else metaFlags
-  let meta = HashMap.foldrWithKey (\key val m -> addMetaKeyValue (toText key) (toText val) m) nullMeta metaFlags'
+          then setMetaValue "lecture.publish" True flagMeta
+          else flagMeta
   argsFile <- metaArgsFile
   writeMetaDataFile argsFile meta
 

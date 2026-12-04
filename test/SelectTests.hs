@@ -9,7 +9,7 @@ import Text.Pandoc.Walk (query)
 
 upcomingMeta :: Meta
 upcomingMeta =
-  addMetaKeyValue "lecture.publish" ("yes" :: Text) $
+  addMetaKeyValue "lecture.publish" True $
     addMetaKeyValue "lecture.status" ("upcoming" :: Text) nullMeta
 
 doneMeta :: Meta

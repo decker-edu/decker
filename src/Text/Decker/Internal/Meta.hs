@@ -25,6 +25,7 @@ module Text.Decker.Internal.Meta
     mapMetaValuesM,
     mapMetaWithKey,
     mergePandocMeta,
+    overrideMeta,
     pandocMeta,
     readMetaDataFile,
     writeMetaDataFile,
@@ -83,6 +84,15 @@ mergePandocMeta (Meta left) (Meta right) =
     merge path key left right = left
     concat path "" = path
     concat path key = path <> [key]
+
+-- | Deep patch of @meta@ with @patch@. Maps are merged recursively, every
+-- other value in @patch@, lists included, replaces the one in @meta@. Unlike
+-- 'mergePandocMeta', lists are never concatenated.
+overrideMeta :: Meta -> Meta -> Meta
+overrideMeta (Meta patch) (Meta meta) = Meta $ Map.unionWith over patch meta
+  where
+    over (MetaMap p) (MetaMap m) = MetaMap $ Map.unionWith over p m
+    over p _ = p
 
 -- | Converts YAML meta data to pandoc meta data.
 toPandocMeta :: Y.Value -> Meta

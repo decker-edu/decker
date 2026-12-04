@@ -10,6 +10,7 @@ import qualified Data.Text as Text
 import Test.Hspec
 
 import Text.Decker.Internal.Meta
+import Text.Decker.Internal.MetaExtra (applyLectureMode)
 import Text.Pandoc hiding (lookupMeta)
 
 m1 =
@@ -157,6 +158,26 @@ metaTests = do
   describe "addMetaKeyValue" $ do
     it "adds a key value pair to the named dictionary" $
       addMetaKeyValue "toast" (MetaString "TOAST") m7 `shouldBe` m7'
+  describe "overrideMeta" $ do
+    it "replaces lists instead of merging them" $
+      overrideMeta (mm [("list", MetaList [s "b"])]) (mm [("list", MetaList [s "a"])])
+        `shouldBe` mm [("list", MetaList [s "b"])]
+    it "merges nested maps and keeps untouched values" $
+      overrideMeta
+        (mm [("a", m [("x", s "2")])])
+        (mm [("a", m [("x", s "1"), ("y", s "1")]), ("b", s "1")])
+        `shouldBe` mm [("a", m [("x", s "2"), ("y", s "1")]), ("b", s "1")]
+  describe "applyLectureMode" $ do
+    let doc =
+          mm
+            [ ("chatty", m [("enabled", MetaBool True)]),
+              ("publish", m [("lecture-mode", m [("chatty", m [("enabled", MetaBool False)])])])
+            ]
+    it "applies the overrides with -l" $
+      lookupMeta "chatty.enabled" (applyLectureMode (mm [("lecture", m [("publish", s "yes")])]) doc)
+        `shouldBe` Just False
+    it "leaves the meta data alone without -l" $
+      applyLectureMode nullMeta doc `shouldBe` doc
 
 replace :: MetaValue -> MetaValue
 replace _ = (MetaString "Gone.")
@@ -175,3 +196,12 @@ upCaseM (MetaList list) = MetaList <$> mapM upCaseM list
 upCaseM value = return value
 
 upCaseTextM = return . Text.toUpper
+
+mm :: [(Text.Text, MetaValue)] -> Meta
+mm = Meta . M.fromList
+
+m :: [(Text.Text, MetaValue)] -> MetaValue
+m = MetaMap . M.fromList
+
+s :: Text.Text -> MetaValue
+s = MetaString

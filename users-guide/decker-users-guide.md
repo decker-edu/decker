@@ -528,6 +528,9 @@ after `publish` add more kinds of targets, such as PDFs and handouts.
     If a vector store is configured, it is synced as well, see
     [Vector store](#vector-store).
 
+    Meta values below `publish.lecture-mode` override other meta values in this
+    mode, see `publish.lecture-mode` in [Project and build](#project-and-build).
+
 `> decker publish [KIND ...]`
 
 :   *Extra targets.* The words after `publish` name additional kinds of targets
@@ -1512,6 +1515,24 @@ See [rendering](wiki:Rendering_(computer_graphics)).
     `pdf`, `page-pdf`, `handouts`. For example `publish: {include: [pdf]}`. Kinds named on the
     command line (`decker publish pdf`) replace this list. See [`decker
     publish`](#decker-publish).
+
+`publish.lecture-mode`
+:   Meta values that apply only with `-l` (`--lecture`). Each value below this
+    key overrides the value of the same name in the file that contains it and in
+    all files that file wins over: in `decker.yaml`, it overrides `decker.yaml` and the
+    template's `default.yaml`. In the meta data of a deck or page (or a file in its
+    `meta-data`), it overrides that document's meta data. Maps are merged key by
+    key, and all other values, lists included, are replaced. Values given with
+    `-m` still win. Path values are relative to the file that contains them, like
+    all other paths.
+
+    ``` yaml
+    publish:
+      lecture-mode:
+        chatty:
+          enabled: false
+        static-resource-dirs: [lecture-assets]
+    ```
 
 `runtime-path-variables`
 :   A list of keys whose values are paths of files needed when a document is

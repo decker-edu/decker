@@ -11,11 +11,11 @@ import System.Directory qualified as Dir
 import System.FilePath (takeDirectory, (</>))
 import Text.Decker.Internal.Common (metaArgsFile, publicDir)
 import Text.Decker.Internal.Helper (makeRelativeTo)
-import Text.Decker.Internal.Meta (adjustMetaStringsBelowM, fromPandocMeta, lookupMetaOrElse, mergePandocMeta, readMetaDataFile, addMetaValue)
+import Text.Decker.Internal.Meta (FromMetaValue (..), addMetaValue, adjustMetaStringsBelowM, fromPandocMeta, getMetaValue, lookupMetaOrElse, mergePandocMeta, overrideMeta, readMetaDataFile)
 import Text.Decker.Internal.URI (makeProjectPath)
 import Text.Decker.Resource.Template (readTemplateMeta, readTemplateMetaIO)
 import Text.Pandoc (Pandoc (..))
-import Text.Pandoc.Definition (Meta, nullMeta)
+import Text.Pandoc.Definition (Meta (..), MetaValue (..), nullMeta)
 import Text.Pandoc.Shared (addMetaField)
 import Data.Time (defaultTimeLocale, formatTime)
 import Data.Time (getCurrentTime)
@@ -52,7 +52,7 @@ readDeckerMeta file = do
   argsMeta <- readMetaData nullMeta args
   let baseMeta = mergePandocMeta argsMeta deckerMeta
   defaultMeta <- readTemplateMeta baseMeta
-  let merged = mergePandocMeta baseMeta defaultMeta
+  let merged = applyGlobalLectureMode argsMeta $ mergePandocMeta baseMeta defaultMeta
   time <- liftIO $ formatTime defaultTimeLocale "%d.%m.%Y %H:%M" <$> getCurrentTime
   return $ addMetaValue "build-time" time merged
 
@@ -77,16 +77,47 @@ readDeckerMetaIO file = do
   argsMeta <- readMetaDataIO nullMeta args
   let baseMeta = mergePandocMeta argsMeta deckerMeta
   defaultMeta <- readTemplateMetaIO baseMeta
-  return $ mergePandocMeta baseMeta defaultMeta
+  return $ applyGlobalLectureMode argsMeta $ mergePandocMeta baseMeta defaultMeta
+
+-- | Key of the meta data that overrides other meta values with @-l@.
+lectureModeKey :: Text
+lectureModeKey = "publish.lecture-mode"
+
+-- | Is lecture publishing (@-l@) enabled? @-l@ sets @lecture.publish@ to
+-- @true@. The strings @yes@ and @true@ (from @-m lecture.publish=yes@) count
+-- as well.
+isLectureMode :: Meta -> Bool
+isLectureMode meta =
+  case getMetaValue "lecture.publish" meta of
+    Just (MetaBool flag) -> flag
+    Just value -> (fromMetaValue value :: Maybe Text) `elem` [Just "yes", Just "true"]
+    Nothing -> False
+
+-- | With @-l@ (looked up in @flags@), overrides values in @meta@ with those
+-- below @publish.lecture-mode@ in @meta@. Lists are replaced, not merged.
+applyLectureMode :: Meta -> Meta -> Meta
+applyLectureMode flags meta
+  | isLectureMode flags,
+    Just (MetaMap patch) <- getMetaValue lectureModeKey meta =
+      overrideMeta (Meta patch) meta
+  | otherwise = meta
+
+-- | Applies the lecture mode overrides to the merged global meta data. Values
+-- from the command line (@-m@) are applied again on top, so they still win.
+applyGlobalLectureMode :: Meta -> Meta -> Meta
+applyGlobalLectureMode argsMeta merged
+  | isLectureMode argsMeta = overrideMeta argsMeta (applyLectureMode argsMeta merged)
+  | otherwise = merged
 
 -- | Reads additional meta data from files listed in `meta-data:`. In case of
--- conflict, order of encounter determines preference. Later values win.
+-- conflict, order of encounter determines preference. Later values win. With
+-- @-l@, the document's own @publish.lecture-mode@ overrides are applied last.
 expandMeta :: Meta -> FilePath -> Pandoc -> Action Pandoc
 expandMeta globalMeta base (Pandoc docMeta content) = do
   expanded <-
     adjustMetaPaths globalMeta base docMeta
       >>= readAdditionalMeta globalMeta base
-  return (Pandoc expanded content)
+  return (Pandoc (applyLectureMode globalMeta expanded) content)
 
 -- | Adjusts meta data values that reference local files needed at run-time (by
 -- some plugin, presumeably) and at compile-time (by some template). Lists of
@@ -94,7 +125,12 @@ expandMeta globalMeta base (Pandoc docMeta content) = do
 adjustMetaPaths :: (MonadFail m, MonadIO m) => Meta -> FilePath -> Meta -> m Meta
 adjustMetaPaths globalMeta base meta = do
   let variables = pathVariables (mergePandocMeta meta globalMeta)
-  adjustMetaVariables (adjust base) variables meta
+  -- Path values below `publish.lecture-mode` are relative to this file, too.
+  let overrides =
+        case getMetaValue lectureModeKey meta of
+          Just (MetaMap _) -> map (\v -> lectureModeKey <> "." <> v) variables
+          _ -> []
+  adjustMetaVariables (adjust base) (variables <> overrides) meta
   where
     adjust base path = do
       let apath = makeProjectPath base (toString path)
