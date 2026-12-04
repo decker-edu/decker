@@ -5,102 +5,248 @@ variables are in variables.css, where `css-variables` can override them. */
 }
 
 /* Static fonts only: Chrome embeds variable fonts in PDFs as Type 3 fonts,
-which PDF viewers render slowly and blurry. DejaVu Sans has no medium or
-semibold, 500 falls back to 400, 600 to 700. */
+which PDF viewers render slowly and blurry. */
 @font-face {
-  font-family: "DejaVu Sans";
-  src: url("../fonts/DejaVuSans-ExtraLight.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-Thin.ttf") format("truetype");
+  font-weight: 100;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-ThinItalic.ttf") format("truetype");
+  font-weight: 100;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-ExtraLight.ttf") format("truetype");
   font-weight: 200;
   font-style: normal;
 }
 
 @font-face {
-  font-family: "DejaVu Sans";
-  src: url("../fonts/DejaVuSans.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-ExtraLightItalic.ttf") format("truetype");
+  font-weight: 200;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-Light.ttf") format("truetype");
+  font-weight: 300;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-LightItalic.ttf") format("truetype");
+  font-weight: 300;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-Regular.ttf") format("truetype");
   font-weight: 400;
   font-style: normal;
 }
 
 @font-face {
-  font-family: "DejaVu Sans";
-  src: url("../fonts/DejaVuSans-Oblique.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-Italic.ttf") format("truetype");
   font-weight: 400;
   font-style: italic;
 }
 
 @font-face {
-  font-family: "DejaVu Sans";
-  src: url("../fonts/DejaVuSans-Bold.ttf") format("truetype");
-  font-weight: 700;
-  font-style: normal;
-}
-
-@font-face {
-  font-family: "DejaVu Sans";
-  src: url("../fonts/DejaVuSans-BoldOblique.ttf") format("truetype");
-  font-weight: 700;
-  font-style: italic;
-}
-
-@font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-Regular.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-}
-
-@font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-It.ttf") format("truetype");
-  font-weight: 400;
-  font-style: italic;
-}
-
-@font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-Medium.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-Medium.ttf") format("truetype");
   font-weight: 500;
   font-style: normal;
 }
 
 @font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-MediumIt.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-MediumItalic.ttf") format("truetype");
   font-weight: 500;
   font-style: italic;
 }
 
 @font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-Semibold.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-SemiBold.ttf") format("truetype");
   font-weight: 600;
   font-style: normal;
 }
 
 @font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-SemiboldIt.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-SemiBoldItalic.ttf") format("truetype");
   font-weight: 600;
   font-style: italic;
 }
 
 @font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-Bold.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-Bold.ttf") format("truetype");
   font-weight: 700;
   font-style: normal;
 }
 
 @font-face {
-  font-family: "Source Code Pro";
-  src: url("../fonts/SourceCodePro-BoldIt.ttf") format("truetype");
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-BoldItalic.ttf") format("truetype");
   font-weight: 700;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-ExtraBoldItalic.ttf") format("truetype");
+  font-weight: 800;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-Black.ttf") format("truetype");
+  font-weight: 900;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "Noto Sans";
+  src: url("../fonts/NotoSans-BlackItalic.ttf") format("truetype");
+  font-weight: 900;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-Thin.ttf") format("truetype");
+  font-weight: 100;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-ThinItalic.ttf") format("truetype");
+  font-weight: 100;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-ExtraLight.ttf") format("truetype");
+  font-weight: 200;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-ExtraLightItalic.ttf") format("truetype");
+  font-weight: 200;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-Light.ttf") format("truetype");
+  font-weight: 300;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-LightItalic.ttf") format("truetype");
+  font-weight: 300;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-MediumItalic.ttf") format("truetype");
+  font-weight: 500;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-SemiBoldItalic.ttf") format("truetype");
+  font-weight: 600;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-BoldItalic.ttf") format("truetype");
+  font-weight: 700;
+  font-style: italic;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono-ExtraBoldItalic.ttf") format("truetype");
+  font-weight: 800;
   font-style: italic;
 }
 
 body:is(.deck, .handout, .page, .index) {
   color: var(--foreground-color);
-  font-family: "DejaVu Sans", system-ui, sans-serif;
+  font-family: "Noto Sans", system-ui, sans-serif;
   font-weight: var(--normal-font-weight);
   -webkit-user-select: text;
   user-select: text;
@@ -122,10 +268,10 @@ styles. `:where()` keeps the specificity of the plain element selectors. */
   & code {
     font-size: 100%;
     color: var(--foreground-color);
-    /* Source Code Pro lacks some symbols (e.g. many arrows and math
-    operators), they fall back to a system monospace font. */
+    /* Symbols missing in JetBrains Mono fall back to a system monospace
+    font. */
     font-family:
-      "Source Code Pro", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
     font-weight: var(--code-font-weight);
     caret-color: var(--shade7);
   }
