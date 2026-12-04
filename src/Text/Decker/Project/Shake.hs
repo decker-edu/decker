@@ -207,8 +207,9 @@ runShakeForever last context rules = do
   dod <- debouncedMessage last
   case dod of
     FileChanged time path -> do
-      unless (NoRebuildFlag `elem` flags)
-        $ catchAll
+      unless (NoRebuildFlag `elem` flags) $ do
+        compilingClients (context ^. server)
+        catchAll
           (runShake context rules)
           (\(SomeException _) -> return ())
       -- putStrLn $ "# Server: Reload because of: " <> path

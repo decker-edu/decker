@@ -2,6 +2,7 @@
 
 module Text.Decker.Server.Server
   ( reloadClients,
+    compilingClients,
     runHttpServer,
     aPort,
     aBind,
@@ -74,10 +75,19 @@ removeClient tvar cid =
 --             else pages
 --         )
 
-reloadClients :: TVar ServerState -> IO ()
-reloadClients tvar = do
+-- | Pushes an SSE message to all connected clients.
+notifyClients :: Text -> TVar ServerState -> IO ()
+notifyClients msg tvar = do
   state <- readTVarIO tvar
-  atomically $ forM_ (state ^. clients) $ \(_, q) -> writeTQueue q "reload!"
+  atomically $ forM_ (state ^. clients) $ \(_, q) -> writeTQueue q msg
+
+-- | Tells all clients to reload because the documents have been recompiled.
+reloadClients :: TVar ServerState -> IO ()
+reloadClients = notifyClients "reload!"
+
+-- | Tells all clients that a recompilation has started.
+compilingClients :: TVar ServerState -> IO ()
+compilingClients = notifyClients "compiling!"
 
 aPort :: Flags -> Bool
 aPort (PortFlag _) = True

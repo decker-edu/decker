@@ -296,7 +296,9 @@ While you are working on a project, keep the server running:
 ```
 
 Every change to a file in the project triggers a rebuild of whatever depends on it,
-and open pages reload. New sources are picked up as well, and a change to `decker.yaml`
+and open pages reload. During the rebuild, open pages show a red "compiling ..."
+banner at the top; set [`compiling-banner`](#project-and-build) to `false` to turn
+it off. New sources are picked up as well, and a change to `decker.yaml`
 rebuilds the documents. A page in presenter mode does not reload, so that a
 presentation is not interrupted. The server listens on port 8888 by default, use
 [`-p`](#p-port---portport) to change that. Without a target, `--server` builds what
@@ -1490,6 +1492,12 @@ See [rendering](wiki:Rendering_(computer_graphics)).
 `watch.exclude`
 :   A list of glob patterns, matched against paths from the project root. Changes
     to matching files do not trigger a rebuild in `--watch` and `--server` mode.
+
+`compiling-banner`
+:   Whether open pages and decks show a red "compiling ..." banner at the top
+    while `--server` rebuilds them. Defaults to `true`. Set it to `false` in
+    `decker.yaml` to turn the banner off for the project, or in the meta data of
+    a single deck or page.
 
 `strict`
 :   Like `--strict` on every build, see [Diagnostics and

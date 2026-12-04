@@ -16,6 +16,10 @@ runtime-path-variables:
   - "rpv-test.leaf-no-path" # TODO test value, should be moved somewhere else
   - "rpv-test.branch" # TODO test value, should be moved somewhere else
 
+# Show a red "compiling ..." banner on pages and decks while the development
+# server recompiles the documents.
+compiling-banner: true
+
 # Plugin Config
 
 # Built-in plugins loaded by `deck-plugins.html`. Resource packs can switch

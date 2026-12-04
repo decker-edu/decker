@@ -158,28 +158,37 @@ renderQuestionDocument meta base quest = do
     $ toText
     $ renderHtml
     $ H.html
+    ! compilingBannerAttr meta
     $ do
       H.head $ do
         H.meta ! A.charset "utf-8"
         H.script ! A.src "/support/vendor/mathjax/tex-svg.js" $ ""
-        H.script ! A.src "/support/js/quest.js" $ ""
+        H.script ! A.type_ "module" ! A.src "/support/js/quest.js" $ ""
         H.link ! A.rel "stylesheet" ! A.href "/support/css/quest.css"
         H.title (preEscapedText $ quest ^. qstTitle)
       H.body html
 
-renderQuestionBrowser :: FilePath -> [Question] -> Action Text
-renderQuestionBrowser base questions = do
+-- | Tells @quest.js@ and @reload.js@ whether to show the "compiling ..."
+-- banner during rebuilds.
+compilingBannerAttr :: Meta -> H.Attribute
+compilingBannerAttr meta =
+  H.dataAttribute "compiling-banner"
+    $ if lookupMetaOrElse True "compiling-banner" meta then "true" else "false"
+
+renderQuestionBrowser :: Meta -> FilePath -> [Question] -> Action Text
+renderQuestionBrowser meta base questions = do
   return
     $ toText
     $ renderHtml
     $ H.html
+    ! compilingBannerAttr meta
     $ do
       H.head $ do
         H.meta ! A.charset "utf-8"
         H.title "Question Catalog"
         H.script ! A.type_ "module" ! A.src "/support/js/catalog.js" $ ""
         H.script ! A.src "/support/vendor/mathjax/tex-svg.js" $ ""
-        H.script ! A.src "/support/js/reload.js" $ ""
+        H.script ! A.type_ "module" ! A.src "/support/js/reload.js" $ ""
         H.link ! A.rel "stylesheet" ! A.href "/support/css/catalog.css"
       H.body $ do
         H.header $ do
@@ -272,7 +281,7 @@ renderCatalog meta files out =
     putInfo $ "# catalog (for " <> out <> ")"
     questions <- liftIO $ mapM readQuestion files
     mapM (compileQuestionToHtml meta base) questions
-      >>= renderQuestionBrowser base
+      >>= renderQuestionBrowser meta base
       >>= (liftIO . Text.writeFile out)
 
 -- | A flattened, fully rendered view of a single question for consumption by

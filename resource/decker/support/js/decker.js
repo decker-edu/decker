@@ -1,3 +1,5 @@
+import { showCompilingBanner, hideCompilingBanner } from "./compiling-banner.js";
+
 export default initializeDecker;
 
 function initializeDecker(metaUrl) {
@@ -109,8 +111,13 @@ function initializeDecker(metaUrl) {
   window.addEventListener("load", () => {
     if (location.hostname == "localhost" || location.hostname == "0.0.0.0") {
       var source = new EventSource("/reload");
+      // Meta data booleans may arrive as strings.
+      const banner = String(meta["compiling-banner"]) !== "false";
       source.onmessage = function (event) {
-        if (event.data.startsWith("reload!")) {
+        if (event.data.startsWith("compiling!")) {
+          if (banner) showCompilingBanner();
+        } else if (event.data.startsWith("reload!")) {
+          hideCompilingBanner();
           console.log("Reload requested.");
           let reload = reloadInhibitors.reduce((a, p) => a && p(), true);
           if (reload) {
