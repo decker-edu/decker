@@ -93,6 +93,7 @@ function setup(anchor, revealOrOptions, maybeOptions) {
   sendBtn = document.getElementById("send");
   stopBtn = document.getElementById("stop");
   applyDialogIdentity(dialog, identity);
+  if (config["scale-font"]) setupFontScaling();
 
   // inject CSS unless a template provides its own chatty styling
   if (setupOptions.loadStyles !== false) {
@@ -433,6 +434,18 @@ function isSetupOptions(value) {
       "loadStyles" in value ||
       "reveal" in value)
   );
+}
+
+// `chatty.scale-font`: pages and the index give the dialog their font size,
+// decks scale it with the slides, which Reveal scales outside the dialog.
+function setupFontScaling() {
+  dialog.classList.add("scaled");
+  if (!Reveal) return;
+  const update = () =>
+    dialog.style.setProperty("--chatty-scale", Reveal.getScale());
+  if (Reveal.isReady()) update();
+  Reveal.on("ready", update);
+  Reveal.on("resize", update);
 }
 
 function getChattyConfig(options = {}) {

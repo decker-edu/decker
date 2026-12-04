@@ -371,6 +371,44 @@ button .chatty-icon-host {
   }
 }
 
+/* `chatty.scale-font: true`: the dialog takes the font size of the page. In
+decks, chatty.js sets `--chatty-scale` to the Reveal scale, so the dialog
+scales with the slides. Lengths are in em so the layout scales along. */
+#chatty-dialog.scaled {
+  --gap: 0.75em;
+  --radius: 0.5em;
+
+  font-size: 1em;
+
+  & :is(input, select, textarea, button) {
+    font-size: 1em;
+  }
+
+  & .bubble {
+    padding: 0.6em 0.9em;
+  }
+
+  & .user .bubble:after {
+    top: 1em;
+    right: -0.75em;
+    border-width: 0.75em 0 0.75em 0.75em;
+  }
+
+  & .bot .bubble:after {
+    top: 1em;
+    left: -0.75em;
+    border-width: 0.75em 0.75em 0.75em 0;
+  }
+}
+
+/* Factor relative to the slide font, `css-variables: {chatty-font-factor: 0.6}`. */
+body.deck #chatty-dialog.scaled {
+  font-size: calc(
+    var(--root-font-size) * var(--chatty-scale, 1) *
+      var(--chatty-font-factor, 0.75)
+  );
+}
+
 #chatty-dialog .bot .bubble .content:empty {
   &:before {
     content: "thinking...";

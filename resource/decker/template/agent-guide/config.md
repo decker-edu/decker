@@ -107,6 +107,9 @@ and index pages. Check `config.deckerPlugins` and `config.pageFeatures` in `deck
   not react until you set `decker-plugins.quiz-wue: true`.
 - Only the base pack and `mono` read these keys. `mario`, `tudo`, `nwburg` and `wburg`
   load a fixed list of plugins, although `decker info --json` still reports the keys.
+- `chatty.scale-font: true` gives the Chatty dialog the font size of the page, and in
+  decks scales it with the slides. `css-variables: {chatty-font-factor: 0.75}` sets
+  its size relative to the slide font. Off by default.
 
 ## Theming
 
