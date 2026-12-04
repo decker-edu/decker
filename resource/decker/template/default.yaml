@@ -285,7 +285,6 @@ external-tools:
     arguments:
       - "--pad"
       - "10"
-      - "--sketch"
       - "--theme"
       - "7"
       - "--dark-theme"
