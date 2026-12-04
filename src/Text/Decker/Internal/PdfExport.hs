@@ -80,14 +80,15 @@ deckPdfStyle =
         }
 
 -- A page (*-page.html). It is printed as it is, on A4 unless its CSS sets an
--- @page size. The ready function waits for the fonts and, if the page contains
+-- @page size. `?print-pdf` tells the page's scripts that it is printed (e.g.
+-- links to other documents are pointed to their PDFs, see pdf-links.js). The ready function waits for the fonts and, if the page contains
 -- math, for MathJax to finish the initial typesetting. MathJax is waited for at
 -- most 10 seconds to appear and 30 seconds to typeset, so a page whose MathJax
 -- fails to load is still exported.
 pagePdfStyle :: PdfStyle
 pagePdfStyle =
     PdfStyle
-        { pdfUrlSuffix = ""
+        { pdfUrlSuffix = "?print-pdf"
         , pdfReadyFunction =
             concat
                 [ "async () => {"

@@ -82,6 +82,7 @@ and the `meta-data` files of the front matter.
 | `strict`               | Like `--strict` on every build                               |
 | `publish.rsync.destination` | Target of `decker publish`                              |
 | `publish.include`     | Extra targets for `decker publish`: `pdf`, `page-pdf`, `handouts` |
+| `publish.base-url`    | URL `public/` is published at, e.g. `https://example.org/course/`. In printed decks and pages (PDF), relative links become absolute URLs on it, and links to decks and pages point to their PDFs. Without it, links resolve against the URL the document was printed from, which `decker pdf` loads from a temporary local server |
 | `bibliography`, `csl`  | Bibliography file and citation style (`decker agent-guide decks`) |
 | `draft`                | Leaves the document out of the search index, `publish --lecture` and `decker chatty`. It is still built |
 | `reveal.width`, `reveal.height` | Slide size, 1280 by 720 by default. All of `reveal` goes to Reveal.js |

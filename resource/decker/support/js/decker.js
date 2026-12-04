@@ -1,4 +1,5 @@
 import { showCompilingBanner, hideCompilingBanner } from "./compiling-banner.js";
+import { installPdfLinks } from "./pdf-links.js";
 
 export default initializeDecker;
 
@@ -104,6 +105,9 @@ function initializeDecker(metaUrl) {
       history.replaceState(null, null, url);
     },
   };
+
+  // Links to other decks and pages point to their PDFs in print.
+  installPdfLinks(meta);
 
   // Finally, opens a web socket connection and listens to reload requests from the server.
   // If all of the registered inhibitors return true, the reload is performed.
