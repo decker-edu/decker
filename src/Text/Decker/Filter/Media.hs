@@ -328,8 +328,8 @@ extractSnippetFrom code tag =
     lines = Text.lines code
     assemble Waiting line =
       if
-        | Text.isInfixOf ("---8<--- " <> tag) line -> (CollectingSnip [])
-        | Text.isInfixOf ("---8<|--- " <> tag) line -> (CollectingPara [])
+        | markerName "---8<--- " line == Just tag -> (CollectingSnip [])
+        | markerName "---8<|--- " line == Just tag -> (CollectingPara [])
         | otherwise -> Waiting
     assemble (CollectingSnip lines) line =
       if Text.isInfixOf "--->8---" line || Text.isInfixOf "---8<---" line
@@ -340,6 +340,15 @@ extractSnippetFrom code tag =
         then Done lines
         else CollectingPara (lines <> [line])
     assemble extract line = extract
+
+-- | The name after a snippet marker in a line, up to the next whitespace. The
+-- name must match the fragment exactly, @#set@ must not select @setup@.
+markerName :: Text -> Text -> Maybe Text
+markerName marker line =
+  case Text.breakOn marker line of
+    (_, rest)
+      | Text.null rest -> Nothing
+      | otherwise -> Just $ Text.takeWhile (not . isSpace) $ Text.drop (Text.length marker) rest
 
 -- |  Converts the contents of a code block to a standard pre tag.
 codeBlock :: (Container c) => Text -> [Inline] -> Attrib c

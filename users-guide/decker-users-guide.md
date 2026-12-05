@@ -2370,7 +2370,9 @@ print("not part of it")
 - `![](f.py#teardown){.code .python}`: everything from `---8<|--- teardown` up to the
   next empty line.
 
-An unknown name yields an empty block.
+The name ends at the next whitespace and must match exactly: `#set` does not select
+`setup`. A part without an end marker runs to the end of the file. An unknown name
+yields an empty block.
 
 Standard Pandoc code blocks also work as expected:
 

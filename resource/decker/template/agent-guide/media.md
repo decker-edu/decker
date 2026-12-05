@@ -139,8 +139,10 @@ the player parameters of the service as attributes (`controls="0"`).
 ## Source code from a file
 
 `.code` includes a file, another class names the language. A fragment selects a part
-between `---8<--- name` and `--->8---`, or from `---8<|--- name` up to the next empty
-line. **An unknown name gives an empty block, without a diagnostic.**
+from `---8<--- name` up to `--->8---`, the next `---8<---` or the end of the file, or
+from `---8<|--- name` up to the next empty line. The markers stay out, the part is
+dedented. The name must match exactly (`#set` does not select `setup`). **An unknown
+name gives an empty block, without a diagnostic.**
 
 ```markdown {.decker-example file="code-deck.md" project="code"}
 # Code
