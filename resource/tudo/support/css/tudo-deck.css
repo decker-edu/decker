@@ -988,7 +988,7 @@ section#title-slide div.authors {
   height: auto;
 }
 
-section#title-slide .logo img {
+section#title-slide .logo :is(a, img) {
   height: 100%;
   max-height: 100%;
 }
@@ -1014,7 +1014,9 @@ section#title-slide .decker-link {
   text-align: center;
   font-size: 0.3em;
   font-weight: normal;
-  transition: font-size 0.2s ease 0.1s;
+  transition:
+    font-size 0.2s ease 0.1s,
+    outline-offset 0.1s ease !important;
   padding: 5px 5px 0px 5px;
 }
 section#title-slide .decker-link:hover {
@@ -1655,4 +1657,15 @@ html.a11y .reveal a:hover {
   background-color: var(--foreground-color);
   color: var(--accent6-bbg);
   transform: scale(1.05);
+}
+
+/* switch between German/English logo on title slide */
+.german {
+  display: none;
+}
+html[lang="de"] .german {
+  display: unset;
+}
+html[lang="de"] .english {
+  display: none;
 }

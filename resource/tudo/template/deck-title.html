@@ -38,17 +38,28 @@
       <div class="logos">
         $if(includeTULogo)$
         <div class="logo">
-          <img src="./$decker-support-dir$/assets/tu-logo-light.svg" alt="Logo der TU Dortmund">
+          <a class="german" href="https://www.tu-dortmund.de/">
+            <img src="./$decker-support-dir$/assets/tu-logo-de.svg" alt="Logo der TU Dortmund">
+          </a>
+          <a class="english" href="https://www.tu-dortmund.de/en/">
+            <img src="./$decker-support-dir$/assets/tu-logo-en.svg" alt="Logo of TU Dortmund University">
+          </a>
         </div>
         $endif$
         $if(logos)$
           $for(logos)$
           <div class="logo">
+          $if(it.link)$
+          <a href="$it.link$" target="_blank" rel="noopener">
           $it:image-template.html()$
+          </a>
+          $else$
+          $it:image-template.html()$
+          $endif$
           </div>
           $endfor$
         $endif$
-        </div>
+      </div>
       $if(showDeckerLink)$
       <a class="decker-link" href="https://github.com/decker-edu/decker/">🚀 by Decker</a>
       $endif$

@@ -4,6 +4,17 @@
 # and this variable can be used instead
 # logos:
 #   - '/support/assets/tu-logo-light.svg'
+#
+# Additional logos on the title slide. An entry is either a plain image path
+# or a map with `uri` and optional `alt`, `width`, `height` and `link`. With
+# `link`, the image is wrapped in an <a> element:
+#
+# logos:
+#   - plain-logo.svg
+#   - uri: cgg-logo.svg
+#     alt: Logo of the Computer Graphics Group
+#     height: 2em
+#     link: https://graphics.cs.tu-dortmund.de/
 
 includeTULogo: true
 
