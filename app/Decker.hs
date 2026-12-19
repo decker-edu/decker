@@ -265,12 +265,15 @@ deckerRules = do
         -- files existence with the Shake function `doesFileExist`.
         exists <- doesFileExist annot
         when exists $ need [annot]
-        need ["support", src]
+        -- support is phony and would rebuild the PDF every time: order only.
+        orderOnly ["support"]
+        need [src]
         pdfFromHtml exportPdf src out
     --
     publicDir <//> "*-page.pdf" %> \out -> do
       let src = replaceSuffix "-page.pdf" "-page.html" out
-      need ["support", src]
+      orderOnly ["support"]
+      need [src]
       pdfFromHtml exportPagePdf src out
 
     {- publicDir <//> "*-deck.pdf" %> \out -> do
