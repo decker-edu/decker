@@ -184,7 +184,7 @@ const englishLocalization = {
   }
 };
 
-const lang = Decker.meta.lang || navigator.language;
+const lang = Decker.uiLanguage();
 const l10n = lang === "de" ? germanLocalization : englishLocalization;
 
 /************************************************************************

@@ -36,7 +36,7 @@ const lang_en = {
   noMatches: "No Matches",
 };
 
-const l10n = navigator.language === "de" ? lang_de : lang_en;
+const l10n = Decker.uiLanguage() === "de" ? lang_de : lang_en;
 
 const Plugin = () => {
   let deck;

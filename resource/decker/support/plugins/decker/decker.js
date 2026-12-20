@@ -220,11 +220,11 @@ function prepareFullscreenIframes() {
     // add fullscreen button
     var btn = document.createElement("button");
     btn.title =
-      navigator.language === "de"
+      Decker.uiLanguage() === "de"
         ? "Einbettung in Vollbild anzeigen"
         : "Display embedding in fullscreen";
     btn.ariaLabel =
-      navigator.language === "de"
+      Decker.uiLanguage() === "de"
         ? "Einbettung in Vollbild anzeigen"
         : "Display embedding in fullscreen";
     btn.classList.add("fs-button");
@@ -251,22 +251,22 @@ function prepareFullscreenIframes() {
         this.btn.innerHTML =
           '<i class="fas fa-down-left-and-up-right-to-center"></i>';
         this.btn.title =
-          navigator.language === "de"
+          Decker.uiLanguage() === "de"
             ? "Vollbild verlassen"
             : "Leave fullscreen";
         this.btn.ariaLabel =
-          navigator.language === "de"
+          Decker.uiLanguage() === "de"
             ? "Vollbild verlassen"
             : "Leave fullscreen";
       } else {
         this.btn.innerHTML =
           '<i class="fas fa-up-right-and-down-left-from-center"></i>';
         this.btn.title =
-          navigator.language === "de"
+          Decker.uiLanguage() === "de"
             ? "Einbettung in Vollbild anzeigen"
             : "Display embedding in fullscreen";
         this.btn.ariaLabel =
-          navigator.language === "de"
+          Decker.uiLanguage() === "de"
             ? "Einbettung in Vollbild anzeigen"
             : "Display embedding in fullscreen";
       }
@@ -334,8 +334,7 @@ function continueWhereYouLeftOff() {
       const slideNumber = storedIndex.h + 1;
 
       // German or non-German?
-      const lang = document.documentElement.lang;
-      const german = lang == "de";
+      const german = Decker.uiLanguage() === "de";
 
       let reveal = document.querySelector(".reveal");
 
@@ -551,7 +550,7 @@ const localization = {
   presenter_mode_off: `<span>Presenter Mode: <strong style="color:var(--accent1);">OFF</strong></span>`
 };
 
-if (navigator.language === "de") {
+if (Decker.uiLanguage() === "de") {
   localization.activate_presenter_mode =
     "Präsentationsmodus anschalten (P,P,P)";
   localization.deactivate_presenter_mode =

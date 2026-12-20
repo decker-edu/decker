@@ -1008,7 +1008,7 @@ let plugin = () => {
       const instance = new Feedback("TOP_RIGHT");
       instance.reveal = reveal;
       instance.config = reveal.getConfig().feedback;
-      instance.lang = navigator.language;
+      instance.lang = Decker.uiLanguage();
 
       //TODO Get this from external sources
 

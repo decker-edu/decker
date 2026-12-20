@@ -26,7 +26,7 @@ const DIRECT_HEADING_SELECTOR = HEADING_SELECTOR.split(", ")
   .join(", ");
 
 function currentLanguage() {
-  return window.Decker?.meta?.lang || navigator.language;
+  return Decker.uiLanguage();
 }
 
 function currentIdentity() {
@@ -280,7 +280,7 @@ function initializeAutomaticTestMeButton() {
 // returns an object with the label and question properties
 // defaults to English if the language is not German
 function getTestMeTexts() {
-  const isGerman = (window.Decker?.meta?.lang || navigator.language) === "de";
+  const isGerman = currentLanguage() === "de";
 
   return {
     label: isGerman ? "Frag' mich ab!" : "Test me!",

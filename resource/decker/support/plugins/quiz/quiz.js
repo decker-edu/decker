@@ -392,7 +392,7 @@ async function startPollingSession() {
     }
     body.winner p#status::before { 
       content: "${
-        document.documentElement.lang === "de" ? "GEWONNEN!" : "YOU WON!"
+        Decker.uiLanguage() === "de" ? "GEWONNEN!" : "YOU WON!"
       }"; 
     }
     body.winner #status {

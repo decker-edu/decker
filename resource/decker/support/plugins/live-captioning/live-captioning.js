@@ -475,7 +475,7 @@ const plugin = () => {
           In case you are using the live captioning function the data necessary for transcription will be handled by the installed plugin. \
           Decker will not take responsibility for the use and processing of that data by the installed plugin.",
       };
-      let lang = navigator.language;
+      let lang = Decker.uiLanguage();
       if (lang === "de") {
         localization = {
           start_captioning: "Live-Untertitelung aktivieren",

@@ -70,7 +70,7 @@ const english = {
 };
 
 export default function localization() {
-  const lang = Decker.meta.lang || navigator.language;
+  const lang = Decker.uiLanguage();
   if (lang === "de") {
     return german;
   } else {

@@ -71,7 +71,7 @@ let localization = {
   comment_header: "Questions and Comments",
 };
 
-if (navigator.language === "de") {
+if (Decker.uiLanguage() === "de") {
   localization.activate_handout_mode = "Handout-Modus anschalten (H,H,H)";
   localization.deactivate_handout_mode = "Handout-Modus abschalten (H,H,H)";
   localization.handout_mode_on = `<span>Handout-Modus: <strong style="color:var(--accent3);">AN</strong></span>`;
@@ -705,7 +705,7 @@ function createButtons() {
     let buttonMinus = document.createElement("button");
     buttonMinus.id = "handout-minus";
     buttonMinus.ariaLabel =
-      navigator.language === "de" ? "Verkleinern" : "Zoom Out";
+      Decker.uiLanguage() === "de" ? "Verkleinern" : "Zoom Out";
     buttonMinus.className = "fa-button fa-solid fa-magnifying-glass-minus";
     buttonMinus.onclick = () => {
       userScale /= 1.25;
@@ -714,7 +714,7 @@ function createButtons() {
     let buttonPlus = document.createElement("button");
     buttonPlus.id = "handout-plus";
     buttonPlus.ariaLabel =
-      navigator.language === "de" ? "Vergrößern" : "Zoom In";
+      Decker.uiLanguage() === "de" ? "Vergrößern" : "Zoom In";
     buttonPlus.className = "fa-button fa-solid fa-magnifying-glass-plus";
     buttonPlus.onclick = () => {
       userScale *= 1.25;

@@ -148,7 +148,7 @@ const localization = {
   slide: "Slide",
 };
 
-if (navigator.language === "de") {
+if (Decker.uiLanguage() === "de") {
   localization.activate_accessibility =
     "Barrierefreie Funktionen anschalten (A,A,A)";
   localization.deactivate_accessibility =

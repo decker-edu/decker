@@ -1,5 +1,3 @@
-const lang = navigator.language;
-
 function initIndexPage() {
   insertAdditionalLinks();
   loadSources();
@@ -18,7 +16,7 @@ async function resourceExists(url) {
 async function setupModeLinks(container, url) {
   // find title and subtitle
   const links = Decker.meta.index?.links || [];
-  let title = lang === "de" ? "Unbekannter Title" : "unknown title";
+  let title = Decker.uiLanguage() === "de" ? "Unbekannter Title" : "unknown title";
   let subtitle = undefined;
   const decks = Decker.meta.decks["by-title"];
   for (const deck of decks) {
@@ -34,7 +32,7 @@ async function setupModeLinks(container, url) {
     presenterLink.href = url.pathname + "?presenter";
     presenterLink.classList.add("fas", "fa-chalkboard-teacher");
     presenterLink.title = presenterLink.ariaLabel =
-      lang === "de" ? "Im Präsentationsmodus öffnen" : "open in presenter mode";
+      Decker.uiLanguage() === "de" ? "Im Präsentationsmodus öffnen" : "open in presenter mode";
     container.appendChild(presenterLink);
   }
 
@@ -44,7 +42,7 @@ async function setupModeLinks(container, url) {
     handoutLink.href = url.pathname + "?handout";
     handoutLink.classList.add("handout-link");
     handoutLink.title = handoutLink.ariaLabel =
-      lang === "de" ? "Im Handout-Modus öffnen" : "open in handout mode";
+      Decker.uiLanguage() === "de" ? "Im Handout-Modus öffnen" : "open in handout mode";
     container.appendChild(handoutLink);
   }
 
@@ -54,7 +52,7 @@ async function setupModeLinks(container, url) {
     a11yLink.href = url.pathname + "?a11y";
     a11yLink.classList.add("fas", "fa-universal-access");
     a11yLink.title = a11yLink.ariaLabel =
-      lang === "de"
+      Decker.uiLanguage() === "de"
         ? "In barrierearmer Darstellung öffnen"
         : "open in accessibility mode";
     container.appendChild(a11yLink);
@@ -67,7 +65,7 @@ async function setupModeLinks(container, url) {
     pdfLink.href = pdf;
     pdfLink.classList.add("fas", "fa-file-pdf");
     pdfLink.title = pdfLink.ariaLabel =
-      lang === "de" ? "Als PDF exportieren" : "export as PDF";
+      Decker.uiLanguage() === "de" ? "Als PDF exportieren" : "export as PDF";
     container.appendChild(pdfLink);
 
     pdfLink.setAttribute("aria-disabled", true);
@@ -97,10 +95,10 @@ async function insertAdditionalLinks() {
 
     // tooltip for deck link
     link.title = link.ariaLabel =
-      lang === "de" ? "In Folien-Modus öffnen" : "open in slide mode";
+      Decker.uiLanguage() === "de" ? "In Folien-Modus öffnen" : "open in slide mode";
 
     // get title and subtitle
-    let title = lang === "de" ? "Unbekannter Titel" : "Unknown Title";
+    let title = Decker.uiLanguage() === "de" ? "Unbekannter Titel" : "Unknown Title";
     let subtitle = undefined;
     const decks = Decker.meta.decks["by-title"];
     for (const deck of decks) {
@@ -127,7 +125,7 @@ async function insertAdditionalLinks() {
 
     // tooltip for icon container
     container.title = container.ariaLabel =
-      lang === "de"
+      Decker.uiLanguage() === "de"
         ? `Foliensatz ${title}${
             subtitle ? " - " + subtitle : ""
           } öffnen: Drücke Eingabe, um Betrachtungsmodus auszuwählen.`
@@ -228,12 +226,12 @@ function setupProgressIndicator(container, url) {
     this.style = `--progress: ${percent}%`;
     if (percent < 0)
       this.title =
-        lang === "de"
+        Decker.uiLanguage() === "de"
           ? `Neuer Foliensatz.\n0% betrachtet.\nKlicken zum Wechseln\nzwischen 100% und 0%.`
           : `New slide deck.\n0% watched.\nClick to toggle\nbetween 100% and 0%.`;
     else
       this.title =
-        lang === "de"
+        Decker.uiLanguage() === "de"
           ? `${percent}% betrachtet.\nKlicken zum Wechseln\nzwischen 100% und 0%.`
           : `${percent}% watched.\nClick to toggle\nbetween 100% and 0%.`;
   };

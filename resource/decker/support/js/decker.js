@@ -19,6 +19,10 @@ function initializeDecker(metaUrl) {
     // The Decker meta data as passed in from the template.
     meta: meta,
 
+    // Two-letter code of the browser's language, e.g. "de" for "de-DE". Selects
+    // the language of interface labels.
+    uiLanguage: () => (navigator.language || "en").split("-")[0].toLowerCase(),
+
     // Find the document anchor object from within an executable Javascript code
     // block module.
     anchor: (meta) => {

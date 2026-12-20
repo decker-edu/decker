@@ -684,7 +684,7 @@ const plugin = () => {
         navigation_list_label: "Slide List"
       };
 
-      let lang = navigator.language;
+      let lang = Decker.uiLanguage();
 
       if (lang === "de") {
         menu.localization = {

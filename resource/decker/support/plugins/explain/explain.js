@@ -1996,7 +1996,7 @@ const Plugin = {
       () => !uiState.in("RECORDER_READY", "RECORDER_PAUSED", "RECORDING")
     );
 
-    let lang = navigator.language;
+    let lang = Decker.uiLanguage();
 
     localization = {
       append: "Append",
