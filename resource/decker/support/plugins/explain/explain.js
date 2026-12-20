@@ -258,6 +258,7 @@ class Timing {
   constructor() {
     this.timeIntervals = [];
     this.pauseDuration = 0;
+    this.pauseStart = null;
     this.offset = 0;
   }
 
@@ -268,33 +269,41 @@ class Timing {
     this.record();
   }
 
-  // Accumulates amount of time pausing.
+  // Stops the clock. Slide changes are ignored until resume().
   pause() {
     this.pauseStart = Date.now();
     this.pauseSlideId = Reveal.getCurrentSlide().id;
   }
 
-  // Resumes passing time. Restore presentation to slide at which pause was
-  // initiated.
+  // Restarts the clock, excluding the time spent pausing. Restores the
+  // presentation to the slide at which the pause was initiated, which is the
+  // slide the video shows.
   resume() {
     this.pauseDuration += Date.now() - this.pauseStart;
+    this.pauseStart = null;
     goToSlideId(this.pauseSlideId);
   }
 
-  // Calculates the video stamp stamp for right now.
+  // Calculates the video time stamp for right now. While paused, the clock
+  // stands still at the start of the pause.
   timeStamp() {
+    const now = this.pauseStart ?? Date.now();
     return String(
-      (Date.now() - this.startTime - this.pauseDuration + this.offset) / 1000
+      (now - this.startTime - this.pauseDuration + this.offset) / 1000
     );
   }
 
-  // Records a time stamp.
+  // Records a time stamp. Slide changes during a pause are not part of the
+  // video, and returning to the same slide on resume starts no new interval.
   record() {
+    let slideId = Reveal.getCurrentSlide().id;
+    if (this.pauseStart !== null) return;
+    if (this.previousSlide && this.previousSlide.slideId === slideId) return;
+
     let time = this.timeStamp();
 
     if (this.previousSlide) this.previousSlide.timeOut = time;
 
-    let slideId = Reveal.getCurrentSlide().id;
     this.previousSlide = {
       slideId: slideId,
       timeIn: time
