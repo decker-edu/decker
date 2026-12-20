@@ -488,6 +488,8 @@ function mergeStreams() {
   // inform user when tracks get lost
   stream.getTracks().forEach((track) => {
     track.onended = () => {
+      // ignore tracks ending after the recorder was left already
+      if (!uiState.in("RECORDER_READY", "RECORDING", "RECORDER_PAUSED")) return;
       alert("VideoRecording: Track " + track.label + " has ended.");
       uiState.transition("cancel");
     };
@@ -837,9 +839,28 @@ function releaseDevices() {
   cameraPanel.classList.remove("visible");
 }
 
+// Leaves the recorder without recording, e.g. when screen sharing ended
+// before the recording was started.
+function cancelRecorder() {
+  releaseDevices();
+  stream = null;
+  micSelect.disabled = undefined;
+  camSelect.disabled = undefined;
+  resetPluginButton();
+  return true;
+}
+
+// Re-enables the menu button that sets up the recorder.
+function resetPluginButton() {
+  if (!pluginButton) return;
+  pluginButton.ariaDisabled = Decker.isPresenterMode() ? "false" : "true";
+  pluginButton.setLabel(localization.init_recording);
+}
+
 function stopRecording() {
   recorder.stop();
   releaseDevices();
+  resetPluginButton();
   recordButton.ariaDisabled = "false";
   pauseButton.ariaDisabled = "true";
   stopButton.ariaDisabled = "true";
@@ -1948,7 +1969,7 @@ const Plugin = {
       RECORDER_READY: {
         name: "RECORDER_READY",
         transition: {
-          // cancel: { action: enableViewButton, next: "INIT" },
+          cancel: { action: cancelRecorder, next: "INIT" },
           record: { action: startRecording, next: "RECORDING" }
         }
       },
