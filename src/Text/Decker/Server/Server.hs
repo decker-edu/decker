@@ -45,7 +45,7 @@ import Text.Decker.Server.Video
 import Text.Printf
 import Web.Scotty.Trans as Scotty
 import Text.Decker.Internal.Helper (uniqueTransientFileName)
-import Network.Wai (modifyResponse, mapResponseHeaders)
+import Network.Wai (getRequestBodyChunk, modifyResponse, mapResponseHeaders)
 
 addClient :: TVar ServerState -> Client -> IO ()
 addClient tvar client =
@@ -207,9 +207,9 @@ uploadResource suffixes = do
   if exists && any (`isSuffixOf` destination) suffixes
     then do
       tmp <- liftIO $ uniqueTransientFileName destination
-      reader <- bodyReader
+      req <- request
       liftIO $ do
-        writeBody tmp reader
+        writeBody tmp (getRequestBodyChunk req)
         renamePath tmp destination
     else do
       text "ERROR: directory does not exist or file (suffix) is not uploadable"

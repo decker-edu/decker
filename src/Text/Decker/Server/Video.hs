@@ -3,6 +3,7 @@
 module Text.Decker.Server.Video where
 
 import Control.Concurrent.STM (writeTChan)
+import Control.Exception (onException)
 import Control.Monad.State
 import Data.ByteString qualified as BS
 import Data.List qualified as List
@@ -10,8 +11,9 @@ import Data.Maybe
 import Network.HTTP.Types
 import Relude
 import System.Directory
-import System.FilePath.Glob
 import System.FilePath.Posix
+import System.IO (withBinaryFile)
+import Network.Wai (getRequestBodyChunk)
 import Text.Decker.Internal.Common
 import Text.Decker.Internal.External (runExternal)
 import Text.Decker.Server.Types
@@ -37,26 +39,45 @@ uploadRecording append = do
   if exists && "-recording.webm" `List.isSuffixOf` destination
     then do
       tmp <- liftIO $ uniqueTransientFileName destination
-      reader <- bodyReader
-      liftIO $ writeBody tmp reader
+      req <- request
+      liftIO $ writeBody tmp (getRequestBodyChunk req)
       let operation = if append then Append tmp destination else Replace tmp destination
       atomically $ writeTChan chan (UploadComplete operation)
     else do
       text "ERROR: directory does not exist or file (suffix) is not uploadable"
       status status406
 
--- | Returns the list of video fragments under the same name.
+-- | Returns the video fragments of a recording in recording order: @webm@
+-- itself (e.g. @foo-recording.webm@) and its numbered fragments
+-- (@foo-recording-N.webm@). Recordings of other decks that merely share the
+-- name prefix (@foo-bar-recording.webm@) are not included.
 existingVideos :: FilePath -> IO [FilePath]
 existingVideos webm = do
-  let [dir, file, ext] = map ($ webm) [takeDirectory, takeFileName . dropExtension, takeExtension]
-  sort <$> globDir1 (compile $ file <> "*" <> ext) dir
+  let dir = takeDirectory webm
+  exists <- doesDirectoryExist dir
+  files <- if exists then listDirectory dir else return []
+  return $ sortFragments [dir </> file | file <- files, isFragment file]
+  where
+    isFragment file =
+      file == takeFileName webm
+        || maybe False (\n -> file == takeFileName (setSequenceNumber n webm)) (getSequenceNumber file)
 
+-- | Sorts video fragments by sequence number, numerically (@-2@ before @-10@).
+-- A fragment without a number comes first.
+sortFragments :: [FilePath] -> [FilePath]
+sortFragments = sortOn (\file -> (getSequenceNumber file, file))
+
+-- | Streams a request body into a file through a single handle. Pass WAI's
+-- 'getRequestBodyChunk', not Scotty's 'bodyReader': the latter caches every
+-- chunk in a list and becomes quadratic for large uploads. The partial file is
+-- removed if the upload fails.
 writeBody :: FilePath -> IO ByteString -> IO ()
-writeBody path reader = do
-  chunk <- reader
-  unless (BS.null chunk) $ do
-    BS.appendFile path chunk
-    writeBody path reader
+writeBody path next =
+  withBinaryFile path WriteMode loop `onException` removeFile path
+  where
+    loop h = do
+      chunk <- next
+      unless (BS.null chunk) $ BS.hPut h chunk >> loop h
 
 -- | Converts a WEBM video file into an MP4 video file on the fast track. The
 -- video stream is assumed to be H264 and is not transcoded. The audio is
@@ -120,7 +141,7 @@ slow =
 -- must transcode the video stream, which might take a while.
 concatVideoMp4 :: [FilePath] -> FilePath -> IO ()
 concatVideoMp4 files mp4 = do
-  let sorted = sort files
+  let sorted = sortFragments files
   listFile <- mkListFile sorted mp4
   putStrLn $ "# concat (" <> intercalate ", " sorted <> " -> " <> mp4 <> ")"
   concatVideoMp4' listFile mp4
@@ -140,15 +161,19 @@ concatVideoMp4' listFile mp4 = do
       runExternal "tomp4-concat" listFile tmp meta
       safeRenameFile tmp dst
 
--- | Atomically moves the transcoded upload into place.  All existing parts of
--- previous uploads are removed.
+-- | Moves the upload into place, removes all other parts of previous uploads
+-- and, if requested, converts the recording to MP4.
+--
+-- The upload is moved into place before anything is deleted or converted, so
+-- that a failure in either step never loses the new recording. A failed
+-- conversion only leaves a stale MP4 behind.
 replaceVideoUpload :: Bool -> FilePath -> FilePath -> IO ()
 replaceVideoUpload transcode upload webm = do
   webms <- existingVideos webm
-  mapM_ removeFile webms
-  let mp4 = replaceExtension webm ".mp4"
-  when transcode $ convertVideoMp4 upload mp4
   safeRenameFile upload webm
+  mapM_ removeFile $ filter (/= webm) webms
+  let mp4 = replaceExtension webm ".mp4"
+  when transcode $ convertVideoMp4 webm mp4
 
 -- | Appends the uploaded WEBM video to potentially already existing fragments.
 appendVideoUpload :: Bool -> FilePath -> FilePath -> IO ()
@@ -162,12 +187,12 @@ appendVideoUpload transcode upload webm = do
       let name0 = setSequenceNumber 0 webm
       let name1 = setSequenceNumber 1 webm
       renameFile single name0
-      renameFile upload name1
+      safeRenameFile upload name1
       when transcode $ concatVideoMp4 [name0, name1] mp4
     multiple -> do
       let number = getHighestSequenceNumber multiple
       let name = setSequenceNumber (number + 1) webm
-      renameFile upload name
+      safeRenameFile upload name
       when transcode $ concatVideoMp4 (multiple <> [name]) mp4
 
 -- | Sets the sequence number of a file. The number is appended to the base file

@@ -245,10 +245,19 @@ handleUploads context = do
         exitWith (ExitFailure 7)
       _ -> return ()
 
-applyVideoOperation transcode op@(Replace tmp destination) = do
-  replaceVideoUpload transcode tmp destination
-applyVideoOperation transcode op@(Append tmp destination) = do
-  appendVideoUpload transcode tmp destination
+-- | Stores an uploaded recording and, with --poser, converts it to MP4. A
+-- failure is reported but must not stop the server: by then the recording is
+-- already stored, and `decker crunch` can redo the conversion.
+applyVideoOperation :: Bool -> VideoOperation -> IO ()
+applyVideoOperation transcode op =
+  catchAll
+    ( case op of
+        Replace tmp destination -> replaceVideoUpload transcode tmp destination
+        Append tmp destination -> appendVideoUpload transcode tmp destination
+    )
+    ( \e ->
+        BS.hPutStrLn stderr $ UTF8.fromString $ "# Video upload failed (" <> show op <> "):\n" <> displayException e
+    )
 
 startWatcher :: Notify.WatchManager -> ActionContext -> IO ()
 startWatcher manager context = do
