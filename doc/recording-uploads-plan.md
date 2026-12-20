@@ -297,7 +297,7 @@ it in `deckUrlBase()`.
 ### 4.3 Finish
 
 Handled in the action-channel loop (`runShakeForever` and `handleUploads`),
-so transcoding stays serialized with builds. No `reloadClients`.
+so it stays serialized with builds. No `reloadClients`.
 
 1. Read the sidecar.
 2. `replace`: delete existing fragments (`existingVideos`) and the old
@@ -307,8 +307,6 @@ so transcoding stays serialized with builds. No `reloadClients`.
 3. Rename `-times.json.part` → `-times.json`, and the speech parts likewise
    if present.
 4. Delete the sidecar.
-5. With `PoserFlag`: transcode as today (`convertVideoMp4` /
-   `concatVideoMp4`).
 
 Old fragments and old timings stay untouched until step 2. A failed or
 abandoned recording no longer destroys the previous one, and video and
@@ -319,7 +317,7 @@ timings are swapped together.
 - Remove the `/replace/*` and `/append/*` routes, `uploadRecording`,
   `replaceVideoUpload`'s delete-on-arrival behaviour, and the
   `Replace`/`Append` `UploadOperation` constructors. Move what is still useful
-  (sequence numbering, transcoding) into the finish step.
+  (sequence numbering) into the finish step.
 - Keep `/recordings/*` (`listRecordings`). The append/replace dialog uses it.
 
 ### 4.5 Tests

@@ -215,8 +215,7 @@ runShakeForever last context rules = do
       -- putStrLn $ "# Server: Reload because of: " <> path
       reloadClients (context ^. server)
     UploadComplete operation -> do
-      let transcode = PoserFlag `elem` (context ^. extra)
-      applyVideoOperation transcode operation
+      applyVideoOperation operation
       reloadClients (context ^. server)
     ServerExit port -> do
       putStrLn $ "# Server: " <> show port
@@ -238,22 +237,20 @@ handleUploads context = do
     dod <- atomically $ readTChan (context ^. actionChan)
     case dod of
       UploadComplete operation -> do
-        let transcode = PoserFlag `elem` (context ^. extra)
-        applyVideoOperation transcode operation
+        applyVideoOperation operation
       ServerExit reason -> do
         BS.hPutStrLn stderr $ UTF8.fromString $ "# Server: " <> reason
         exitWith (ExitFailure 7)
       _ -> return ()
 
--- | Stores an uploaded recording and, with --poser, converts it to MP4. A
--- failure is reported but must not stop the server: by then the recording is
--- already stored, and `decker crunch` can redo the conversion.
-applyVideoOperation :: Bool -> VideoOperation -> IO ()
-applyVideoOperation transcode op =
+-- | Stores an uploaded recording. A failure is reported but must not stop the
+-- server.
+applyVideoOperation :: VideoOperation -> IO ()
+applyVideoOperation op =
   catchAll
     ( case op of
-        Replace tmp destination -> replaceVideoUpload transcode tmp destination
-        Append tmp destination -> appendVideoUpload transcode tmp destination
+        Replace tmp destination -> replaceVideoUpload tmp destination
+        Append tmp destination -> appendVideoUpload tmp destination
     )
     ( \e ->
         BS.hPutStrLn stderr $ UTF8.fromString $ "# Video upload failed (" <> show op <> "):\n" <> displayException e
@@ -398,11 +395,6 @@ deckerFlags =
       ["bind"]
       (GetOpt.ReqArg (Right . BindFlag) "BIND")
       "Bind the HTTP server to given address (default: 127.0.0.1).",
-    GetOpt.Option
-      ['P']
-      ["poser"]
-      (GetOpt.NoArg $ Right PoserFlag)
-      "Transcode recordings immediately to MP4.",
     GetOpt.Option
       ['l']
       ["lecture"]

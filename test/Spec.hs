@@ -95,30 +95,31 @@ main = do
             `shouldReturn` map (dir </>) ["foo-recording-0.webm", "foo-recording-2.webm", "foo-recording-10.webm"]
       it "Returns nothing for a missing directory" $
         existingVideos "does/not/exist/foo-recording.webm" `shouldReturn` []
-    describe "replaceVideoUpload" $ do
+    describe "replaceVideoUpload" $
       it "Replaces all fragments with the upload" $
         withSystemTempDirectory "decker-video" $ \dir -> do
           let webm = dir </> "foo-recording.webm"
           mapM_ (\f -> writeFile (dir </> f) "old") ["foo-recording-0.webm", "foo-recording-1.webm"]
           writeFile (dir </> "upload.webm") "new"
-          replaceVideoUpload False (dir </> "upload.webm") webm
+          replaceVideoUpload (dir </> "upload.webm") webm
           existingVideos webm `shouldReturn` [webm]
           readFile webm `shouldReturn` "new"
-      it "Keeps the upload when the conversion fails" $
-        withSystemTempDirectory "decker-video" $ \dir -> do
-          let webm = dir </> "foo-recording.webm"
-          writeFile (dir </> "foo-recording-0.webm") "old"
-          writeFile (dir </> "upload.webm") "not a video"
-          replaceVideoUpload True (dir </> "upload.webm") webm `shouldThrow` anyException
-          existingVideos webm `shouldReturn` [webm]
-          readFile webm `shouldReturn` "not a video"
-    describe "appendVideoUpload" $
-      it "Keeps all fragments when the conversion fails" $
+    describe "appendVideoUpload" $ do
+      let fragments dir = map (dir </>) ["foo-recording-0.webm", "foo-recording-1.webm", "foo-recording-2.webm"]
+      it "Numbers the first and the appended recording" $
         withSystemTempDirectory "decker-video" $ \dir -> do
           let webm = dir </> "foo-recording.webm"
           writeFile webm "first"
           writeFile (dir </> "upload.webm") "second"
-          appendVideoUpload True (dir </> "upload.webm") webm `shouldThrow` anyException
-          existingVideos webm `shouldReturn` map (dir </>) ["foo-recording-0.webm", "foo-recording-1.webm"]
-          mapM readFile (map (dir </>) ["foo-recording-0.webm", "foo-recording-1.webm"])
-            `shouldReturn` ["first", "second"]
+          appendVideoUpload (dir </> "upload.webm") webm
+          existingVideos webm `shouldReturn` take 2 (fragments dir)
+          mapM readFile (take 2 (fragments dir)) `shouldReturn` ["first", "second"]
+      it "Appends after the highest fragment number" $
+        withSystemTempDirectory "decker-video" $ \dir -> do
+          let webm = dir </> "foo-recording.webm"
+          writeFile (dir </> "foo-recording-0.webm") "first"
+          writeFile (dir </> "foo-recording-1.webm") "second"
+          writeFile (dir </> "upload.webm") "third"
+          appendVideoUpload (dir </> "upload.webm") webm
+          existingVideos webm `shouldReturn` fragments dir
+          mapM readFile (fragments dir) `shouldReturn` ["first", "second", "third"]

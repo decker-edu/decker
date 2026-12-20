@@ -79,20 +79,6 @@ writeBody path next =
       chunk <- next
       unless (BS.null chunk) $ BS.hPut h chunk >> loop h
 
--- | Converts a WEBM video file into an MP4 video file on the fast track. The
--- video stream is assumed to be H264 and is not transcoded. The audio is
--- transcoded to AAC in any case.
-convertVideoMp4 :: FilePath -> FilePath -> IO ()
-convertVideoMp4 webm mp4 = do
-  putStrLn $ "# concat (" <> webm <> " -> " <> mp4 <> ")"
-  runFfmpeg webm mp4
-  where
-    runFfmpeg src dst = do
-      tmp <- uniqueTransientFileName dst
-      meta <- readDeckerMetaIO deckerMetaFile
-      runExternal "tomp4-copy" src tmp meta
-      safeRenameFile tmp dst
-
 -- | Converts a WEBM video file into an MP4 video file on the slow track. The audio is
 -- transcoded to AAC.
 transcodeVideoMp4 :: FilePath -> FilePath -> IO ()
@@ -131,26 +117,6 @@ slow =
     "comment=decker-crunched"
   ]
 
--- | Append the uploaded video to the list of already uploaded videos under the
---  same name and coverts the resulting concatenation to MP4. The same
---  transcoding as in `convertVideoMp4` is performed. webms is the list of the
---  uploaded WEBM videos, destination ist the original upload name.
---
--- Turns out the 'concat protocol' is not gonna cut it if stream parameters
--- differ even slightly. Must use the 'concat demuxer' which unfortunately
--- must transcode the video stream, which might take a while.
-concatVideoMp4 :: [FilePath] -> FilePath -> IO ()
-concatVideoMp4 files mp4 = do
-  let sorted = sortFragments files
-  listFile <- mkListFile sorted mp4
-  putStrLn $ "# concat (" <> intercalate ", " sorted <> " -> " <> mp4 <> ")"
-  concatVideoMp4' listFile mp4
-
-mkListFile webms mp4 = do
-  let listFile = mp4 <.> "list"
-  writeFile listFile (List.unlines $ map (\f -> "file '../" <> f <> "'") webms)
-  return listFile
-
 concatVideoMp4' :: FilePath -> FilePath -> IO ()
 concatVideoMp4' listFile mp4 = do
   runFfmpeg listFile mp4
@@ -161,39 +127,29 @@ concatVideoMp4' listFile mp4 = do
       runExternal "tomp4-concat" listFile tmp meta
       safeRenameFile tmp dst
 
--- | Moves the upload into place, removes all other parts of previous uploads
--- and, if requested, converts the recording to MP4.
---
--- The upload is moved into place before anything is deleted or converted, so
--- that a failure in either step never loses the new recording. A failed
--- conversion only leaves a stale MP4 behind.
-replaceVideoUpload :: Bool -> FilePath -> FilePath -> IO ()
-replaceVideoUpload transcode upload webm = do
+-- | Moves the upload into place and removes all other parts of previous
+-- uploads. The upload is moved first, so that a failure never loses the new
+-- recording. `decker crunch` makes the MP4.
+replaceVideoUpload :: FilePath -> FilePath -> IO ()
+replaceVideoUpload upload webm = do
   webms <- existingVideos webm
   safeRenameFile upload webm
   mapM_ removeFile $ filter (/= webm) webms
-  let mp4 = replaceExtension webm ".mp4"
-  when transcode $ convertVideoMp4 webm mp4
 
 -- | Appends the uploaded WEBM video to potentially already existing fragments.
-appendVideoUpload :: Bool -> FilePath -> FilePath -> IO ()
-appendVideoUpload transcode upload webm = do
-  let mp4 = replaceExtension webm ".mp4"
+-- `decker crunch` joins them into the MP4.
+appendVideoUpload :: FilePath -> FilePath -> IO ()
+appendVideoUpload upload webm = do
   existing <- existingVideos webm
   case existing of
     [] -> do
-      replaceVideoUpload transcode upload webm
+      replaceVideoUpload upload webm
     [single] -> do
-      let name0 = setSequenceNumber 0 webm
-      let name1 = setSequenceNumber 1 webm
-      renameFile single name0
-      safeRenameFile upload name1
-      when transcode $ concatVideoMp4 [name0, name1] mp4
+      renameFile single (setSequenceNumber 0 webm)
+      safeRenameFile upload (setSequenceNumber 1 webm)
     multiple -> do
       let number = getHighestSequenceNumber multiple
-      let name = setSequenceNumber (number + 1) webm
-      safeRenameFile upload name
-      when transcode $ concatVideoMp4 (multiple <> [name]) mp4
+      safeRenameFile upload (setSequenceNumber (number + 1) webm)
 
 -- | Sets the sequence number of a file. The number is appended to the base file
 -- name just before the extension.

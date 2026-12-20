@@ -29,7 +29,6 @@ data Flags
   | ErrorFlag
   | ThreadFlag
   | OpenFlag
-  | PoserFlag
   | LectureFlag
   | PortFlag Int
   | BindFlag String

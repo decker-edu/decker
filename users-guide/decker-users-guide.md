@@ -603,7 +603,7 @@ empty directory. To start exploring Decker:
 Starts just the HTTP server for the existing `public/` directory, on the address
 and port given by `-b` and `-p`. It builds nothing, does not watch any files and
 does not reload browsers, so run a build first. The server also receives recordings
-from the browser (see [`-P`](#p---poser)). It runs until it is interrupted, and
+from the browser (see [Recording](#recording)). It runs until it is interrupted, and
 exits with status 7 if the port is in use.
 
 To build, watch and serve at the same time, use `decker --server`.
@@ -866,12 +866,6 @@ Opens `index.html` on the HTTP server in the default browser (`open` on macOS,
 `xdg-open` on Linux, elsewhere the URL is printed). Use it with `--server`. The
 browser opens before the first build is done and before the server runs, so the page
 may have to be reloaded.
-
-## `-P`, `--poser`
-
-With a running server: as soon as a recording arrives from the browser, convert it
-to MP4 next to the WebM file. The video stream is copied, so this is quick, but it
-is meant for H.264 video. Without the option, only `decker crunch` creates MP4 files.
 
 ## `-l`, `--lecture`
 
@@ -1814,8 +1808,8 @@ most important ones:
 
 `external-tools` defines the programs that Decker runs. The default definitions
 are `rsync`, `gnuplot`, `plantuml`, `chromeheadless`, `chrome`, `mermaid`, `dot`,
-`d2`, `pdf2svg`, `pdflatex`, `mp4towav`, `whisper`, `tomp4-copy`, `tomp4-transcode`
-and `tomp4-concat`. A definition has these keys:
+`d2`, `pdf2svg`, `pdflatex`, `mp4towav`, `whisper`, `tomp4-transcode` and
+`tomp4-concat`. A definition has these keys:
 
 `command`
 :   The program to run.
@@ -3569,8 +3563,7 @@ to its source and in the downloads folder of the browser. The times say which sl
 shown when.
 
 A recording in the browser's format is not what gets played. Turn it into
-`x-recording.mp4` with [`decker crunch`](#decker-crunch), or at once with the option
-[`-P`](#p---poser) of the server. [`decker transcribe`](#decker-transcribe) then
+`x-recording.mp4` with [`decker crunch`](#decker-crunch). [`decker transcribe`](#decker-transcribe) then
 creates the captions. The next build copies all of it to `public/`.
 
 ### Playback
