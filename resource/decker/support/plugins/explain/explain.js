@@ -26,6 +26,7 @@ let blobs;
 let recorder;
 let stream;
 let voiceStream, desktopStream, cameraStream;
+let audioContext;
 let voiceGain, desktopGain;
 let volumeMeter;
 let micSelect, camSelect;
@@ -363,6 +364,9 @@ async function captureMicrophone() {
   console.log("get voice stream");
   console.log("mic id: " + micSelect.value);
 
+  // release the previous microphone, if any
+  stopStream(voiceStream);
+
   try {
     voiceStream = await navigator.mediaDevices.getUserMedia({
       video: false,
@@ -417,6 +421,9 @@ async function captureCamera() {
   console.log("get camera stream (" + camWidth + "x" + camHeight + ")");
   console.log("cam id: " + camSelect.value);
 
+  // release the previous camera, if any
+  stopStream(cameraStream);
+
   // get camera stream
   try {
     cameraStream = await navigator.mediaDevices.getUserMedia({
@@ -467,9 +474,8 @@ async function captureCamera() {
     camIndicator.removeAttribute("title");
   }
 
-  // if merged stream exists already (i.e., we are updating a stream),
-  // then merge with existing streams
-  if (stream) mergeStreams();
+  // the camera is not part of the recorded stream (it is recorded as part of
+  // the screen), so there is nothing to merge here
 }
 
 function mergeStreams() {
@@ -807,9 +813,33 @@ function resumeRecording() {
   return true;
 }
 
+// Stops all tracks of a stream, if there is one.
+function stopStream(s) {
+  if (s) s.getTracks().forEach((track) => track.stop());
+}
+
+// Releases screen, desktop audio, microphone and camera, so that the browser
+// stops capturing them, and shuts down the audio mixer.
+function releaseDevices() {
+  stopStream(stream);
+  stopStream(desktopStream);
+  stopStream(voiceStream);
+  stopStream(cameraStream);
+  desktopStream = voiceStream = cameraStream = undefined;
+
+  if (audioContext) {
+    audioContext.close();
+    audioContext = undefined;
+  }
+
+  cameraVideo.pause();
+  cameraVideo.srcObject = null;
+  cameraPanel.classList.remove("visible");
+}
+
 function stopRecording() {
   recorder.stop();
-  stream.getTracks().forEach((s) => s.stop());
+  releaseDevices();
   recordButton.ariaDisabled = "false";
   pauseButton.ariaDisabled = "true";
   stopButton.ariaDisabled = "true";
@@ -833,6 +863,11 @@ function createAudioMeter(audioContext, meter) {
   analyser.db = 0;
 
   analyser.draw = function () {
+    // stop drawing once this meter's audio context has been closed
+    if (analyser.context.state === "closed") {
+      meter.value = meter.min;
+      return;
+    }
     // get data from analyser node
     analyser.getFloatTimeDomainData(analyser.buffer);
     // compute maximum
@@ -853,7 +888,10 @@ function createAudioMeter(audioContext, meter) {
 
 // adapted from https://paul.kinlan.me/screen-recorderrecording-microphone-and-the-desktop-audio-at-the-same-time/
 const mergeAudioStreams = (desktopStream, voiceStream) => {
-  const context = new AudioContext();
+  // replace a previous mixer (e.g. after switching the microphone)
+  if (audioContext) audioContext.close();
+  audioContext = new AudioContext();
+  const context = audioContext;
   let hasDesktop = false;
   let hasVoice = false;
 
