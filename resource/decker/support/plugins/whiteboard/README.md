@@ -32,30 +32,36 @@ The plugin was tested on these configurations:
 
 ## Usage
 
-In Decker, the whiteboard only works in presenter mode (press `P` three times). The toggle button is in the lower left corner. While the whiteboard is on, that corner shows the current tool, and a click on it opens the panel with these buttons (from bottom to top):
+In Decker, the whiteboard only works in presenter mode (press `P` three times). The toggle button is in the lower left corner. While the whiteboard is on, that corner shows the current tool, and a click on it opens the panel with these buttons, in groups from bottom to top:
 
-- Toggle whiteboard on/off.
-- Select laser pointer. You can also trigger the laser pointer in pen mode with the right mouse button or the button of a stylus.
-- Select eraser tool. You can also erase in pen mode with the middle mouse button or the eraser tip of a stylus.
-- Select pen tool.
-- Pen settings: colors and widths.
-- Undo the last action (up to 10 steps).
-- Add a whiteboard page to the bottom of the current slide.
-- Toggle background grid on/off for the additional whiteboard pages.
-- Toggle automatic saving on/off.
-- Save the annotations now.
+- **On/off:** toggle the whiteboard.
+- **Tools:**
+  - Pen. A click on the selected pen, marked by a small corner triangle, opens its colors and widths.
+  - Eraser. You can also erase in pen mode with the middle mouse button or the eraser tip of a stylus.
+  - Laser pointer. You can also trigger it in pen mode with the right mouse button or the button of a stylus.
+- **Edit:**
+  - Undo the last action (up to 100 steps).
+  - Redo the last undone action.
+  - Delete annotations, on the current slide or on all slides. Only the first can be undone.
+- **Page:**
+  - Add a whiteboard page to the bottom of the current slide.
+  - Toggle background grid on/off for the additional whiteboard pages. The button is disabled while the slide has none.
+- **File:** save the annotations now. The button also shows the save status: a dot for unsaved changes, red when saving failed. A failed save stays visible even when the panel is closed; click it to try again.
 
 We also have the following keyboard shortcuts:
 
 - `w` toggles the whiteboard on/off.
 - `e` toggles the eraser, `l` the laser pointer.
-- `1` to `7` select a pen color, `8`, `9` and `0` a pen width.
-- `Ctrl+z` or `Cmd+z` undoes the last action.
-- `Delete` deletes all annotations on the current slide.
+- `1` to `7` select a pen color, `8`, `9` and `0` a pen width. Both switch to the pen.
+- `Ctrl+z` or `Cmd+z` undoes the last action, `Ctrl+Shift+z` or `Cmd+Shift+z` (also `Ctrl+y`) redoes it.
+- Holding `Shift` while drawing makes the stroke a straight line from its start to the pointer. Releasing the pen or mouse with `Shift` still held keeps the stroke open as a polygon: each further click adds a corner. Releasing `Shift`, or a click without it, finishes the polygon; a double-click finishes and closes it.
+- Holding `Alt` (`Option` on macOS) while drawing closes a pen or laser stroke and fills it with a transparent version of its color. The eraser also removes a filled stroke when touching its area.
+- Starting the eraser with `Alt` draws a closed outline instead, and erases all strokes that lie completely inside it.
+- `Delete` asks whether to delete the annotations on the current slide or on all slides.
 
 Saving puts `<deck>-annot.json` into your browser's download directory. With a Decker server, it also uploads the file next to the source of the deck, from where the next build copies it to `public/`. Without one, you have to copy the file there yourself.
 
-With automatic saving, which is on by default, this happens when you leave the presentation, not on every change. Without it, the browser warns about unsaved annotations when you leave.
+With automatic saving (option `autosave`, on by default), this happens when you leave the presentation, not on every change. Without it, the browser warns about unsaved annotations when you leave.
 
 ## Options
 

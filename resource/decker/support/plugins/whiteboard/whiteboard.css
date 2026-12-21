@@ -65,12 +65,17 @@
 
 /* style for SVG whiteboard pages */
 .reveal svg.whiteboard {
-  border: none;
+  border: 1px solid transparent;
   box-sizing: border-box;
   position: absolute;
   top: 0;
   left: 0;
   z-index: 255;
+}
+
+/* border of the drawing area, shown while a pen stroke is close to it */
+.reveal svg.whiteboard.near-edge {
+  border: 1px dashed lightgrey;
 }
 
 /* children of SVG (strokes, grid) should not get pointer events */
@@ -84,11 +89,42 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.reveal svg.whiteboard > path.laser {
-  stroke-width: 3px !important;
-  stroke: red !important;
-  filter: drop-shadow(0 0 3px red) !important;
+/* laser strokes: own layer over the whole viewport (not clipped at the slide),
+   stroke width is set by the plugin to scale with the slide */
+#whiteboardLaserLayer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 100;
+}
+
+#whiteboardLaserLayer > path {
+  fill: none;
+  stroke: red;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 3px red);
   transition: opacity 0.5s linear 2s;
+}
+
+/* laser strokes with Alt: closed and filled */
+#whiteboardLaserLayer > path.filled {
+  fill: red;
+  fill-opacity: 0.25;
+}
+
+/* eraser lasso (eraser with Alt) */
+#whiteboardLaserLayer > path.lasso {
+  stroke: grey;
+  stroke-width: 1px;
+  stroke-dasharray: 6 4;
+  fill: grey;
+  fill-opacity: 0.1;
+  filter: none;
+  transition: none;
 }
 
 /* container for whiteboard tools */
@@ -118,10 +154,24 @@ html.print-pdf #whiteboardButtons {
 #whiteboardButtons > button {
   display: none;
   cursor: pointer;
+  border-color: var(--icon-inactive-color);
 }
 
 #whiteboardButtons.active.showMenu > button {
   display: inline-block;
+}
+
+/* separators between groups of buttons, only in the open panel */
+#whiteboardButtons > .whiteboard-separator {
+  display: none;
+  width: 75%;
+  margin: 3px 0;
+  border-top: 1px solid var(--icon-inactive-color);
+  opacity: 0.5;
+}
+
+#whiteboardButtons.active.showMenu > .whiteboard-separator {
+  display: block;
 }
 
 #whiteboardButtons:not(.active) > #whiteboardButton {
@@ -132,6 +182,46 @@ html.print-pdf #whiteboardButtons {
   display: inline-block;
   background: transparent;
   box-shadow: inset 0px 0px 2px 1px rgb(from currentColor r g b / 0.3);
+}
+
+/* save button shows the save status in data-state:
+   saved, unsaved, error, unavailable */
+#whiteboardSaveButton[data-state="unsaved"]::after {
+  content: "";
+  position: absolute;
+  top: 0.25em;
+  right: 0.25em;
+  width: 0.4em;
+  height: 0.4em;
+  border-radius: 50%;
+  background-color: var(--color-info);
+}
+
+/* the selected pen opens its settings on click: mark it with a corner triangle */
+#whiteboardButtons.active.showMenu
+  #whiteboardPenButton[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  right: 0.4em;
+  bottom: 0.4em;
+  border-style: solid;
+  border-width: 0 0 0.4em 0.4em;
+  border-color: transparent transparent currentColor transparent;
+}
+
+#whiteboardSaveButton[data-state="error"] {
+  color: var(--color-error);
+  border-color: var(--color-error);
+}
+
+/* a failed save stays visible, even with the panel closed */
+#whiteboardButtons > #whiteboardSaveButton[data-state="error"] {
+  display: inline-block;
+}
+
+/* selected laser pointer is red, like its strokes */
+#whiteboardLaserButton[aria-checked="true"] {
+  color: red;
 }
 
 /* container for color picker */

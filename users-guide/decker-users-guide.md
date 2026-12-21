@@ -3422,25 +3422,34 @@ The whiteboard draws on slides and on extra pages below them. It only works in
 [presenter mode](#presenter-mode).
 
 `W`, or the button at the bottom left, switches drawing on and off. While it is on, that
-corner shows the current tool. A click on it opens the panel with all of them:
+corner shows the current tool. A click on it opens the panel with all of them, in groups
+from the bottom up: tools, undo and delete, pages, and saving.
 
-| Button          | Key                 | Action                                        |
-|-----------------|---------------------|-----------------------------------------------|
-| Pen             |                     | Draw. Pen settings has the colors and widths. |
-| Eraser          | `E`                 | Erase strokes. `E` switches back to the pen.  |
-| Laser pointer   | `L`                 | Strokes that fade. `L` switches back.         |
-| Undo            | `Ctrl`/`Cmd`+`Z`    | Undo, up to 10 steps                          |
-| Add page        |                     | Add an empty page below the slide             |
-| Grid            |                     | Show a grid on the extra pages                |
-| Auto-save       |                     | Switch automatic saving on and off            |
-| Save            |                     | Save now                                      |
-|                 | `Delete`            | Delete everything on the current slide        |
-|                 | `1` to `7`          | Pen color                                     |
-|                 | `8`, `9`, `0`       | Pen width                                     |
+| Button        | Key                      | Action                                       |
+|---------------|--------------------------|----------------------------------------------|
+| Pen           |                          | Draw. Click again for colors and widths.     |
+| Eraser        | `E`                      | Erase strokes. `E` switches back to the pen. |
+| Laser pointer | `L`                      | Strokes that fade. `L` switches back.        |
+| Undo          | `Ctrl`/`Cmd`+`Z`         | Undo, up to 100 steps                        |
+| Redo          | `Ctrl`/`Cmd`+`Shift`+`Z` | Redo what was undone                         |
+| Delete        | `Delete`                 | Delete on this slide or on all slides        |
+| Add page      |                          | Add an empty page below the slide            |
+| Grid          |                          | Show a grid on the extra pages, if any       |
+| Save          |                          | Save now. The button shows the save status.  |
+|               | `1` to `7`               | Pen color, switches to the pen               |
+|               | `8`, `9`, `0`            | Pen width, switches to the pen               |
 
 With a mouse, the right button is the laser pointer and the middle button the eraser
 while the pen is selected. With a stylus, its button is the laser pointer and its eraser
-tip the eraser.
+tip the eraser. Laser strokes may start and run outside the slide, on the empty area around
+it. While `Shift` is held, a stroke is a straight line from where it started to
+the pointer. Releasing the pen or mouse with `Shift` still held keeps the stroke open as a
+polygon: each further click adds a corner, and a line from the last corner follows the
+pointer. Releasing `Shift`, or a click without it, finishes the polygon, and a double-click
+finishes and closes it. While `Alt` (`Option` on macOS) is held, a pen or laser stroke is closed
+and filled with a transparent version of its color. The eraser removes a filled stroke
+when it touches its area, too. Started with `Alt`, the eraser draws a closed outline
+instead, and erases every stroke that lies completely inside it.
 
 ### Saving
 
@@ -3450,10 +3459,13 @@ deck. A deck loads this file when it starts. The next build copies it to `public
 [`decker pdf`](#decker-pdf) prints the annotations too. To see saved annotations with
 `decker serve`, build first, because it serves `public/` as it is.
 
-With auto-save, which is the default, this happens when you leave the deck, not on every
-change. Without it, the browser warns about unsaved annotations when you leave. Without
+With `whiteboard.autosave`, which is the default, this happens when you leave the deck,
+not on every change. Without it, the browser warns about unsaved annotations when you leave. Without
 a Decker server only the download works, and the file has to be copied next to the
 source by hand.
+
+The save button shows the status: a dot for unsaved changes, red when saving failed. A
+failed save stays visible when the panel is closed, and a click tries again.
 
 ### Options
 
@@ -3463,6 +3475,17 @@ whiteboard:
   autosave: false       # default is true
   autotoggle: true      # switch on when a stylus hovers, default is false
 ```
+
+`autosave` saves the annotations when you leave the deck, for example by closing the tab
+or reloading the page, as long as there are unsaved changes. It does not save after each
+stroke. With `autosave: false` the browser asks before you leave with unsaved changes,
+and only the save button saves. Stopping a [recording](#recording) saves either way.
+
+`autotoggle` is for a stylus. When it hovers over the slide, the whiteboard turns on and
+the pen draws without a click on the button first. Two seconds after the stylus lifts or
+leaves the slide, the whiteboard turns off again, unless the stylus comes back or the
+panel is open. A mouse or a finger does not trigger it. Like the button, it only works
+in [presenter mode](#presenter-mode).
 
 The keys `1` to `7` expect the 16 default colors, so they do not fit a list of your own.
 For extra pages in a PDF, set `reveal.pdfMaxPagesPerSlide` to a sufficiently large
