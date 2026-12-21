@@ -22,13 +22,16 @@ module Text.Decker.Chatty.MetaSeal
   )
 where
 
+import Control.Monad (when)
 import Control.Monad.IO.Class (liftIO)
+import Data.Foldable (for_)
 import Data.Aeson (Value, object)
 import qualified Data.ByteString as BS
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeUtf8)
-import Development.Shake (Action, Verbosity (..), putVerbose, putWarn)
+import Development.Shake (Action, Verbosity (..), need, putVerbose, putWarn)
+import qualified Development.Shake as Shake
 import System.Directory (doesFileExist)
 import Text.Decker.Chatty.Seal
   ( KeyFileResult (..),
@@ -56,11 +59,23 @@ chattyKeyFile = "chatty-key.json"
 -- key file from the project root. Emits its notices through Shake's log.
 sealChattyMeta :: Meta -> Action Meta
 sealChattyMeta meta = do
+  trackInputs
   keyFile <- liftIO (readKeyFile chattyKeyFile)
   (meta', notices) <- liftIO (sealChattyMetaIO keyFile meta)
   mapM_ emit notices
   pure meta'
   where
+    -- The key file and an instructions file are read outside Shake, so declare
+    -- them as dependencies: editing either rebuilds the decks that seal them.
+    -- Shake's doesFileExist is tracked, so adding or removing them counts too.
+    trackInputs =
+      for_ (lookupMeta "chatty.prompt" meta :: Maybe Text) $ \_ -> do
+        needIfExists chattyKeyFile
+        for_ (lookupMeta "chatty.instructions" meta :: Maybe Text) $
+          needIfExists . T.unpack
+    needIfExists path = do
+      exists <- Shake.doesFileExist path
+      when exists $ need [path]
     -- Only real misconfigurations are logged as warnings so they stand out;
     -- everything else (success, the legacy path) goes to Verbose so a build
     -- does not spam one line per deck.
