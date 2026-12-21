@@ -265,7 +265,8 @@ function createGUI() {
   createSeparator();
 
   buttonLaser = createRadioButton(
-    "fas fa-circle-dot radiobutton",
+    (lightsaber ? "fas fa-wand-magic-sparkles" : "fas fa-circle-dot") +
+      " radiobutton",
     () => {
       if (!buttons.classList.contains("showMenu")) {
         showPanel();
