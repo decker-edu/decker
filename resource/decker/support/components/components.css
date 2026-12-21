@@ -4,12 +4,11 @@
   top: 50%;
   left: 50%;
   transform: translateX(-50%) translateY(-50%);
-  font-size: 1.5rem;
+  font-size: 1.2rem;
   color: var(--foreground-color);
-  border-radius: 0.25rem;
   border: 3px outset var(--color-info);
-  border-radius: 0.25em;
-  padding: 1em;
+  border-radius: 0.5em;
+  padding: 0.5em;
   background: var(--shade1);
   max-width: 50%;
   margin: 0;

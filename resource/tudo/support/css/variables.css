@@ -31,7 +31,7 @@
   /* Semantic Colors */
   --color-error: var(--redish);
   --color-alert: var(--orangeish);
-  --color-warn: var(--yellowish);
+  --color-warn: var(--orangeish);
   --color-success: var(--greenish);
   --color-info: var(--tealish);
 

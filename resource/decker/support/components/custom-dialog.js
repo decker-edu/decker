@@ -78,6 +78,8 @@ class CustomDialog extends HTMLDialogElement {
     }
     // Trap Focus - on Firefox the focus escapes into the window if we do not do this
     this.addEventListener("keydown", (event) => {
+      // modal: keep keys (e.g. arrows) from reaching Reveal behind the dialog
+      event.stopPropagation();
       if (event.key === "Enter") {
         event.preventDefault();
         event.stopPropagation();
