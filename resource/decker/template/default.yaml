@@ -21,7 +21,6 @@ runtime-path-variables:
 compiling-banner: true
 
 # Plugin Config
-
 # Built-in plugins loaded by `deck-plugins.html`. Resource packs can switch
 # them on or off in their own `default.yaml`.
 decker-plugins:
@@ -41,6 +40,7 @@ page-features:
   # load MathJax via `js/page-math.js` instead of the inline configuration
   math-module: false
 
+# chart plugin
 chart:
   defaults:
     font: { size: 20 }
@@ -52,11 +52,18 @@ chart:
       legend:
         position: "bottom"
 
+# math plugin
 math:
   scale: 1
 
-# Index Page config
+# whiteboard plugin
+whiteboard:
+  # whether to automatically turn on/off the whiteboard when a pencil hover is detected
+  autotoggle: false
+  # whether to automatically save annotations
+  autosave: true
 
+# Index Page config
 index:
   progress: true
   links:
@@ -65,7 +72,6 @@ index:
 #    - presenter
 
 # Reveal Config
-
 reveal:
   scrollActivationWidth: null
   backgroundTransition: "none"
@@ -91,7 +97,6 @@ reveal:
   width: 1280
 
 # Title Config
-
 title: false
 
 # Whisper Config
@@ -100,15 +105,12 @@ whisper:
   lang: "de"
 
 # Index Page Config
-
 progress: true
 
 # Language Config
-
 lang: "de"
 
 # Editor Links
-
 editor:
   link-prefix: "zed://file"
 
