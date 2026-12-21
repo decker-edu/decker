@@ -1,6 +1,6 @@
 # Recording uploads: implementation plan
 
-Status: planned (2026-11-04). Line references are against `490aa38a`.
+Status: planned (2026-11-04). Line references are against `b1b0152d`.
 
 ## Goal
 
@@ -40,7 +40,7 @@ The order below is the implementation order. Each step is one PR.
 
 ## Current state
 
-**Build.** The `*-deck.html` rule (`app/Decker.hs:253-265`) renders the deck,
+**Build.** The `*-deck.html` rule (`app/Decker.hs:246-258`) renders the deck,
 then calls `needPublicIfExists` for `-annot.json`, `-manip.json`,
 `-times.json`, `-transcript.json`, `-recording.mp4`, `-recording.vtt` and
 `needPublicIfExistsGlob` for `-recording-*.vtt`.
@@ -57,11 +57,11 @@ Nothing at compile time reads these files. `whiteboard.js`, `explain.js` and
 `speechrecognition.js` derive the companion URLs from the deck URL at runtime.
 The server answers OPTIONS for missing files with 204 (`headDirectory`).
 
-The PDF rule (`app/Decker.hs:267-282`) does depend on annotations, because the
+The PDF rule (`app/Decker.hs:260-271`) does depend on annotations, because the
 export bakes them in. It `need`s the *source* `-annot.json`, but Chrome loads
 the copy in `public/`. That copy exists only because the deck rule made it.
 
-**Uploads.** `uploadResource` (`Server.hs:193`) writes the body to a temp file
+**Uploads.** `uploadResource` (`Server.hs:203`) writes the body to a temp file
 in the system temp dir (`uniqueTransientFileName`), then `renamePath`s it into
 the project dir next to the deck source.
 
@@ -69,22 +69,23 @@ the project dir next to the deck source.
   runs Shake, the deck re-renders, and `reloadClients` reloads the browser.
 - `renamePath` fails with EXDEV when the system temp dir is on a different
   filesystem, e.g. tmpfs `/tmp` on Linux.
-- Video uploads go through `/replace` and `/append` (`Server.hs:147-148`,
-  `Video.hs:32`). They post `UploadComplete`. The `runShakeForever` loop applies
-  it and then calls `reloadClients` unconditionally (`Shake.hs:208-211`). The
-  resulting `.webm`/`.mp4` files in the project dir also trigger the watcher.
-- `replaceVideoUpload` deletes existing fragments as soon as the new upload
-  arrives (`Video.hs:147-148`).
+- Video uploads go through `/replace` and `/append` (`Server.hs:159-160`,
+  `Video.hs:34`). They post `UploadComplete`. The `runShakeForever` loop applies
+  it and then calls `reloadClients` unconditionally (`Shake.hs:217-219`). The
+  resulting `.webm` files in the project dir also trigger the watcher.
+- `replaceVideoUpload` moves the new upload into place, then deletes all other
+  fragments (`Video.hs:135-137`). The old recording is gone as soon as a new
+  one arrives.
 
 **Whiteboard.** `autosave` (default on) only saves on `beforeunload`
 (`whiteboard.js:1586`). `saveAnnotations` (`whiteboard.js:1064`) both downloads
 the file to the browser's Downloads folder and PUTs it to the server.
 
 **Explain recorder.** `recorder.start()` without a timeslice
-(`explain.js:774`). Chunks collect in `blobs` (`explain.js:650`). `onstop`
-(`explain.js:717`) builds one Blob, downloads it and `times.json`, PUTs
+(`explain.js:791`). Chunks collect in `blobs` (`explain.js:667`). `onstop`
+(`explain.js:734`) builds one Blob, downloads it and `times.json`, PUTs
 `times.json`, then PUTs the whole video to `/replace` or `/append`.
-`speechrecognition.js:295-299` uploads `-recording.vtt` and `-transcript.json`
+`speechrecognition.js:295-302` uploads `-recording.vtt` and `-transcript.json`
 once at the end.
 
 --------------------------------------------------------------------------------
@@ -99,7 +100,7 @@ New module `Text.Decker.Internal.Companions`:
   `-transcript.json`, `-recording.mp4`, `-recording.vtt`, and the pattern
   `-recording-*.vtt`.
 - `uploadableSuffixes`: the JSON/VTT entries of the published list plus
-  `-poll.json`. Replaces `uploadable` in `Server.hs:90`.
+  `-poll.json`. Replaces `uploadable` in `Server.hs:98`.
 - `isCompanion :: FilePath -> Bool` (published or uploadable).
 - `isRecordingArtifact :: FilePath -> Bool`: `*-recording*.webm`,
   `*-recording.mp4`, `*.part`, `*.part.json` (see Step 4).
@@ -158,7 +159,7 @@ The server, the scanner and the watcher all use these. The lists cannot drift.
 - Add a `staticPolicy` that accepts paths where `isCompanion` or
   `isRecordingArtifact` (minus the `.part` files) is true and resolves them
   against `projectDir`. It must come *before* the `publicDir` static middleware
-  (`Server.hs:134`), because middleware runs before routes and the stale public
+  (`Server.hs:146`), because middleware runs before routes and the stale public
   copy would otherwise win.
 - `headDirectory` (OPTIONS) checks the project dir for these suffixes.
 - `explain.js` uses HEAD in `resourceExists`. Verify HEAD goes through the new
@@ -303,7 +304,7 @@ so it stays serialized with builds. No `reloadClients`.
 2. `replace`: delete existing fragments (`existingVideos`) and the old
    `-recording.mp4`, then rename `.webm.part` → `-recording.webm`.
    `append`: rename to the next sequence number, reusing the numbering in
-   `appendVideoUpload` (`Video.hs:154`).
+   `appendVideoUpload` (`Video.hs:142`).
 3. Rename `-times.json.part` → `-times.json`, and the speech parts likewise
    if present.
 4. Delete the sidecar.
