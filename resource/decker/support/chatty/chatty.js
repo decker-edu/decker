@@ -660,8 +660,9 @@ async function combineUserInputAndSlideInfo(userInput) {
     const numAnnotPages =
       Math.ceil(annotHeight / pageHeight) - (useFirst ? 0 : 1);
 
-    // does this slide have extra whiteboard pages?
-    if (numAnnotPages > 0) {
+    // does this slide have extra whiteboard pages with strokes on them?
+    const hasStrokes = annot.querySelector("path") !== null;
+    if (numAnnotPages > 0 && hasStrokes) {
       slideHasAnnotations = true;
       // send annotations unless the bot already has exactly these
       const annotSvg = annot.innerHTML;
