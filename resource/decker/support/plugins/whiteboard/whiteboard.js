@@ -42,6 +42,15 @@ let laserCursor;
 let penCursor;
 let currentCursor;
 
+// lightsaber instead of the laser cursor (option lightsaber):
+// element over the viewport that follows the pointer with its blade tip,
+// pressing pushes the blade into the slide
+let lightsaber = false;
+let saber = null;
+
+// color of laser cursor, laser strokes, and lightsaber (option lasercolor)
+let laserColor = "red";
+
 // canvas for dynamic cursor generation
 let cursorCanvas = document.createElement("canvas");
 cursorCanvas.width = 20;
@@ -113,6 +122,16 @@ function readConfig() {
 
   // autotoggle is off by default
   autoToggle = config.autotoggle ?? false;
+
+  // lightsaber is off by default
+  lightsaber = config.lightsaber ?? false;
+
+  // laser color (laser cursor, laser strokes, lightsaber), used by CSS
+  laserColor = config.lasercolor || "red";
+  document.documentElement.style.setProperty(
+    "--whiteboard-laser-color",
+    laserColor
+  );
 }
 
 /************************************************************************
@@ -453,11 +472,13 @@ function createLaserCursor() {
   cursorCanvas.height = 20;
   let ctx = cursorCanvas.getContext("2d");
 
-  // setup color gradient
-  let col1 = "rgba(255, 100, 100, 1.0)";
-  let col2 = "rgba(255, 0, 0, 0.9)";
-  let col3 = "rgba(255, 0, 0, 0.7)";
-  let col4 = "rgba(255, 0, 0, 0.0)";
+  // setup color gradient: laser color, lighter in the center
+  const [r, g, b] = rgbColor(laserColor);
+  const light = (c) => Math.round(c + (255 - c) * 0.4);
+  let col1 = `rgba(${light(r)}, ${light(g)}, ${light(b)}, 1.0)`;
+  let col2 = `rgba(${r}, ${g}, ${b}, 0.9)`;
+  let col3 = `rgba(${r}, ${g}, ${b}, 0.7)`;
+  let col4 = `rgba(${r}, ${g}, ${b}, 0.0)`;
   let grdLaser = ctx.createRadialGradient(10, 10, 1, 10, 10, 10);
   grdLaser.addColorStop(0.0, col1);
   grdLaser.addColorStop(0.3, col2);
@@ -469,6 +490,25 @@ function createLaserCursor() {
   ctx.fillStyle = grdLaser;
   ctx.fillRect(0, 0, 20, 20);
   laserCursor = "url(" + cursorCanvas.toDataURL() + ") 10 10, auto";
+}
+
+/*
+ * RGB components of a CSS color (also var(...)), resolved by the browser
+ * and drawn into a pixel (works for any color syntax)
+ */
+function rgbColor(color) {
+  const probe = document.createElement("div");
+  probe.style.color = color;
+  slides.appendChild(probe);
+  const computed = getComputedStyle(probe).color;
+  probe.remove();
+
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = computed;
+  ctx.fillRect(0, 0, 1, 1);
+  return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
 }
 
 function createPenCursor() {
@@ -526,14 +566,19 @@ function selectCursor(cur) {
 }
 
 // show currently selected cursor
+// (the lightsaber replaces the laser cursor)
 function showCursor(cur) {
   if (cur != undefined) selectCursor(cur);
-  slides.style.cursor = currentCursor;
+  const useSaber = lightsaber && currentCursor === laserCursor;
+  slides.style.cursor = useSaber ? "none" : currentCursor;
+  if (useSaber) showSaber();
+  else hideSaber();
 }
 
-// hide cursor
+// hide cursor (a pressed lightsaber stays visible)
 function hideCursor() {
   slides.style.cursor = "none";
+  if (!saber?.classList.contains("pressed")) hideSaber();
 }
 
 // hide cursor after 1 sec
@@ -541,6 +586,50 @@ let hideCursorTimeout;
 function triggerHideCursor() {
   clearTimeout(hideCursorTimeout);
   hideCursorTimeout = setTimeout(hideCursor, 1000);
+}
+
+/*
+ * lightsaber: blade tip at the pointer position
+ */
+function createLightsaber() {
+  saber = document.createElement("div");
+  saber.id = "whiteboardLightsaber";
+  // shadow and spark first: behind the blade
+  saber.innerHTML =
+    '<div class="saber-shadow"></div>' +
+    '<div class="saber-spark"></div>' +
+    '<div class="saber-body">' +
+    '<div class="saber-blade"></div>' +
+    '<div class="saber-hilt"></div>' +
+    "</div>";
+  Reveal.getViewportElement().appendChild(saber);
+}
+
+function moveSaber(evt) {
+  saber.style.translate = evt.clientX + "px " + evt.clientY + "px";
+}
+
+function showSaber() {
+  if (!saber) return;
+  // size scales like the slide
+  saber.style.setProperty("--u", Reveal.getScale() + "px");
+  saber.classList.add("visible");
+}
+
+function hideSaber() {
+  saber?.classList.remove("visible");
+}
+
+// push the blade into the slide (laser stroke starts)
+function pressSaber(evt) {
+  if (!saber) return;
+  moveSaber(evt);
+  showSaber();
+  saber.classList.add("pressed");
+}
+
+function releaseSaber() {
+  saber?.classList.remove("pressed");
 }
 
 /*****************************************************************
@@ -675,6 +764,8 @@ function disableWhiteboard() {
   // reset cursor
   clearTimeout(hideCursorTimeout);
   slides.style.cursor = "";
+  releaseSaber();
+  hideSaber();
 }
 
 function toggleWhiteboard(state) {
@@ -1198,6 +1289,7 @@ function pointerdown(evt) {
   // open polygon: pressing starts the next corner
   if (board.activity() == "polygon") {
     board.beginPolygonVertex();
+    if (board.isLaser()) pressSaber(evt);
     capturePointer(evt);
     return killEvent(evt);
   }
@@ -1219,6 +1311,7 @@ function pointerdown(evt) {
       clearTimeout(hideCursorTimeout);
       hideCursor();
       capturePointer(evt);
+      if (mode == LASER) pressSaber(evt);
       board.startStroke(evt, strokeOptions(mode == LASER));
       return killEvent(evt);
   }
@@ -1235,9 +1328,13 @@ function marginPointer(evt) {
   if (evt.target !== reveal && !evt.target.closest(".backgrounds")) return;
   if (inputMode(evt) !== LASER) return;
   capturePointer(evt);
+  pressSaber(evt);
   board.startStroke(evt, strokeOptions(true));
   // without capture, the board would never see this stroke's events
-  if (!svg.hasPointerCapture(evt.pointerId)) board.stopStroke();
+  if (!svg.hasPointerCapture(evt.pointerId)) {
+    board.stopStroke();
+    releaseSaber();
+  }
   return killEvent(evt);
 }
 
@@ -1294,6 +1391,8 @@ function pointermove(evt) {
       if (evt.pointerType == "pen") {
         clearTimeout(hideCursorTimeout);
         hideCursor();
+        // unlike the cursor, the lightsaber is shown for a hovering stylus
+        if (tool == LASER) showSaber();
       } else {
         showCursor();
         triggerHideCursor();
@@ -1311,6 +1410,7 @@ function pointermove(evt) {
       // stylus button pressed while hovering (pointerdown with button 2 only),
       // then the tip touches down: no additional pointerdown
       capturePointer(evt);
+      pressSaber(evt);
       board.startStroke(evt, strokeOptions(true));
       return killEvent(evt);
 
@@ -1333,7 +1433,10 @@ function pointerup(evt) {
   // (not pointerout while hovering, not lostpointercapture after pointerup)
   const activity = board.activity();
   if (activity == "polygon" && evt.type != "pointerup") {
-    if (evt.type == "pointercancel") board.stopStroke();
+    if (evt.type == "pointercancel") {
+      board.stopStroke();
+      releaseSaber();
+    }
     return;
   }
 
@@ -1345,6 +1448,11 @@ function pointerup(evt) {
     board.finishEraserLasso();
     board.stopStroke(evt);
   }
+
+  // lightsaber: pulled out of the slide (also between polygon corners),
+  // gone when the pointer leaves the board
+  releaseSaber();
+  if (evt.type == "pointerout") hideSaber();
 
   // select cursor based on tool (NOT pointerMode!)
   switch (tool) {
@@ -1418,6 +1526,7 @@ function preventPenScroll(evt) {
 // what to do when the slide changes
 function slideChanged(evt) {
   board.stopStroke();
+  releaseSaber();
 
   if (!printMode) {
     // hide pen dialog
@@ -1469,6 +1578,9 @@ function setupCallbacks() {
   // setup pointer events
   slides.addEventListener("pointerdown", pointerdown, true);
   slides.addEventListener("pointermove", pointermove);
+
+  // lightsaber follows the pointer (capture: before strokes kill the event)
+  if (lightsaber) slides.addEventListener("pointermove", moveSaber, true);
 
   // start laser strokes outside the slide
   Reveal.getRevealElement().addEventListener("pointerdown", marginPointer);
@@ -1653,6 +1765,7 @@ const Plugin = {
     // generate GUI
     createGUI();
     board.createLaserLayer(Reveal.getViewportElement());
+    if (lightsaber) createLightsaber();
     createGridPattern();
     setupCallbacks();
     setupKeyBindings();

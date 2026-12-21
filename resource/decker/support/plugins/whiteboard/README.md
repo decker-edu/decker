@@ -70,6 +70,8 @@ Set these below the meta data key `whiteboard`:
 - `colors`: the list of pen colors. The keys `1` to `7` expect the 16 default colors.
 - `autosave`: save when leaving the presentation, default is `true`.
 - `autotoggle`: turn on when a stylus hovers over the slide, default is `false`.
+- `lasercolor`: color of the laser pointer, its strokes and the lightsaber, any CSS color (also `var(...)`), default is `red`.
+- `lightsaber`: show a lightsaber instead of the laser pointer's dot, default is `false`. While hovering, its blade tip floats slightly above the pointer position; drawing a laser stroke pushes the blade into the slide. It can be adjusted by these CSS variables of `#whiteboardLightsaber`: `--saber-size` (size factor, default `0.5`), `--saber-color` (default: `lasercolor`), `--saber-tilt` (tilt out of the screen, default `55deg`), `--saber-perspective` (viewing distance, smaller is stronger perspective, default 2000 units compared to the 200 unit blade), `--gap` (how far the hovering tip stays above the slide) and `--depth` (how far the pressed blade enters it).
 
 ## License
 

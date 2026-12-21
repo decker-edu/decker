@@ -109,16 +109,16 @@
 
 #whiteboardLaserLayer > path {
   fill: none;
-  stroke: red;
+  stroke: var(--whiteboard-laser-color, red);
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 3px red);
+  filter: drop-shadow(0 0 3px var(--whiteboard-laser-color, red));
   transition: opacity 0.5s linear 2s;
 }
 
 /* laser strokes with Alt: closed and filled */
 #whiteboardLaserLayer > path.filled {
-  fill: red;
+  fill: var(--whiteboard-laser-color, red);
   fill-opacity: 0.25;
 }
 
@@ -131,6 +131,206 @@
   fill-opacity: 0.1;
   filter: none;
   transition: none;
+}
+
+/*****************************************************************
+ * Lightsaber (option lightsaber), replaces the laser cursor
+ ******************************************************************/
+
+/* lightsaber (option lightsaber) replaces the laser cursor:
+   origin = pointer position (set by the plugin as translate),
+   --u = one pixel scaled like the slide (set by the plugin),
+   --saber-size = size factor (1 = 200px blade on an unscaled slide).
+   The saber is tilted out of the screen by --saber-tilt (3D, with
+   perspective centered at the pointer), where its axis meets the slide.
+   --tip = position of the blade tip along that axis (0 = on the slide):
+   hovering, the tip is --gap above the slide, where the shadow starts;
+   pressed, the whole saber moves forward along its axis, such that the
+   blade enters the slide by --depth (the part inside is cut off), and the
+   tip glows. --tip is registered to animate this movement.
+   --ignite = visible fraction of the blade: when hidden, the blade first
+   retracts into the hilt, then the saber fades out (shown at once). */
+@property --tip {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --ignite {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+#whiteboardLightsaber {
+  --saber-color: var(--whiteboard-laser-color, red);
+  --saber-size: 0.5;
+  --u: 1px;
+  --s: calc(var(--u) * var(--saber-size));
+  --saber-tilt: 55deg;
+  /* viewing distance: smaller = stronger perspective */
+  --saber-perspective: calc(2000 * var(--s));
+  --blade: calc(200 * var(--s));
+  --hilt: calc(64 * var(--s));
+  --gap: calc(20 * var(--s));
+  --depth: calc(50 * var(--s));
+  --tip: var(--gap);
+  --ignite: 0;
+  --blade-start: max(
+    0px,
+    calc(var(--tip) + var(--blade) * (1 - var(--ignite)))
+  );
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 101;
+  perspective: var(--saber-perspective);
+  opacity: 0;
+  /* hiding: retract blade, then fade out */
+  transition:
+    --ignite 0.15s ease-in,
+    opacity 0.15s linear 0.15s,
+    --tip 0.15s ease-out;
+}
+
+#whiteboardLightsaber.visible {
+  --ignite: 1;
+  opacity: 1;
+  /* showing: at once */
+  transition:
+    --ignite 0s,
+    opacity 0.05s,
+    --tip 0.15s ease-out;
+}
+
+#whiteboardLightsaber.pressed {
+  --tip: calc(-1 * var(--depth));
+}
+
+#whiteboardLightsaber .saber-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: rotate(70deg) rotateY(calc(-1 * var(--saber-tilt)));
+  transform-origin: 0 0;
+}
+
+/* shadow on the slide, starts at the pointer,
+   gets shorter and sharper when the saber is pushed in */
+#whiteboardLightsaber .saber-shadow {
+  position: absolute;
+  left: 0;
+  top: calc(-4 * var(--s));
+  width: calc((var(--blade) + var(--hilt) + min(0px, var(--tip))) * 0.2);
+  height: calc(8 * var(--s));
+  border-radius: calc(4 * var(--s));
+  background: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.5),
+    rgba(0, 0, 0, 0.25)
+  );
+  filter: blur(calc(6 * var(--s)));
+  transform: rotate(85deg);
+  transform-origin: 0 50%;
+  /* fades out while the blade retracts */
+  opacity: var(--ignite);
+  transition: filter 0.15s ease-out;
+}
+
+#whiteboardLightsaber.pressed .saber-shadow {
+  filter: blur(calc(3 * var(--s)));
+}
+
+#whiteboardLightsaber .saber-blade {
+  position: absolute;
+  left: var(--blade-start);
+  top: calc(-3 * var(--s));
+  width: calc(var(--tip) + var(--blade) - var(--blade-start));
+  height: calc(6 * var(--s));
+  border-radius: calc(3 * var(--s));
+  background: white;
+  box-shadow:
+    0 0 calc(3 * var(--s)) calc(2 * var(--s)) var(--saber-color),
+    0 0 calc(14 * var(--s)) calc(5 * var(--s)) var(--saber-color);
+  animation: saber-hum 0.08s infinite alternate;
+}
+
+#whiteboardLightsaber .saber-hilt {
+  position: absolute;
+  left: calc(var(--tip) + var(--blade));
+  top: calc(-6 * var(--s));
+  width: var(--hilt);
+  height: calc(12 * var(--s));
+  border-radius: calc(2 * var(--s));
+  /* emitter, grip ridges, metal */
+  background:
+    linear-gradient(#555, #222) left / calc(8 * var(--s)) 100% no-repeat,
+    repeating-linear-gradient(
+        90deg,
+        transparent 0 calc(5 * var(--s)),
+        rgba(0, 0, 0, 0.6) calc(5 * var(--s)) calc(7 * var(--s))
+      )
+      right / 55% 100% no-repeat,
+    linear-gradient(#f4f4f4, #999 45%, #444);
+  box-shadow: 0 calc(2 * var(--s)) calc(4 * var(--s)) rgba(0, 0, 0, 0.5);
+}
+
+/* activation button */
+#whiteboardLightsaber .saber-hilt::after {
+  content: "";
+  position: absolute;
+  left: calc(14 * var(--s));
+  top: calc(3 * var(--s));
+  width: calc(6 * var(--s));
+  height: calc(6 * var(--s));
+  border-radius: 50%;
+  background: var(--saber-color);
+}
+
+/* molten glow where the blade enters the slide (behind the blade) */
+#whiteboardLightsaber .saber-spark {
+  position: absolute;
+  left: calc(-8 * var(--s));
+  top: calc(-8 * var(--s));
+  width: calc(16 * var(--s));
+  height: calc(16 * var(--s));
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    white 0 15%,
+    #ffc040 30%,
+    var(--saber-color) 50%,
+    transparent 70%
+  );
+  scale: 0;
+  transition: scale 0.15s ease-out;
+}
+
+#whiteboardLightsaber.pressed .saber-spark {
+  scale: 1;
+  animation: saber-spark 0.2s infinite alternate;
+}
+
+@keyframes saber-hum {
+  to {
+    opacity: 0.85;
+  }
+}
+
+@keyframes saber-spark {
+  to {
+    transform: scale(1.3);
+    opacity: 0.7;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #whiteboardLightsaber * {
+    animation: none !important;
+  }
 }
 
 /*****************************************************************
@@ -229,9 +429,9 @@ html.print-pdf #whiteboardButtons {
   display: inline-block;
 }
 
-/* selected laser pointer is red, like its strokes */
+/* selected laser pointer has the laser color, like its strokes */
 #whiteboardLaserButton[aria-checked="true"] {
-  color: red;
+  color: var(--whiteboard-laser-color, red);
 }
 
 /* container for color picker */

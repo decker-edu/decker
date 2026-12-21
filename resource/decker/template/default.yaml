@@ -62,6 +62,10 @@ whiteboard:
   autotoggle: false
   # whether to automatically save annotations
   autosave: true
+  # color of laser pointer, laser strokes and lightsaber
+  lasercolor: red
+  # whether to show a lightsaber instead of the laser pointer
+  lightsaber: false
 
 # Index Page config
 index:

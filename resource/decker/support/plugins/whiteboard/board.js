@@ -103,6 +103,11 @@ export function activity() {
   return null;
 }
 
+// is the active stroke (or open polygon) a laser stroke?
+export function isLaser() {
+  return isLaserStroke;
+}
+
 /*****************************************************************
  * Laser layer
  ******************************************************************/
