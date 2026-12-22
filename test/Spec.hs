@@ -8,6 +8,7 @@ import SealTests
 import SyncTests
 import SelectTests
 import ShortLinkTests
+import System.Directory (withCurrentDirectory)
 import System.FilePath.Posix
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -95,7 +96,13 @@ main = do
             `shouldReturn` map (dir </>) ["foo-recording-0.webm", "foo-recording-2.webm", "foo-recording-10.webm"]
       it "Returns nothing for a missing directory" $
         existingVideos "does/not/exist/foo-recording.webm" `shouldReturn` []
-    describe "replaceVideoUpload" $
+    describe "replaceVideoUpload" $ do
+      it "Keeps the upload when replacing a recording in the current directory" $
+        withSystemTempDirectory "decker-video" $ \dir -> withCurrentDirectory dir $ do
+          writeFile "foo-recording.webm" "old"
+          writeFile "upload.webm" "new"
+          replaceVideoUpload "upload.webm" "foo-recording.webm"
+          readFile "foo-recording.webm" `shouldReturn` "new"
       it "Replaces all fragments with the upload" $
         withSystemTempDirectory "decker-video" $ \dir -> do
           let webm = dir </> "foo-recording.webm"
