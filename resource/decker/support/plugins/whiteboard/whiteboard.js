@@ -12,6 +12,7 @@
 
 import * as board from "./board.js";
 import { l10n } from "./l10n.js";
+import * as saber from "./lightsaber.js";
 
 // reference to Reveal object
 let Reveal;
@@ -42,11 +43,8 @@ let laserCursor;
 let penCursor;
 let currentCursor;
 
-// lightsaber instead of the laser cursor (option lightsaber):
-// element over the viewport that follows the pointer with its blade tip,
-// pressing pushes the blade into the slide
+// lightsaber instead of the laser cursor (option lightsaber, lightsaber.js)
 let lightsaber = false;
-let saber = null;
 
 // color of laser cursor, laser strokes, and lightsaber (option lasercolor)
 let laserColor = "red";
@@ -572,14 +570,14 @@ function showCursor(cur) {
   if (cur != undefined) selectCursor(cur);
   const useSaber = lightsaber && currentCursor === laserCursor;
   slides.style.cursor = useSaber ? "none" : currentCursor;
-  if (useSaber) showSaber();
-  else hideSaber();
+  if (useSaber) saber.show();
+  else saber.hide();
 }
 
 // hide cursor (a pressed lightsaber stays visible)
 function hideCursor() {
   slides.style.cursor = "none";
-  if (!saber?.classList.contains("pressed")) hideSaber();
+  if (!saber.isPressed()) saber.hide();
 }
 
 // hide cursor after 1 sec
@@ -587,62 +585,6 @@ let hideCursorTimeout;
 function triggerHideCursor() {
   clearTimeout(hideCursorTimeout);
   hideCursorTimeout = setTimeout(hideCursor, 1000);
-}
-
-/*
- * lightsaber: blade tip at the pointer position
- */
-function createLightsaber() {
-  saber = document.createElement("div");
-  saber.id = "whiteboardLightsaber";
-  // shadow and spark first: behind the blade
-  saber.innerHTML =
-    '<div class="saber-shadow"></div>' +
-    '<div class="saber-spark"></div>' +
-    '<div class="saber-body">' +
-    '<div class="saber-blade"></div>' +
-    '<div class="saber-hilt"></div>' +
-    "</div>";
-  Reveal.getViewportElement().appendChild(saber);
-}
-
-// pointer position, applied to the saber only while it is visible
-// (no style changes on every pointer move while it is hidden)
-let saberX = 0;
-let saberY = 0;
-
-function moveSaber(evt) {
-  saberX = evt.clientX;
-  saberY = evt.clientY;
-  if (saber.classList.contains("visible")) placeSaber();
-}
-
-function placeSaber() {
-  saber.style.translate = saberX + "px " + saberY + "px";
-}
-
-function showSaber() {
-  if (!saber) return;
-  // size scales like the slide
-  saber.style.setProperty("--u", Reveal.getScale() + "px");
-  placeSaber();
-  saber.classList.add("visible");
-}
-
-function hideSaber() {
-  saber?.classList.remove("visible");
-}
-
-// push the blade into the slide (laser stroke starts)
-function pressSaber(evt) {
-  if (!saber) return;
-  moveSaber(evt);
-  showSaber();
-  saber.classList.add("pressed");
-}
-
-function releaseSaber() {
-  saber?.classList.remove("pressed");
 }
 
 /*****************************************************************
@@ -777,8 +719,8 @@ function disableWhiteboard() {
   // reset cursor
   clearTimeout(hideCursorTimeout);
   slides.style.cursor = "";
-  releaseSaber();
-  hideSaber();
+  saber.release();
+  saber.hide();
 }
 
 function toggleWhiteboard(state) {
@@ -1302,7 +1244,7 @@ function pointerdown(evt) {
   // open polygon: pressing starts the next corner
   if (board.activity() == "polygon") {
     board.beginPolygonVertex();
-    if (board.isLaser()) pressSaber(evt);
+    if (board.isLaser()) saber.press(evt);
     capturePointer(evt);
     return killEvent(evt);
   }
@@ -1324,7 +1266,7 @@ function pointerdown(evt) {
       clearTimeout(hideCursorTimeout);
       hideCursor();
       capturePointer(evt);
-      if (mode == LASER) pressSaber(evt);
+      if (mode == LASER) saber.press(evt);
       board.startStroke(evt, strokeOptions(mode == LASER));
       return killEvent(evt);
   }
@@ -1341,12 +1283,12 @@ function marginPointer(evt) {
   if (evt.target !== reveal && !evt.target.closest(".backgrounds")) return;
   if (inputMode(evt) !== LASER) return;
   capturePointer(evt);
-  pressSaber(evt);
+  saber.press(evt);
   board.startStroke(evt, strokeOptions(true));
   // without capture, the board would never see this stroke's events
   if (!svg.hasPointerCapture(evt.pointerId)) {
     board.stopStroke();
-    releaseSaber();
+    saber.release();
   }
   return killEvent(evt);
 }
@@ -1405,7 +1347,7 @@ function pointermove(evt) {
         clearTimeout(hideCursorTimeout);
         hideCursor();
         // unlike the cursor, the lightsaber is shown for a hovering stylus
-        if (tool == LASER) showSaber();
+        if (tool == LASER) saber.show();
       } else {
         showCursor();
         triggerHideCursor();
@@ -1423,7 +1365,7 @@ function pointermove(evt) {
       // stylus button pressed while hovering (pointerdown with button 2 only),
       // then the tip touches down: no additional pointerdown
       capturePointer(evt);
-      pressSaber(evt);
+      saber.press(evt);
       board.startStroke(evt, strokeOptions(true));
       return killEvent(evt);
 
@@ -1448,7 +1390,7 @@ function pointerup(evt) {
   if (activity == "polygon" && evt.type != "pointerup") {
     if (evt.type == "pointercancel") {
       board.stopStroke();
-      releaseSaber();
+      saber.release();
     }
     return;
   }
@@ -1464,8 +1406,8 @@ function pointerup(evt) {
 
   // lightsaber: pulled out of the slide (also between polygon corners),
   // gone when the pointer leaves the board
-  releaseSaber();
-  if (evt.type == "pointerout") hideSaber();
+  saber.release();
+  if (evt.type == "pointerout") saber.hide();
 
   // select cursor based on tool (NOT pointerMode!)
   switch (tool) {
@@ -1539,7 +1481,7 @@ function preventPenScroll(evt) {
 // what to do when the slide changes
 function slideChanged(evt) {
   board.stopStroke();
-  releaseSaber();
+  saber.release();
 
   if (!printMode) {
     // hide pen dialog
@@ -1593,7 +1535,7 @@ function setupCallbacks() {
   slides.addEventListener("pointermove", pointermove);
 
   // lightsaber follows the pointer (capture: before strokes kill the event)
-  if (lightsaber) slides.addEventListener("pointermove", moveSaber, true);
+  if (lightsaber) slides.addEventListener("pointermove", saber.move, true);
 
   // start laser strokes outside the slide
   Reveal.getRevealElement().addEventListener("pointerdown", marginPointer);
@@ -1778,7 +1720,9 @@ const Plugin = {
     // generate GUI
     createGUI();
     board.createLaserLayer(Reveal.getViewportElement());
-    if (lightsaber) createLightsaber();
+    if (lightsaber) {
+      saber.init(Reveal.getViewportElement(), () => Reveal.getScale());
+    }
     createGridPattern();
     setupCallbacks();
     setupKeyBindings();
