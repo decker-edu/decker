@@ -73,14 +73,19 @@
   z-index: 255;
 }
 
-/* border of the drawing area, shown while a pen stroke is close to it */
-.reveal svg.whiteboard.near-edge {
-  border: 1px dashed lightgrey;
-}
-
 /* children of SVG (strokes, grid) should not get pointer events */
 .reveal svg.whiteboard * {
   pointer-events: none;
+}
+
+/*****************************************************************
+ * Board rendering: strokes, laser, and lasso drawn by board.js
+ * (classes set there: near-edge, filled, laser, lasso)
+ ******************************************************************/
+
+/* border of the drawing area, shown while a pen stroke is close to it */
+.reveal svg.whiteboard.near-edge {
+  border: 1px dashed lightgrey;
 }
 
 /* default style for strokes (up to color and width) */
@@ -89,6 +94,7 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+
 /* laser strokes: own layer over the whole viewport (not clipped at the slide),
    stroke width is set by the plugin to scale with the slide */
 #whiteboardLaserLayer {
@@ -126,6 +132,10 @@
   filter: none;
   transition: none;
 }
+
+/*****************************************************************
+ * Tools panel and color picker
+ ******************************************************************/
 
 /* container for whiteboard tools */
 #whiteboardButtons {
@@ -257,6 +267,10 @@ html.print-pdf #whiteboardButtons {
   width: calc(var(--icon-size) * 2);
   height: calc(var(--icon-size) * 2);
 }
+
+/*****************************************************************
+ * Slides container while the whiteboard is active
+ ******************************************************************/
 
 /* MacOS only shows scrollbars when they are used.
    This prevents dragging them with the Wacom pen (w/o using the mouse).

@@ -10,17 +10,11 @@
  *
  ******************************************************************/
 
+import * as board from "./board.js";
+import { l10n } from "./l10n.js";
+
 // reference to Reveal object
 let Reveal;
-
-const STROKE_STEP_THRESHOLD = 2;
-
-// polygon corners closer than this (board pixels) count as the same spot:
-// no new corner, and the second click of a double-click
-const SAME_SPOT_DISTANCE = 8;
-
-// opacity of the fill of closed pen strokes (drawn with Alt)
-const FILL_OPACITY = 0.25;
 
 /************************************************************************
  ** Configuration options, global variables
@@ -40,7 +34,6 @@ let pageWidth;
 
 // Reveal HTML elements
 let slides;
-let slideZoom;
 
 // different cursors used by whiteboard
 let eraserCursor;
@@ -48,22 +41,6 @@ let eraserRadius = 10;
 let laserCursor;
 let penCursor;
 let currentCursor;
-
-// whether stroke is a laser-point-stroke
-let isLaserStroke = false;
-
-// laser strokes are drawn on their own layer over the whole viewport,
-// such that they are not clipped at the slide boundary
-let laserLayer = null;
-
-// eraser with Alt: closed lasso, erases all strokes inside it
-// ({ path on laser layer, board points, client points })
-let lasso = null;
-
-// Shift + pointer up keeps the stroke open as a polygon:
-// { vertices (fixed corners), pressed (pointer down for the next corner) };
-// finished by a pointer up without Shift, or by releasing Shift
-let polygon = null;
 
 // canvas for dynamic cursor generation
 let cursorCanvas = document.createElement("canvas");
@@ -91,28 +68,14 @@ let autoToggle = false;
 // is the user generating a PDF?
 const printMode = /print-pdf/gi.test(window.location.search);
 
-// whiteboard canvas
+// whiteboard SVG of the current slide (edited by board.js)
 let svg = null;
-let stroke = null;
-let points = null;
-let eraserUndo = false;
-let eraserPoint = null; // last eraser position while erasing
-
-// geometry of finished strokes (bounding box, length), computed on demand
-// for the eraser; strokes do not change once finished, and undo/redo
-// creates new path elements, such that entries never get stale
-const strokeGeometry = new WeakMap();
 
 // global whiteboard status
 let whiteboardActive = false;
 
 // currently active fragment
 let currentFragmentIndex = 0;
-
-// here we save SVG snapshots for undo/redo
-let undoHistory = [];
-let redoHistory = [];
-const undoBufferSize = 100;
 
 // get configuration options from Reveal deck
 function readConfig() {
@@ -143,7 +106,7 @@ function readConfig() {
 
   // reveal elements
   slides = document.querySelector(".reveal .slides");
-  slideZoom = slides.style.zoom || 1;
+  board.setScale(Reveal.getScale());
 
   // autosave is on by default
   autosave = config.autosave ?? true;
@@ -151,97 +114,6 @@ function readConfig() {
   // autotoggle is off by default
   autoToggle = config.autotoggle ?? false;
 }
-
-/************************************************************************
- * Localization
- ************************************************************************/
-
-const germanLocalization = {
-  save_now: "Anmerkungen speichern",
-  save_state: {
-    saved: "alles gespeichert",
-    unsaved: "ungespeicherte Änderungen",
-    error: "Speichern fehlgeschlagen",
-    unavailable: "Speichern hier nicht möglich"
-  },
-  toggle_grid: "Raster ein-/ausblenden",
-  add_page: "Whiteboard Seite hinzufügen",
-  pick_pen: "Stift auswählen",
-  pen_settings: "Stifteinstellungen (Farbe & Größe)",
-  pick_eraser: "Radierer auswählen",
-  pick_laserpointer: "Laser-Pointer auswählen",
-  toggle_whiteboard_mode: "Whiteboardmodus umschalten",
-  undo: "Letzte Handlung rückgängig machen",
-  redo: "Rückgängig gemachte Handlung wiederholen",
-  paint_stroke: "Linie zeichnen",
-  erase_stroke: "Linie radieren",
-  clear_slide: "Folie leeren",
-  clear_annotations: "Anmerkungen löschen",
-  clear_dialog: {
-    title: "Anmerkungen löschen?",
-    note: "Das Löschen auf allen Folien lässt sich nicht rückgängig machen.",
-    slide: "Diese Folie",
-    all: "Alle Folien",
-    cancel: "Abbrechen"
-  },
-  pick_color: "Farbe auswählen",
-  pick_radius: "Radius auswählen",
-  keybinds: {
-    clear: "Whiteboard: Anmerkungen löschen",
-    laserpointer: "Whiteboard: Laser-Pointer umschalten",
-    eraser: "Whiteboard: Radierer umschalten",
-    whiteboard: "Whiteboard: An-/Abschalten",
-    color: "Whiteboard: Farbe ",
-    radius2: "Whiteboard: Stiftgröße Radius 2",
-    radius4: "Whiteboard: Stiftgröße Radius 4",
-    radius6: "Whiteboard: Stiftgröße Radius 6"
-  }
-};
-
-const englishLocalization = {
-  save_now: "Save annotations",
-  save_state: {
-    saved: "all saved",
-    unsaved: "unsaved changes",
-    error: "saving failed",
-    unavailable: "saving not possible here"
-  },
-  toggle_grid: "Toggle Grid",
-  add_page: "Add Page",
-  pick_pen: "Pick Pen",
-  pen_settings: "Pen Settings (Color & Size)",
-  pick_eraser: "Pick Eraser",
-  pick_laserpointer: "Pick Laser Pointer",
-  toggle_whiteboard_mode: "Toggle Whiteboard Mode",
-  undo: "Undo last action",
-  redo: "Redo last undone action",
-  paint_stroke: "paint stroke",
-  erase_stroke: "erase stroke",
-  clear_slide: "clear slide",
-  clear_annotations: "Delete annotations",
-  clear_dialog: {
-    title: "Delete annotations?",
-    note: "Deleting on all slides cannot be undone.",
-    slide: "This slide",
-    all: "All slides",
-    cancel: "Cancel"
-  },
-  pick_color: "Pick Color",
-  pick_radius: "Pick Radius",
-  keybinds: {
-    clear: "Whiteboard: Delete annotations",
-    laserpointer: "Whiteboard: Toggle laser pointer",
-    eraser: "Whiteboard: Toggle eraser",
-    whiteboard: "Whiteboard: De-/Activate",
-    color: "Whiteboard: Color ",
-    radius2: "Whiteboard: Pen radius 2",
-    radius4: "Whiteboard: Pen radius 4",
-    radius6: "Whiteboard: Pen radius 6"
-  }
-};
-
-const lang = Decker.uiLanguage();
-const l10n = lang === "de" ? germanLocalization : englishLocalization;
 
 /************************************************************************
  * Setup GUI
@@ -525,7 +397,7 @@ function setupSVG(slide) {
   svg.oncontextmenu = killEvent;
   svg.onclick = killEvent;
   svg.ondblclick = (evt) => {
-    closePolygon();
+    board.closePolygon();
     return killEvent(evt);
   };
 
@@ -783,7 +655,7 @@ function enableWhiteboard() {
 }
 
 function disableWhiteboard() {
-  stopStroke();
+  board.stopStroke();
   whiteboardActive = false;
   clearTimeout(autoToggleTimer);
 
@@ -818,7 +690,7 @@ let autoToggleTimer;
 function autoToggleOff(evt) {
   if (evt.pointerType == "pen") {
     // an open polygon waits for further corners (the pen hovers in between)
-    if (polygon) return;
+    if (board.activity() == "polygon") return;
     if (
       whiteboardActive &&
       evt.target.classList.contains("whiteboard") &&
@@ -958,7 +830,7 @@ function setWhiteboardHeight(svgHeight) {
  */
 async function openClearDialog() {
   if (!whiteboardActive || !svg) return;
-  stopStroke();
+  board.stopStroke();
   // the panel's click handler would swallow clicks into the dialog
   hidePanel();
 
@@ -985,24 +857,7 @@ async function openClearDialog() {
  */
 function clearSlide() {
   if (!svg) return;
-  stopStroke();
-  let strokes = svg.querySelectorAll("svg>path");
-  let grid = getGridRect();
-  if (strokes.length || grid) {
-    pushUndoHistory(l10n.clear_slide);
-  }
-  if (strokes.length) {
-    strokes.forEach((stroke) => {
-      stroke.remove();
-    });
-    needToSave(true);
-  }
-
-  if (grid) {
-    grid.remove();
-    needToSave(true);
-  }
-
+  board.clearBoard();
   setWhiteboardHeight(pageHeight);
 }
 
@@ -1011,42 +866,17 @@ function clearSlide() {
  * the undo history only covers the current slide)
  */
 function clearAllSlides() {
-  stopStroke();
+  board.stopStroke();
   let removed = false;
-  slides.querySelectorAll("svg.whiteboard").forEach((board) => {
-    board.querySelectorAll(":scope > path, :scope > rect").forEach((el) => {
+  slides.querySelectorAll("svg.whiteboard").forEach((other) => {
+    other.querySelectorAll(":scope > path, :scope > rect").forEach((el) => {
       el.remove();
       removed = true;
     });
   });
-  clearUndoHistory();
+  board.clearHistory();
   if (svg) setWhiteboardHeight(pageHeight);
   if (removed) needToSave(true);
-}
-
-/*
- * create the layer for laser strokes (fixed, covers the whole viewport)
- */
-function createLaserLayer() {
-  laserLayer = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  laserLayer.id = "whiteboardLaserLayer";
-  Reveal.getViewportElement().appendChild(laserLayer);
-}
-
-/*
- * Remove all laser strokes
- */
-function clearLaserStrokes() {
-  laserLayer?.replaceChildren();
-}
-
-/*
- * put a path on the laser layer, with a width that scales like the slide
- */
-function makeLaserStroke(path) {
-  path.classList.add("laser");
-  path.style.strokeWidth = 3 * Reveal.getScale() + "px";
-  laserLayer.appendChild(path);
 }
 
 /*
@@ -1059,25 +889,6 @@ function capturePointer(evt) {
   } catch (e) {
     // pointer is not active anymore
   }
-}
-
-/*
- * stroke coordinates of a pointer event:
- * laser in client coordinates, pen in board coordinates clamped to the board
- * (the captured pointer may leave the board, but pen strokes must not:
- * they would be invisible, and points below the board would add pages)
- */
-function eventPoint(evt) {
-  if (isLaserStroke) return [evt.clientX, evt.clientY];
-  const boardHeight = parseFloat(svg.style.height) || pageHeight;
-  return [
-    clamp(evt.offsetX / slideZoom, 0, pageWidth),
-    clamp(evt.offsetY / slideZoom, 0, boardHeight)
-  ];
-}
-
-function clamp(value, min, max) {
-  return Math.min(Math.max(value, min), max);
 }
 
 /*
@@ -1137,54 +948,31 @@ function toggleGrid() {
  ** Undo and re-do
  ******************************************************************/
 
-// undo and redo entries: { action, svg },
-// undo: SVG before the action, redo: SVG after it
+// (the history itself is kept by board.js, its actions are l10n keys)
 
 function updateUndoButtons() {
-  const lastUndo = undoHistory[undoHistory.length - 1];
-  buttonUndo.ariaDisabled = String(!lastUndo);
-  buttonUndo.title = lastUndo ? l10n.undo + ": " + lastUndo.action : l10n.undo;
+  const undoAction = board.undoAction();
+  buttonUndo.ariaDisabled = String(!undoAction);
+  buttonUndo.title = undoAction
+    ? l10n.undo + ": " + l10n[undoAction]
+    : l10n.undo;
   buttonUndo.setAttribute("aria-label", buttonUndo.title);
 
-  const lastRedo = redoHistory[redoHistory.length - 1];
-  buttonRedo.ariaDisabled = String(!lastRedo);
-  buttonRedo.title = lastRedo ? l10n.redo + ": " + lastRedo.action : l10n.redo;
+  const redoAction = board.redoAction();
+  buttonRedo.ariaDisabled = String(!redoAction);
+  buttonRedo.title = redoAction
+    ? l10n.redo + ": " + l10n[redoAction]
+    : l10n.redo;
   buttonRedo.setAttribute("aria-label", buttonRedo.title);
 }
 
-function clearUndoHistory() {
-  undoHistory = [];
-  redoHistory = [];
-  updateUndoButtons();
-}
-
-// snapshot the board before a new action (which invalidates redo)
-function pushUndoHistory(action) {
-  undoHistory.push({ action: action, svg: svg.innerHTML });
-  if (undoHistory.length > undoBufferSize) undoHistory.shift();
-  redoHistory = [];
-  updateUndoButtons();
-}
-
-// restore the board from one history and record its state in the other
-function restoreFrom(from, to) {
-  if (!from.length) return;
-  stopStroke();
-  const entry = from.pop();
-  to.push({ action: entry.action, svg: svg.innerHTML });
-  if (to.length > undoBufferSize) to.shift();
-  svg.innerHTML = entry.svg;
-  adjustWhiteboardHeight();
-  updateUndoButtons();
-  needToSave(true);
-}
-
+// undo/redo replace the board's content: adjust its height
 function undo() {
-  restoreFrom(undoHistory, redoHistory);
+  if (board.undo()) adjustWhiteboardHeight();
 }
 
 function redo() {
-  restoreFrom(redoHistory, undoHistory);
+  if (board.redo()) adjustWhiteboardHeight();
 }
 
 /*****************************************************************
@@ -1346,424 +1134,6 @@ async function saveAnnotations(force = false) {
 }
 
 /*****************************************************************
- ** Geometry helper functions
- ******************************************************************/
-
-// Euclidean distance between points p and q
-function distance(p, q) {
-  const dx = p[0] - q[0];
-  const dy = p[1] - q[1];
-  return Math.sqrt(dx * dx + dy * dy);
-}
-
-// compute midpoint between p0 and p1
-function center(p0, p1) {
-  return [0.5 * (p0[0] + p1[0]), 0.5 * (p0[1] + p1[1])];
-}
-
-// return string representation of point p (two decimal digits)
-function printPoint(p) {
-  return p[0].toFixed(1) + " " + p[1].toFixed(1);
-}
-
-// convert points to quadratic Bezier spline
-function renderStroke(points, stroke) {
-  const n = points.length;
-  if (n < 2) {
-    return;
-  }
-
-  let path = "";
-  let c;
-
-  path += "M " + printPoint(points[0]);
-  path += " L " + printPoint(center(points[0], points[1]));
-
-  if (n > 2) {
-    path += " Q ";
-    for (let i = 1; i < points.length - 1; ++i) {
-      c = center(points[i], points[i + 1]);
-      path += " " + printPoint(points[i]) + " " + printPoint(c);
-    }
-  }
-
-  path += " L " + printPoint(points[n - 1]);
-
-  // filled strokes are closed
-  if (stroke.classList.contains("filled")) path += " Z";
-
-  stroke.setAttribute("d", path);
-}
-
-/*
- * Alt: close a stroke and fill it, pen strokes with the pen color
- * (inline style, such that it is saved with the annotations),
- * laser strokes by CSS
- */
-function setFilled(stroke, filled) {
-  stroke.classList.toggle("filled", filled);
-  if (isLaserStroke) return;
-  stroke.style.fill = filled ? stroke.style.stroke : "";
-  stroke.style.fillOpacity = filled ? FILL_OPACITY : "";
-}
-
-// distance of point p to the line segment from a to b
-function distanceToSegment(p, a, b) {
-  const abx = b[0] - a[0];
-  const aby = b[1] - a[1];
-  const len2 = abx * abx + aby * aby;
-  const t =
-    len2 > 0
-      ? clamp(((p[0] - a[0]) * abx + (p[1] - a[1]) * aby) / len2, 0, 1)
-      : 0;
-  return distance(p, [a[0] + t * abx, a[1] + t * aby]);
-}
-
-// cached bounding box and length of a finished stroke
-function geometryOf(path) {
-  let g = strokeGeometry.get(path);
-  if (!g) {
-    g = { box: path.getBBox(), length: path.getTotalLength() };
-    strokeGeometry.set(path, g);
-  }
-  return g;
-}
-
-// does the eraser (circle of eraserRadius) touch the stroke while moving
-// from a to b? (stroke width included; the stroke is sampled about every
-// half eraserRadius, filled strokes are also hit inside their area)
-function isStrokeErased(path, a, b) {
-  if (!path.hasAttribute("d")) return false;
-
-  const { box, length } = geometryOf(path);
-  const hitDistance =
-    eraserRadius + (parseFloat(path.style.strokeWidth) || 0) / 2;
-
-  // cheap reject: eraser swipe (grown by hit distance) misses the stroke's box
-  if (
-    Math.max(a[0], b[0]) + hitDistance < box.x ||
-    Math.min(a[0], b[0]) - hitDistance > box.x + box.width ||
-    Math.max(a[1], b[1]) + hitDistance < box.y ||
-    Math.min(a[1], b[1]) - hitDistance > box.y + box.height
-  )
-    return false;
-
-  if (
-    path.classList.contains("filled") &&
-    path.isPointInFill(new DOMPoint(b[0], b[1]))
-  )
-    return true;
-
-  // evenly spaced samples, including both ends of the stroke
-  const n = Math.ceil(length / (eraserRadius / 2));
-  for (let i = 0; i <= n; ++i) {
-    const p = path.getPointAtLength(n ? (i * length) / n : 0);
-    if (distanceToSegment([p.x, p.y], a, b) < hitDistance) return true;
-  }
-
-  return false;
-}
-
-/*****************************************************************
- * GUI methods to start, continue, and stop a stroke
- * Are called from pointer/mouse callback
- * Call low-level drawing routines
- ******************************************************************/
-
-/*
- * show the board's border while a pen stroke is close to it
- * (point in board coordinates, clamped to the board)
- */
-function updateEdgeHint(point) {
-  const boardHeight = parseFloat(svg.style.height) || pageHeight;
-  const [x, y] = point;
-  const hint_distance = pageWidth * 0.1;
-  const near =
-    x < hint_distance ||
-    y < hint_distance ||
-    x > pageWidth - hint_distance ||
-    y > boardHeight - hint_distance;
-  svg.classList.toggle("near-edge", near);
-}
-
-function hideEdgeHint() {
-  svg?.classList.remove("near-edge");
-}
-
-/*
- * start a stroke:
- * compute mouse position, setup new stroke
- */
-function startStroke(evt) {
-  // don't start stroke if one is still active
-  if (stroke) return;
-
-  const point = eventPoint(evt);
-
-  // add stroke to laser layer or to SVG
-  stroke = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  capturePointer(evt);
-  if (isLaserStroke) {
-    makeLaserStroke(stroke);
-  } else {
-    // Snapshot the board before inserting the new stroke.
-    pushUndoHistory(l10n.paint_stroke);
-    svg.appendChild(stroke);
-    stroke.style.stroke = penColor;
-    stroke.style.strokeWidth = penWidth + "px";
-
-    // add fragment index to stroke
-    if (currentFragmentIndex != undefined) {
-      stroke.setAttribute("data-frag", currentFragmentIndex);
-    }
-  }
-
-  setFilled(stroke, evt.altKey);
-
-  // add point, convert to Bezier spline
-  points = [point, point];
-  renderStroke(points, stroke);
-  if (!isLaserStroke) updateEdgeHint(point);
-}
-
-/*
- * continue the active stroke:
- * append mouse point to active stroke
- */
-function continueStroke(evt) {
-  // we need an active stroke
-  if (!stroke) return;
-
-  // collect coalesced events
-  let events = [evt];
-  if (evt.getCoalescedEvents) {
-    const coalescedEvents = evt.getCoalescedEvents();
-    if (coalescedEvents?.length) events = coalescedEvents;
-  }
-
-  // process events
-  for (let evt of events) {
-    if (evt.buttons > 0) {
-      const newPoint = eventPoint(evt);
-      const oldPoint = points[points.length - 1];
-
-      // only do something if mouse position changed
-      if (distance(newPoint, oldPoint) > STROKE_STEP_THRESHOLD) {
-        points.push(newPoint);
-      }
-    }
-  }
-
-  // Shift: straight line from the stroke's start to the current point
-  if (evt.shiftKey) points = [points[0], points[points.length - 1]];
-
-  // Alt: closed and filled stroke
-  setFilled(stroke, evt.altKey);
-
-  // update svg stroke
-  renderStroke(points, stroke);
-  if (!isLaserStroke) updateEdgeHint(points[points.length - 1]);
-}
-
-/*
- * stop current stroke:
- */
-function stopStroke(evt) {
-  if (stroke) {
-    // Preserve the release position even below the movement threshold.
-    if (evt?.type === "pointerup") {
-      const finalPoint = eventPoint(evt);
-      if (polygon) {
-        points = polygonPoints(finalPoint);
-      } else {
-        points.push(finalPoint);
-        if (evt.shiftKey) points = [points[0], points[points.length - 1]];
-      }
-      setFilled(stroke, evt.altKey);
-      renderStroke(points, stroke);
-    } else if (polygon) {
-      // drop the line to the pointer, keep the corners
-      points = polygonPoints();
-      renderStroke(points, stroke);
-    }
-
-    // laser stroke fades out (see CSS transition), then is removed;
-    // new pen stroke -> we have to save (laser strokes are never saved)
-    if (isLaserStroke) {
-      const laserStroke = stroke;
-      laserStroke.style.opacity = "0";
-      setTimeout(() => laserStroke.remove(), 3000);
-    } else {
-      needToSave(true);
-    }
-  }
-
-  // Always reset drawing state, including on interrupted input.
-  stroke = null;
-  points = null;
-  isLaserStroke = false;
-  eraserUndo = false;
-  eraserPoint = null;
-  polygon = null;
-  hideEdgeHint();
-  cancelLasso();
-}
-
-/*
- * polygon (Shift + pointer up): corners, optionally followed by
- * the current pointer position; every point is doubled, such that
- * each quadratic Bezier segment of renderStroke has its control point
- * at one of its ends, i.e., is a straight line (sharp corners)
- */
-function polygonPoints(current) {
-  const pts = polygon.vertices.flatMap((v) => [v, v]);
-  if (current) pts.push(current, current);
-  return pts;
-}
-
-// pointer up with Shift: add a corner, keep the stroke open
-function addPolygonVertex(evt) {
-  if (!polygon) {
-    polygon = { vertices: [points[0]], pressed: false, lastAdded: false };
-  }
-  polygon.pressed = false;
-  const point = eventPoint(evt);
-  const last = polygon.vertices[polygon.vertices.length - 1];
-  polygon.lastAdded = distance(point, last) > SAME_SPOT_DISTANCE;
-  if (polygon.lastAdded) polygon.vertices.push(point);
-  points = polygonPoints();
-  setFilled(stroke, evt.altKey);
-  renderStroke(points, stroke);
-}
-
-// pointer moves (hovering or pressed): line from last corner to pointer
-function movePolygon(evt) {
-  const point = eventPoint(evt);
-  points = polygonPoints(point);
-  setFilled(stroke, evt.altKey);
-  renderStroke(points, stroke);
-  if (!isLaserStroke) updateEdgeHint(point);
-}
-
-// Shift released (or window lost focus) between corners
-function finishPolygon() {
-  if (polygon && !polygon.pressed) stopStroke();
-}
-
-// double-click: close the polygon (first corner as last one) and finish it;
-// only if its second click hit the same spot, i.e., did not add a corner
-// (the browser also reports two quick clicks at different corners as
-// double-click, in particular for a stylus)
-function closePolygon() {
-  if (!polygon || polygon.pressed || polygon.lastAdded) return;
-  polygon.vertices.push(polygon.vertices[0]);
-  stopStroke();
-}
-
-/*
- * eraser lasso (Alt): collect points of a closed curve,
- * on release erase all strokes that lie completely inside
- */
-function startLasso(evt) {
-  capturePointer(evt);
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.classList.add("lasso");
-  laserLayer.appendChild(path);
-  lasso = { path: path, board: [], client: [] };
-  extendLasso(evt);
-}
-
-function extendLasso(evt) {
-  let events = [evt];
-  if (evt.getCoalescedEvents) {
-    const coalescedEvents = evt.getCoalescedEvents();
-    if (coalescedEvents?.length) events = coalescedEvents;
-  }
-  for (const e of events) {
-    lasso.board.push(eventPoint(e));
-    lasso.client.push([e.clientX, e.clientY]);
-  }
-  const d = lasso.client.map(printPoint).join(" L ");
-  lasso.path.setAttribute("d", "M " + d + " Z");
-}
-
-function finishLasso() {
-  const polygon = lasso.board;
-  cancelLasso();
-  if (polygon.length < 3) return;
-
-  let erased = false;
-  svg.querySelectorAll("path").forEach((stroke) => {
-    if (isStrokeInPolygon(stroke, polygon)) {
-      if (!erased) {
-        pushUndoHistory(l10n.erase_stroke);
-        erased = true;
-      }
-      stroke.remove();
-    }
-  });
-  if (erased) needToSave(true);
-}
-
-function cancelLasso() {
-  lasso?.path.remove();
-  lasso = null;
-}
-
-// are all points of the stroke (sampled as for the eraser) inside the polygon?
-function isStrokeInPolygon(path, polygon) {
-  if (!path.hasAttribute("d")) return false;
-  const length = path.getTotalLength();
-  for (let s = 0; s <= length; s += 10) {
-    const p = path.getPointAtLength(s);
-    if (!isPointInPolygon([p.x, p.y], polygon)) return false;
-  }
-  return true;
-}
-
-// even-odd rule: count crossings of a ray from the point to the right
-function isPointInPolygon([x, y], polygon) {
-  let inside = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [xi, yi] = polygon[i];
-    const [xj, yj] = polygon[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
-      inside = !inside;
-    }
-  }
-  return inside;
-}
-
-/*
- * erase a stroke:
- * compute mouse position, compute "collision" with each stroke
- */
-function eraseStroke(evt) {
-  // all eraser positions since the last event (coalesced events),
-  // each erasing along the way from the previous one, such that
-  // fast swipes do not skip strokes
-  let events = evt.getCoalescedEvents?.() ?? [];
-  if (!events.length) events = [evt];
-
-  for (const e of events) {
-    const point = [e.offsetX / slideZoom, e.offsetY / slideZoom];
-    const from = eraserPoint ?? point;
-    eraserPoint = point;
-
-    svg.querySelectorAll("path").forEach((stroke) => {
-      if (isStrokeErased(stroke, from, point)) {
-        if (!eraserUndo) {
-          pushUndoHistory(l10n.erase_stroke);
-          eraserUndo = true;
-        }
-        stroke.remove();
-        needToSave(true);
-      }
-    });
-  }
-}
-
-/*****************************************************************
  * pointer and mouse callbacks
  ******************************************************************/
 
@@ -1811,46 +1181,45 @@ function inputMode(evt) {
   return NOTHING;
 }
 
+// options of a new stroke: pen and fragment
+function strokeOptions(laser) {
+  return {
+    laser: laser,
+    color: penColor,
+    width: penWidth,
+    fragment: currentFragmentIndex
+  };
+}
+
 function pointerdown(evt) {
   // only when whiteboard is active
   if (!whiteboardActive) return;
 
   // open polygon: pressing starts the next corner
-  if (polygon) {
-    polygon.pressed = true;
+  if (board.activity() == "polygon") {
+    board.beginPolygonVertex();
     capturePointer(evt);
     return killEvent(evt);
   }
 
-  switch (pointerMode(evt)) {
+  const mode = pointerMode(evt);
+  switch (mode) {
     case ERASER:
-      if (evt.pointerType == "pen") {
-        clearTimeout(hideCursorTimeout);
-        hideCursor();
-      } else {
-        clearTimeout(hideCursorTimeout);
-        showCursor(eraserCursor);
-      }
-      eraserUndo = false;
-      eraserPoint = null;
-      if (evt.altKey) startLasso(evt);
-      else {
-        capturePointer(evt);
-        eraseStroke(evt);
-      }
+      clearTimeout(hideCursorTimeout);
+      if (evt.pointerType == "pen") hideCursor();
+      else showCursor(eraserCursor);
+      capturePointer(evt);
+      board.endErase();
+      if (evt.altKey) board.startEraserLasso(evt);
+      else board.erase(evt, eraserRadius);
       return killEvent(evt);
 
     case LASER:
-      clearTimeout(hideCursorTimeout);
-      hideCursor();
-      isLaserStroke = true;
-      startStroke(evt);
-      return killEvent(evt);
-
     case PEN:
       clearTimeout(hideCursorTimeout);
       hideCursor();
-      startStroke(evt);
+      capturePointer(evt);
+      board.startStroke(evt, strokeOptions(mode == LASER));
       return killEvent(evt);
   }
 }
@@ -1861,14 +1230,14 @@ function pointerdown(evt) {
  * the pointer is then captured by the board, whose listeners continue the stroke
  */
 function marginPointer(evt) {
-  if (!whiteboardActive || !svg || stroke) return;
+  if (!whiteboardActive || !svg || board.activity()) return;
   const reveal = Reveal.getRevealElement();
   if (evt.target !== reveal && !evt.target.closest(".backgrounds")) return;
   if (inputMode(evt) !== LASER) return;
-  isLaserStroke = true;
-  startStroke(evt);
+  capturePointer(evt);
+  board.startStroke(evt, strokeOptions(true));
   // without capture, the board would never see this stroke's events
-  if (!svg.hasPointerCapture(evt.pointerId)) stopStroke();
+  if (!svg.hasPointerCapture(evt.pointerId)) board.stopStroke();
   return killEvent(evt);
 }
 
@@ -1884,34 +1253,36 @@ function pointermove(evt) {
   // only when whiteboard is active
   if (!whiteboardActive) return;
 
-  // open polygon: line from the last corner follows the pointer,
-  // also while hovering
-  if (polygon) {
-    if (evt.target != svg) return;
-    if (evt.pointerType == "mouse") {
-      showCursor();
-      triggerHideCursor();
-    } else {
-      hideCursor();
-    }
-    movePolygon(evt);
-    return killEvent(evt);
-  }
-
-  // eraser lasso: until the stylus (tip or eraser end) or mouse is lifted
-  if (lasso) {
-    if (evt.target != svg) return;
-    if (!evt.buttons) return pointerup(evt);
-    extendLasso(evt);
-    return killEvent(evt);
-  }
-
-  // an active stroke keeps its mode (pen or laser) until contact is lost,
+  // a running activity on the board keeps its mode until contact is lost,
   // whatever buttons are pressed or released in between
-  if (stroke) {
+  const activity = board.activity();
+  if (activity) {
     if (evt.target != svg) return;
-    if (contactLost(evt)) return pointerup(evt);
-    continueStroke(evt);
+    switch (activity) {
+      // open polygon: line from the last corner follows the pointer,
+      // also while hovering
+      case "polygon":
+        if (evt.pointerType == "mouse") {
+          showCursor();
+          triggerHideCursor();
+        } else {
+          hideCursor();
+        }
+        board.previewPolygonEdge(evt);
+        break;
+
+      // eraser lasso: until the stylus (tip or eraser end) or mouse is lifted
+      case "lasso":
+        if (!evt.buttons) return pointerup(evt);
+        board.extendEraserLasso(evt);
+        break;
+
+      // pen or laser stroke
+      case "stroke":
+        if (contactLost(evt)) return pointerup(evt);
+        board.continueStroke(evt);
+        break;
+    }
     return killEvent(evt);
   }
 
@@ -1919,7 +1290,7 @@ function pointermove(evt) {
   switch (mode) {
     case MOVE:
       // hovering: the next eraser contact starts a new swipe
-      eraserPoint = null;
+      board.endErase();
       if (evt.pointerType == "pen") {
         clearTimeout(hideCursorTimeout);
         hideCursor();
@@ -1930,18 +1301,17 @@ function pointermove(evt) {
       return;
 
     case ERASER:
-      if (evt.altKey) startLasso(evt);
-      else {
-        capturePointer(evt);
-        eraseStroke(evt);
-      }
+      // e.g. middle mouse button pressed while moving: no pointerdown
+      capturePointer(evt);
+      if (evt.altKey) board.startEraserLasso(evt);
+      else board.erase(evt, eraserRadius);
       return killEvent(evt);
 
     case LASER:
       // stylus button pressed while hovering (pointerdown with button 2 only),
       // then the tip touches down: no additional pointerdown
-      isLaserStroke = true;
-      startStroke(evt);
+      capturePointer(evt);
+      board.startStroke(evt, strokeOptions(true));
       return killEvent(evt);
 
     case PEN:
@@ -1961,17 +1331,19 @@ function pointerup(evt) {
 
   // open polygon: only a real pointer up adds a corner or finishes it
   // (not pointerout while hovering, not lostpointercapture after pointerup)
-  if (polygon && evt.type != "pointerup") {
-    if (evt.type == "pointercancel") stopStroke();
+  const activity = board.activity();
+  if (activity == "polygon" && evt.type != "pointerup") {
+    if (evt.type == "pointercancel") board.stopStroke();
     return;
   }
 
   // Shift: add corner to polygon, otherwise finish eraser lasso or stroke
-  if (stroke && evt.type == "pointerup" && evt.shiftKey) {
-    addPolygonVertex(evt);
+  const drawing = activity == "stroke" || activity == "polygon";
+  if (drawing && evt.type == "pointerup" && evt.shiftKey) {
+    board.addPolygonVertex(evt);
   } else {
-    if (lasso) finishLasso();
-    stopStroke(evt);
+    board.finishEraserLasso();
+    board.stopStroke(evt);
   }
 
   // select cursor based on tool (NOT pointerMode!)
@@ -2045,7 +1417,7 @@ function preventPenScroll(evt) {
 
 // what to do when the slide changes
 function slideChanged(evt) {
-  stopStroke();
+  board.stopStroke();
 
   if (!printMode) {
     // hide pen dialog
@@ -2060,11 +1432,13 @@ function slideChanged(evt) {
     });
 
     // clear laser strokes of previous slide
-    clearLaserStrokes();
+    board.clearLaserStrokes();
 
-    // setup and show current slide's SVG (adjust slide height before!)
+    // setup and show current slide's SVG (adjust slide height before!),
+    // which is the one to edit
     setupSVG();
     svg.style.display = "block";
+    board.setBoard(svg);
 
     // activate/deactivate SVG
     toggleWhiteboard(whiteboardActive);
@@ -2083,10 +1457,10 @@ function slideChanged(evt) {
     updateGridButton();
 
     // clear undo history (updates icon)
-    clearUndoHistory();
+    board.clearHistory();
 
-    // just to be sure, update slide zoom
-    slideZoom = slides.style.zoom || 1;
+    // just to be sure, update slide scale
+    board.setScale(Reveal.getScale());
   }
 }
 
@@ -2150,9 +1524,9 @@ function setupCallbacks() {
 
   // releasing Shift finishes an open polygon
   window.addEventListener("keyup", (evt) => {
-    if (evt.key === "Shift") finishPolygon();
+    if (evt.key === "Shift") board.finishPolygon();
   });
-  window.addEventListener("blur", finishPolygon);
+  window.addEventListener("blur", board.finishPolygon);
 
   // bind to undo (Ctrl/Cmd+Z) and redo (Ctrl/Cmd+Shift+Z, Ctrl+Y).
   // doesn't work with Reveal's key bindings,
@@ -2163,12 +1537,12 @@ function setupCallbacks() {
 
     const key = evt.key.toLowerCase();
     if (key === "z" && !evt.shiftKey) {
-      if (!undoHistory.length) return;
+      if (!board.undoAction()) return;
       undo();
       return killEvent(evt);
     }
     if ((key === "z" && evt.shiftKey) || (key === "y" && !evt.shiftKey)) {
-      if (!redoHistory.length) return;
+      if (!board.redoAction()) return;
       redo();
       return killEvent(evt);
     }
@@ -2189,8 +1563,8 @@ function setupCallbacks() {
     hideColorPicker();
     // size of eraser cursor has to be adjusted
     createEraserCursor();
-    // slide zoom might change
-    slideZoom = slides.style.zoom || 1;
+    // slide scale changes (laser stroke width)
+    board.setScale(Reveal.getScale());
   });
 }
 
@@ -2269,9 +1643,16 @@ const Plugin = {
     // read configuration options
     readConfig();
 
+    // board editing (strokes, eraser, undo): settings and callbacks
+    board.initBoard({
+      page: { width: pageWidth, height: pageHeight },
+      changed: () => needToSave(true),
+      historyChanged: updateUndoButtons
+    });
+
     // generate GUI
     createGUI();
-    createLaserLayer();
+    board.createLaserLayer(Reveal.getViewportElement());
     createGridPattern();
     setupCallbacks();
     setupKeyBindings();
