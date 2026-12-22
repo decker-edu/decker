@@ -44,6 +44,8 @@
   --sw-laser-core: color-mix(in srgb, var(--whiteboard-laser-color) 45%, white);
   --sw-laser-cooling: 30; /* length of the hot zone behind the tip, in stroke widths */
   --sw-laser-cooldown: 1s; /* the tip cools down when the stroke is finished */
+
+  --sw-border-radius: 8px;
 }
 
 html:not(.handout):not(.print-pdf) {
@@ -150,14 +152,14 @@ html:not(.handout):not(.print-pdf) {
   & .reveal .slides {
     /* adjust border and border radius */
     border: 2px solid var(--base02);
-    border-radius: 20px;
+    border-radius: var(--sw-border-radius);
     & section,
     & section > svg.whiteboard {
       border-radius: inherit;
     }
     & #title-slide header {
-      border-top-left-radius: 20px;
-      border-top-right-radius: 20px;
+      border-top-left-radius: var(--sw-border-radius);
+      border-top-right-radius: var(--sw-border-radius);
     }
 
     /* semi-transparent, frosted-glass slide area: stars only shine through
@@ -197,12 +199,6 @@ html:not(.handout):not(.print-pdf) {
         border-radius: 20px;
       }
     }
-
-    /* title slide: no border, square corners */
-    /* &:has(#title-slide.present) {
-      border-color: transparent;
-      border-radius: 0;
-    } */
 
     /*** opening crawl ***/
 
@@ -307,6 +303,23 @@ html:not(.handout):not(.print-pdf) {
         0 0 8px rgb(48 110 146 / 0.9),
         0 0 16px rgb(12 58 91 / 0.8);
     }
+  }
+
+  /*** <strong> text and h1 headers also blue glow ***/
+  & section strong,
+  & section.slide:not(.section, .starwars, :has(h1:only-child)) h1 {
+    color: #80b9d8;
+    text-shadow:
+      0 0 2px rgb(118 175 208 / 0.9),
+      0 0 8px rgb(48 110 146 / 0.8),
+      0 0 20px rgb(12 58 91 / 0.7);
+  }
+
+  /* inline code (not code blocks): slightly lighter background than the slide */
+  html.dark:not(.handout):not(.print-pdf) .reveal .slides :not(pre) > code {
+    padding: 0.05em 0.25em;
+    border-radius: 0.2em;
+    background: rgb(255 255 255 / 0.1);
   }
 
   /*** whiteboard laser strokes cool off (see starwars.js): the stroke itself
