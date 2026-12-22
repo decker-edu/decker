@@ -96,6 +96,12 @@ let svg = null;
 let stroke = null;
 let points = null;
 let eraserUndo = false;
+let eraserPoint = null; // last eraser position while erasing
+
+// geometry of finished strokes (bounding box, length), computed on demand
+// for the eraser; strokes do not change once finished, and undo/redo
+// creates new path elements, such that entries never get stale
+const strokeGeometry = new WeakMap();
 
 // global whiteboard status
 let whiteboardActive = false;
@@ -1401,31 +1407,61 @@ function setFilled(stroke, filled) {
   stroke.style.fillOpacity = filled ? FILL_OPACITY : "";
 }
 
-// does the eraser (circle of eraserRadius around point) touch the stroke?
-// (sampled every half eraserRadius along the stroke, such that touching
-// between two samples is detected, too; stroke width included)
-function isPointInStroke(path, point) {
-  if (!path.hasAttribute("d")) return;
+// distance of point p to the line segment from a to b
+function distanceToSegment(p, a, b) {
+  const abx = b[0] - a[0];
+  const aby = b[1] - a[1];
+  const len2 = abx * abx + aby * aby;
+  const t =
+    len2 > 0
+      ? clamp(((p[0] - a[0]) * abx + (p[1] - a[1]) * aby) / len2, 0, 1)
+      : 0;
+  return distance(p, [a[0] + t * abx, a[1] + t * aby]);
+}
 
-  const length = path.getTotalLength();
+// cached bounding box and length of a finished stroke
+function geometryOf(path) {
+  let g = strokeGeometry.get(path);
+  if (!g) {
+    g = { box: path.getBBox(), length: path.getTotalLength() };
+    strokeGeometry.set(path, g);
+  }
+  return g;
+}
+
+// does the eraser (circle of eraserRadius) touch the stroke while moving
+// from a to b? (stroke width included; the stroke is sampled about every
+// half eraserRadius, filled strokes are also hit inside their area)
+function isStrokeErased(path, a, b) {
+  if (!path.hasAttribute("d")) return false;
+
+  const { box, length } = geometryOf(path);
   const hitDistance =
     eraserRadius + (parseFloat(path.style.strokeWidth) || 0) / 2;
-  let p;
-  let d;
 
-  for (let s = 0; s <= length; s += eraserRadius / 2) {
-    p = path.getPointAtLength(s);
-    d = distance(point, [p.x, p.y]);
-    if (d < hitDistance) return true;
+  // cheap reject: eraser swipe (grown by hit distance) misses the stroke's box
+  if (
+    Math.max(a[0], b[0]) + hitDistance < box.x ||
+    Math.min(a[0], b[0]) - hitDistance > box.x + box.width ||
+    Math.max(a[1], b[1]) + hitDistance < box.y ||
+    Math.min(a[1], b[1]) - hitDistance > box.y + box.height
+  )
+    return false;
+
+  if (
+    path.classList.contains("filled") &&
+    path.isPointInFill(new DOMPoint(b[0], b[1]))
+  )
+    return true;
+
+  // evenly spaced samples, including both ends of the stroke
+  const n = Math.ceil(length / (eraserRadius / 2));
+  for (let i = 0; i <= n; ++i) {
+    const p = path.getPointAtLength(n ? (i * length) / n : 0);
+    if (distanceToSegment([p.x, p.y], a, b) < hitDistance) return true;
   }
 
   return false;
-}
-
-// is point inside the area of a filled stroke?
-function isPointInFilledArea(path, point) {
-  if (!path.classList.contains("filled")) return false;
-  return path.isPointInFill(new DOMPoint(point[0], point[1]));
 }
 
 /*****************************************************************
@@ -1567,6 +1603,7 @@ function stopStroke(evt) {
   points = null;
   isLaserStroke = false;
   eraserUndo = false;
+  eraserPoint = null;
   polygon = null;
   hideEdgeHint();
   cancelLasso();
@@ -1702,21 +1739,28 @@ function isPointInPolygon([x, y], polygon) {
  * compute mouse position, compute "collision" with each stroke
  */
 function eraseStroke(evt) {
-  // mouse position
-  const mouseX = evt.offsetX / slideZoom;
-  const mouseY = evt.offsetY / slideZoom;
-  const point = [mouseX, mouseY];
+  // all eraser positions since the last event (coalesced events),
+  // each erasing along the way from the previous one, such that
+  // fast swipes do not skip strokes
+  let events = evt.getCoalescedEvents?.() ?? [];
+  if (!events.length) events = [evt];
 
-  svg.querySelectorAll("path").forEach((stroke) => {
-    if (isPointInStroke(stroke, point) || isPointInFilledArea(stroke, point)) {
-      if (!eraserUndo) {
-        pushUndoHistory(l10n.erase_stroke);
-        eraserUndo = true;
+  for (const e of events) {
+    const point = [e.offsetX / slideZoom, e.offsetY / slideZoom];
+    const from = eraserPoint ?? point;
+    eraserPoint = point;
+
+    svg.querySelectorAll("path").forEach((stroke) => {
+      if (isStrokeErased(stroke, from, point)) {
+        if (!eraserUndo) {
+          pushUndoHistory(l10n.erase_stroke);
+          eraserUndo = true;
+        }
+        stroke.remove();
+        needToSave(true);
       }
-      stroke.remove();
-      needToSave(true);
-    }
-  });
+    });
+  }
 }
 
 /*****************************************************************
@@ -1788,6 +1832,7 @@ function pointerdown(evt) {
         showCursor(eraserCursor);
       }
       eraserUndo = false;
+      eraserPoint = null;
       if (evt.altKey) startLasso(evt);
       else {
         capturePointer(evt);
@@ -1873,6 +1918,8 @@ function pointermove(evt) {
   const mode = pointerMode(evt);
   switch (mode) {
     case MOVE:
+      // hovering: the next eraser contact starts a new swipe
+      eraserPoint = null;
       if (evt.pointerType == "pen") {
         clearTimeout(hideCursorTimeout);
         hideCursor();
