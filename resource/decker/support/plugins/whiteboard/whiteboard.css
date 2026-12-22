@@ -255,6 +255,10 @@
   box-shadow:
     0 0 calc(3 * var(--s)) calc(2 * var(--s)) var(--saber-color),
     0 0 calc(14 * var(--s)) calc(5 * var(--s)) var(--saber-color);
+}
+
+/* the blade hums only while visible (no endless animation when hidden) */
+#whiteboardLightsaber.visible .saber-blade {
   animation: saber-hum 0.08s infinite alternate;
 }
 

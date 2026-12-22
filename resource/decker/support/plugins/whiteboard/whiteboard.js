@@ -606,14 +606,26 @@ function createLightsaber() {
   Reveal.getViewportElement().appendChild(saber);
 }
 
+// pointer position, applied to the saber only while it is visible
+// (no style changes on every pointer move while it is hidden)
+let saberX = 0;
+let saberY = 0;
+
 function moveSaber(evt) {
-  saber.style.translate = evt.clientX + "px " + evt.clientY + "px";
+  saberX = evt.clientX;
+  saberY = evt.clientY;
+  if (saber.classList.contains("visible")) placeSaber();
+}
+
+function placeSaber() {
+  saber.style.translate = saberX + "px " + saberY + "px";
 }
 
 function showSaber() {
   if (!saber) return;
   // size scales like the slide
   saber.style.setProperty("--u", Reveal.getScale() + "px");
+  placeSaber();
   saber.classList.add("visible");
 }
 
