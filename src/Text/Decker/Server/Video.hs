@@ -129,12 +129,14 @@ concatVideoMp4' listFile mp4 = do
 
 -- | Moves the upload into place and removes all other parts of previous
 -- uploads. The upload is moved first, so that a failure never loses the new
--- recording. `decker crunch` makes the MP4.
+-- recording. `decker crunch` makes the MP4. 'existingVideos' may spell the
+-- path differently (@./foo-recording.webm@ for @foo-recording.webm@), so paths
+-- are compared with 'equalFilePath'.
 replaceVideoUpload :: FilePath -> FilePath -> IO ()
 replaceVideoUpload upload webm = do
   webms <- existingVideos webm
   safeRenameFile upload webm
-  mapM_ removeFile $ filter (/= webm) webms
+  mapM_ removeFile $ filter (not . equalFilePath webm) webms
 
 -- | Appends the uploaded WEBM video to potentially already existing fragments.
 -- `decker crunch` joins them into the MP4.
