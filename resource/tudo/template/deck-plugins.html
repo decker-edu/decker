@@ -27,6 +27,9 @@
   import a11yPlugin from './$decker-support-dir$/plugins/a11y/a11y.js';
   import handoutPlugin from './$decker-support-dir$/plugins/handout/handout.js';
   import chattyPlugin from './$decker-support-dir$/plugins/chatty/chatty.js';
+  $if(starwars)$ 
+    import starwarsPlugin from './$decker-support-dir$/plugins/starwars/starwars.js';
+  $endif$
 
   let revealConfig = { 
     // reveal configuration (see https://revealjs.com/config/)
@@ -64,9 +67,8 @@
       chattyPlugin,
       feedbackPlugin,
       notesPlugin,
-      $if(live-captions)$
-      captionPlugin,
-      $endif$
+      $if(live-captions)$ captionPlugin, $endif$
+      $if(starwars)$ starwarsPlugin, $endif$
   $for(reveal-plugins)$
       $it.name$,
   $endfor$

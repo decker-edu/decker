@@ -1,0 +1,781 @@
+/*********************************************
+ * Stylesheet of the StarWars Reveal plugin, loaded by starwars.js
+ * (see there for usage).
+ *
+ * - Space theme on all slides: flying forward through a starfield, behind
+ *   frosted-glass slides.
+ * - Star Wars opening crawl on slides with class starwars:
+ *     # Episode X: Some Title {.starwars}
+ *   A click on the slide pauses/resumes the crawl (see starwars.js).
+ *
+ * Not applied in handout mode or PDF export (html.handout, html.print-pdf).
+ *********************************************/
+
+:root {
+  /* space background and glass slides */
+  --sw-slide-opacity: 85%; /* opacity of the slide area above the stars */
+  --sw-slide-blur: 1px; /* frosted glass: blur of the stars behind the slide area */
+  --sw-slide-glow: 1.4; /* brightens the blurred stars (blur makes them dimmer) */
+  --sw-travel-duration: 240s; /* lifetime of one star layer (smaller = faster flight) */
+
+  /* opening crawl */
+  --sw-yellow: #ffe81f;
+  --sw-duration: 60s; /* duration of one crawl */
+  --sw-tilt: 25deg; /* tilt of the text plane */
+  --sw-perspective: 800px; /* smaller = stronger perspective */
+  --sw-distance: 3600px; /* how far the text travels after leaving the bottom */
+
+  /* hyperspace jump before section slides */
+  --sw-hyperspace-duration: 1s;
+
+  /* webcam panel */
+  --sw-glow-duration: 3s; /* dim -> bright time of the pulsing border glow */
+  --sw-hologram: #6ec3ff; /* glow of the camera hologram */
+
+  /* whiteboard laser strokes: hot at the lightsaber, cooling off towards the
+     stroke's start (via the laser color in between, see starwars.js);
+     both derived from the laser color (whiteboard.lasercolor):
+     hot = almost white, cool = darker, same hue */
+  --sw-laser-hot: oklch(
+    from var(--whiteboard-laser-color) calc(l + (1 - l) * 0.85) calc(c * 0.3) h
+  );
+  --sw-laser-cool: oklch(from var(--whiteboard-laser-color) calc(l * 0.7) c h);
+  /* bright core line of the stroke (cools down to the laser color) */
+  --sw-laser-core: color-mix(in srgb, var(--whiteboard-laser-color) 45%, white);
+  --sw-laser-cooling: 30; /* length of the hot zone behind the tip, in stroke widths */
+  --sw-laser-cooldown: 1s; /* the tip cools down when the stroke is finished */
+}
+
+html:not(.handout):not(.print-pdf) {
+  /*** space background ***/
+
+  /* Starry sky behind the whole viewport, on all slides, flying forward
+     through space: each of the three star layers zooms from 0.5x to 2x
+     around the viewport center (stars move outward and grow), fading in at
+     the start and out at the end. The layers are staggered by a third of the
+     cycle, so there are always stars coming in.
+     Every layer is twice the viewport size, so it still covers the viewport
+     at 0.5x. Every gradient is a single star in a tile; differently sized
+     tiles avoid a visible grid pattern. */
+  &::before,
+  & body.reveal-viewport::before,
+  & body.reveal-viewport::after {
+    content: "";
+    position: fixed;
+    inset: -50%;
+    z-index: -1;
+    pointer-events: none;
+    animation: sw-travel var(--sw-travel-duration) linear infinite;
+  }
+
+  /* title slide: no stars, normal theme background */
+  /* &:has(#title-slide.present)::before,
+  & body.reveal-viewport:has(#title-slide.present)::before,
+  & body.reveal-viewport:has(#title-slide.present)::after {
+    display: none;
+  }
+  & body.reveal-viewport:has(#title-slide.present) {
+    background-color: var(--background-color);
+  } */
+
+  /* first star layer */
+  &::before {
+    background-image:
+      radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 100%),
+      radial-gradient(1px 1px at 63% 41%, #fff 50%, transparent 100%),
+      radial-gradient(1.5px 1.5px at 37% 77%, #fff 50%, transparent 100%),
+      radial-gradient(1px 1px at 88% 9%, #ddd 50%, transparent 100%),
+      radial-gradient(1px 1px at 24% 52%, #bbb 50%, transparent 100%),
+      radial-gradient(2px 2px at 71% 83%, #fff 50%, transparent 100%),
+      radial-gradient(1px 1px at 47% 29%, #ccc 50%, transparent 100%),
+      radial-gradient(1.5px 1.5px at 92% 64%, #eef 50%, transparent 100%),
+      radial-gradient(1px 1px at 5% 91%, #aaa 50%, transparent 100%),
+      radial-gradient(2.5px 2.5px at 56% 12%, #fff 40%, transparent 100%),
+      radial-gradient(1px 1px at 33% 4%, #999 50%, transparent 100%),
+      radial-gradient(1.5px 1.5px at 79% 36%, #ffe 50%, transparent 100%);
+    background-size:
+      97px 89px,
+      131px 157px,
+      173px 139px,
+      211px 193px,
+      83px 101px,
+      263px 241px,
+      149px 167px,
+      307px 283px,
+      113px 127px,
+      389px 353px,
+      71px 79px,
+      233px 271px;
+  }
+
+  & body.reveal-viewport {
+    /* pure black space behind the stars */
+    background-color: #000;
+
+    /* two more star layers, staggered by 1/3 and 2/3 of the travel cycle */
+    &::before {
+      animation-delay: calc(var(--sw-travel-duration) / -3);
+      background-image:
+        radial-gradient(1.5px 1.5px at 18% 62%, #fff 50%, transparent 100%),
+        radial-gradient(2px 2px at 74% 22%, #fff 50%, transparent 100%),
+        radial-gradient(1px 1px at 43% 91%, #eef 50%, transparent 100%),
+        radial-gradient(2px 2px at 8% 33%, #ffe 50%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 59% 57%, #fff 50%, transparent 100%);
+      background-size:
+        181px 167px,
+        293px 257px,
+        127px 199px,
+        347px 311px,
+        223px 239px;
+    }
+    &::after {
+      background-image:
+        radial-gradient(2px 2px at 31% 14%, #fff 50%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 86% 73%, #eef 50%, transparent 100%),
+        radial-gradient(1px 1px at 52% 38%, #fff 50%, transparent 100%),
+        radial-gradient(2.5px 2.5px at 67% 96%, #fff 40%, transparent 100%),
+        radial-gradient(1.5px 1.5px at 14% 81%, #ffe 50%, transparent 100%);
+      background-size:
+        211px 229px,
+        163px 149px,
+        277px 191px,
+        401px 367px,
+        139px 263px;
+      animation-delay: calc(var(--sw-travel-duration) * -2 / 3);
+    }
+  }
+
+  /*** frosted-glass slides ***/
+
+  & .reveal .slides {
+    /* adjust border and border radius */
+    border: 2px solid var(--base02);
+    border-radius: 20px;
+    & section,
+    & section > svg.whiteboard {
+      border-radius: inherit;
+    }
+    & #title-slide header {
+      border-top-left-radius: 20px;
+      border-top-right-radius: 20px;
+    }
+
+    /* semi-transparent, frosted-glass slide area: stars only shine through
+       slightly. Drawn as a ::before layer behind the slides (.slides is a
+       stacking context); a backdrop-filter on .slides itself would turn it into
+       the containing block of position:fixed elements inside the slides. */
+    /* &:not(:has(#title-slide.present))::before { */
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -2px; /* cover the border box */
+      z-index: -1;
+      pointer-events: none;
+      border-radius: inherit;
+      background-color: color-mix(
+        in srgb,
+        var(--background-color) var(--sw-slide-opacity),
+        transparent
+      );
+      /* frosted glass: blur (and brighten) what is behind the slide area */
+      -webkit-backdrop-filter: blur(var(--sw-slide-blur))
+        brightness(var(--sw-slide-glow));
+      backdrop-filter: blur(var(--sw-slide-blur))
+        brightness(var(--sw-slide-glow));
+
+      /* make slides slightly darker to decrease contrast with stars background */
+      filter: brightness(0.9);
+    }
+
+    /* no glass panel on section slides */
+    &:has(section.present h1:only-child) {
+      border-color: transparent;
+      &::before {
+        display: none;
+      }
+      & h1 {
+        border-radius: 20px;
+      }
+    }
+
+    /* title slide: no border, square corners */
+    /* &:has(#title-slide.present) {
+      border-color: transparent;
+      border-radius: 0;
+    } */
+
+    /*** opening crawl ***/
+
+    /* no glass panel on the crawl slide: stars fully visible */
+    &:has(section.starwars.present) {
+      border-color: transparent;
+      &::before {
+        display: none;
+      }
+    }
+
+    /* The crawl slide provides the 3D perspective and fades the text out
+       towards the top (the mask also clips the crawl to the slide area). */
+    & section.starwars {
+      perspective: var(--sw-perspective);
+      perspective-origin: 50% 50%;
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 45%);
+      mask-image: linear-gradient(to bottom, transparent 0%, #000 45%);
+      -webkit-mask-repeat: no-repeat;
+      mask-repeat: no-repeat;
+
+      /* The tilted plane: as large as the slide, rotated around its bottom edge */
+      & > .decker {
+        display: block;
+        position: absolute;
+        top: 0;
+        left: 15%;
+        width: 70%;
+        height: 100%;
+        transform-origin: 50% 100%;
+        transform: rotateX(var(--sw-tilt));
+
+        /* The crawl text: starts just below the plane's bottom edge and moves
+           up (i.e. away from the viewer) */
+        & > .alignment {
+          position: absolute;
+          top: 100%;
+          left: 0;
+          width: 100%;
+          max-height: none;
+
+          /* Only color -- the slide content itself keeps its normal layout */
+          &,
+          & * {
+            color: var(--sw-yellow);
+          }
+        }
+      }
+
+      &.present > .decker > .alignment {
+        animation: sw-crawl var(--sw-duration) linear forwards;
+      }
+
+      /* toggled by a mouse click, see starwars.js */
+      &.sw-paused > .decker > .alignment {
+        animation-play-state: paused;
+      }
+    }
+  }
+
+  /*** progress bar: glowing blue like the webcam border ***/
+  /* .progress itself is the visible track (darker blue, no glow);
+     reveal's .progress::after is only an invisible hover strip above it */
+  & .reveal .progress {
+    background: #306e92;
+    & > span {
+      background: #80b9d8;
+      box-shadow:
+        0 0 2px 1px rgb(118 175 208 / 0.9),
+        0 0 8px 2px rgb(48 110 146 / 0.8),
+        0 0 20px 4px rgb(12 58 91 / 0.7);
+    }
+  }
+
+  /*** FontAwesome buttons (Decker's fa-button): active color in the blue of
+       the webcam border, and a blue glow on hover ***/
+  & {
+    --icon-active-color: #80b9d8;
+    --icon-hover-color: #80b9d8;
+  }
+  @media (hover: hover) {
+    & button.fa-button:not([aria-disabled="true"]):hover,
+    .reveal .controls-arrow:hover::before,
+    .reveal .controls-arrow:hover::after {
+      box-shadow:
+        inset 0 0 2px 1px rgb(from currentColor r g b / 0.3),
+        0 0 3px 1px rgb(118 175 208 / 0.8),
+        0 0 10px 3px rgb(48 110 146 / 0.6),
+        0 0 22px 6px rgb(12 58 91 / 0.5);
+    }
+  }
+
+  /*** links on the slides: blue of the webcam border, glowing on hover
+       (not in accessibility mode, which has its own link hover colors) ***/
+  &:not(.a11y) .reveal .slides a {
+    color: #80b9d8;
+    transition: text-shadow 0.2s ease-out;
+    &:hover {
+      text-decoration: none;
+      text-shadow:
+        0 0 2px rgb(118 175 208 / 0.9),
+        0 0 8px rgb(48 110 146 / 0.9),
+        0 0 16px rgb(12 58 91 / 0.8);
+    }
+  }
+
+  /*** whiteboard laser strokes cool off (see starwars.js): the stroke itself
+       is cool, its hotter copies (.sw-heat) cover the zone behind the tip;
+       a thin bright core line (.sw-core) runs on top of them;
+       when the stroke is finished, they cool down too (.sw-cooled);
+       only the stroke itself has the glow ***/
+  /* whiteboard: the board's border, shown while a pen stroke gets close to
+     it, is a glowing red laser line (instead of a dashed grey line) */
+  & .reveal svg.whiteboard.near-edge {
+    border: 1px solid #ffb3b3;
+    box-shadow:
+      0 0 2px 1px rgb(255 90 90 / 0.9),
+      0 0 8px 3px rgb(255 0 0 / 0.6),
+      0 0 22px 6px rgb(160 0 0 / 0.5),
+      inset 0 0 6px 1px rgb(255 0 0 / 0.5);
+  }
+  & .reveal svg.whiteboard {
+    transition:
+      border 1s ease-in,
+      box-shadow 1s ease-in;
+  }
+
+  & #whiteboardLaserLayer > path.laser {
+    stroke: var(--sw-laser-cool);
+    /* glow like the webcam border: bright inner glow, glow, wide halo */
+    filter: drop-shadow(0 0 1px var(--whiteboard-laser-color))
+      drop-shadow(0 0 4px var(--whiteboard-laser-color))
+      drop-shadow(0 0 12px var(--sw-laser-cool));
+  }
+  & #whiteboardLaserLayer > path.sw-heat {
+    fill: none;
+    filter: none;
+    /* opacity: the whiteboard's delayed fade-out */
+    transition:
+      stroke var(--sw-laser-cooldown) ease-out,
+      opacity 0.5s linear 2s;
+    /* stroke finished: cool down (overrides the inline heat color) */
+    &.sw-cooled {
+      stroke: var(--sw-laser-cool) !important;
+    }
+  }
+  & #whiteboardLaserLayer > path.sw-core {
+    stroke: var(--sw-laser-core);
+    &.sw-cooled {
+      stroke: var(--whiteboard-laser-color) !important;
+    }
+  }
+}
+
+/* exponential zoom (scale doubles every half cycle) looks like constant speed */
+@keyframes sw-travel {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  25% {
+    transform: scale(0.707);
+  }
+  50% {
+    transform: scale(1);
+  }
+  75% {
+    transform: scale(1.414);
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+@keyframes sw-crawl {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-100% - var(--sw-distance)));
+  }
+}
+
+/* Webcam panel (explain plugin): glowing frame like the blue light lines in
+   background.jpg. Colors sampled from the image: a thin bright core (#80b9d8),
+   a blue glow (#306e92) and a wide dark-blue halo (#0c3a5b).
+   The glow pulses slowly: the animated --sw-glow (0 = dim, 1 = bright) scales
+   the size and opacity of the shadows and the brightness of the border.
+   (The panel is a <canvas>/<video>, so no pseudo-element is possible, and its
+   background is the green-screen image; hence box-shadow only.)
+   In fullscreen, the explain plugin's "no border" stays. */
+@property --sw-glow {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0.5;
+}
+
+/* camera on normal slides: with background and glowing border
+   (.sw-holo-off: camera turned off, kept on screen for the end of the
+   hologram transmission, see below and starwars.js) */
+#camera-canvas:is(.visible, .sw-holo-off):not(.fullscreen) {
+  border: 2px solid
+    color-mix(in srgb, #a8d6f0 calc(var(--sw-glow) * 100%), #6aa3c4);
+  box-shadow:
+    /* bright core along the border */
+    0 0 calc(2px + 1px * var(--sw-glow)) 1px rgb(118 175 208 / 0.9),
+    /* blue glow */ 0 0 calc(6px + 6px * var(--sw-glow))
+      calc(2px + 2px * var(--sw-glow))
+      rgb(80 150 195 / calc(0.5 + 0.3 * var(--sw-glow))),
+    /* wide dark-blue halo */ 0 0 calc(18px + 16px * var(--sw-glow))
+      calc(5px + 5px * var(--sw-glow))
+      rgb(12 58 91 / calc(0.55 + 0.25 * var(--sw-glow))),
+    /* inner rim light */ inset 0 0 calc(4px + 3px * var(--sw-glow)) 1px
+      rgb(48 110 146 / calc(0.5 + 0.3 * var(--sw-glow)));
+  animation: sw-cam-glow var(--sw-glow-duration) ease-in-out infinite alternate;
+  height: 30vh;
+  aspect-ratio: 1 / 1;
+  width: auto;
+  object-fit: cover;
+  border-radius: 10%;
+  pointer-events: none;
+  /* bottom right corner, like the explain plugin (right: 12px), but positioned
+     by left + translate: "left: auto" could not be transitioned */
+  right: auto;
+  left: calc(100% - 12px);
+  translate: -100% 0;
+  /* coming from the first / last slide (later entries win):
+     first position and size (0.5s), then the frame fades in (border color,
+     radius, glow) and the background appears (background-image can't fade:
+     allow-discrete switches it after the delay);
+     no transform (set by the explain plugin when dragging / zooming) */
+  transition:
+    all 0.5s ease-out,
+    border-color 0.5s ease 0.5s,
+    border-radius 0.5s ease 0.5s,
+    box-shadow 0.5s ease 0.5s,
+    background-image 0s 0.5s allow-discrete,
+    transform 0s;
+  scale: -1 1;
+}
+/* ... with background: slightly tinted in blue (SVG filter added by
+   starwars.js; hardly changes the blues of background and border) */
+#camera-canvas[data-has-background="true"]:is(.visible, .sw-holo-off):not(
+    .fullscreen
+  ) {
+  filter: url(#sw-camera-tint);
+}
+/* ... without background (starwars.camera-background: false): no frame
+   either, the camera is a hologram on all slides (see below) */
+#camera-canvas[data-has-background="false"]:is(.visible, .sw-holo-off):not(
+    .fullscreen
+  ) {
+  border-color: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* camera on first and last slide: no background, no border, centered, larger */
+.reveal:has(
+    .slides > :is(section:first-of-type.present, section:last-of-type.present)
+  )
+  ~ #camera-canvas {
+  aspect-ratio: unset;
+  height: 55vh;
+  width: auto;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  background: none !important;
+  /* not "border: none": border-style none is not animatable, the border
+     would vanish at once instead of fading (the border keeps its width, so
+     the size does not change while the frame fades in) */
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  /* going there: background and frame (border color, radius, glow) vanish
+     at once, only position and size move smoothly */
+  transition:
+    all 0.5s ease-out,
+    border-color 0s,
+    border-radius 0s,
+    box-shadow 0s,
+    background-image 0s,
+    transform 0s;
+}
+
+/* ... and shown as a hologram, like the ones in the first Star Wars films:
+   the green screen shader makes the background transparent, so drop-shadow
+   (which follows the alpha channel) glows around the person, not the canvas.
+   Blue monochrome tint, scanlines (mask), slowly rolling, flickering, and
+   jittering horizontally now and then. Without background, on all slides. */
+:is(
+  .reveal:has(
+      .slides > :is(section:first-of-type.present, section:last-of-type.present)
+    )
+    ~ #camera-canvas,
+  #camera-canvas[data-has-background="false"]
+):is(.visible, .sw-holo-off) {
+  bottom: 0;
+  filter: grayscale(1) sepia(1) hue-rotate(185deg) saturate(2.2)
+    brightness(var(--sw-holo-bright)) contrast(1.1)
+    drop-shadow(0 0 3px rgb(from var(--sw-hologram) r g b / 0.9))
+    drop-shadow(0 0 14px rgb(from var(--sw-hologram) r g b / 0.6));
+  -webkit-mask-image: repeating-linear-gradient(
+    to bottom,
+    #000 0 2px,
+    rgb(0 0 0 / 0.8) 2px 4px
+  );
+  mask-image: repeating-linear-gradient(
+    to bottom,
+    #000 0 2px,
+    rgb(0 0 0 / 0.8) 2px 4px
+  );
+  /* jitter: margin-left, since transform is set by the explain plugin and
+     left / translate position the camera (and are transitioned) */
+  animation:
+    sw-hologram-flicker 5s linear infinite,
+    sw-hologram-scan 0.8s linear infinite,
+    sw-hologram-jitter 3.7s linear infinite;
+}
+
+@keyframes sw-hologram-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  3% {
+    opacity: 0.88;
+  }
+  5% {
+    opacity: 1;
+  }
+  38% {
+    opacity: 1;
+  }
+  40% {
+    opacity: 0.82;
+  }
+  41% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 0.88;
+  }
+  74% {
+    opacity: 1;
+  }
+}
+
+/* start / end of the hologram transmission, when the camera is turned on /
+   off on the first or last slide (classes set by starwars.js):
+   on:  a bright line appears, unfolds into the image, stutters, and settles;
+   off: the frozen last frame glitches, collapses into a bright line, then
+        into a dot, and vanishes (like an old CRT being switched off) */
+@property --sw-holo-bright {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1.15;
+}
+
+/* the explain plugin's style of a visible camera, kept while it ends */
+#camera-canvas.sw-holo-off {
+  display: block;
+  position: fixed;
+  top: auto;
+  height: auto;
+  z-index: 41;
+  transform-origin: center;
+}
+
+.reveal:has(
+    .slides > :is(section:first-of-type.present, section:last-of-type.present)
+  )
+  ~ #camera-canvas {
+  &.sw-holo-on {
+    animation:
+      sw-hologram-flicker 5s linear infinite,
+      sw-hologram-scan 0.8s linear infinite,
+      sw-hologram-jitter 3.7s linear infinite,
+      sw-hologram-on 1.2s ease-out;
+  }
+  &.sw-holo-off {
+    animation:
+      sw-hologram-flicker 5s linear infinite,
+      sw-hologram-scan 0.8s linear infinite,
+      sw-hologram-off 0.7s ease-in forwards;
+  }
+}
+
+@keyframes sw-hologram-on {
+  0% {
+    transform: scale(0.02, 0.04);
+    opacity: 0;
+    --sw-holo-bright: 3.5;
+  }
+  12% {
+    transform: scale(1.04, 0.04);
+    opacity: 1;
+    --sw-holo-bright: 3.5;
+  }
+  38% {
+    transform: scale(1, 1);
+    --sw-holo-bright: 1.8;
+    margin-left: 0;
+  }
+  46% {
+    opacity: 0.35;
+    margin-left: 10px;
+  }
+  50% {
+    opacity: 1;
+    margin-left: -7px;
+  }
+  54% {
+    margin-left: 0;
+  }
+  60% {
+    opacity: 0.55;
+  }
+  64% {
+    opacity: 1;
+    --sw-holo-bright: 1.4;
+  }
+  78% {
+    opacity: 0.8;
+    margin-left: 4px;
+  }
+  80% {
+    margin-left: 0;
+  }
+  100% {
+    transform: none;
+    opacity: 0.97;
+    --sw-holo-bright: 1.15;
+  }
+}
+
+@keyframes sw-hologram-off {
+  0% {
+    transform: none;
+    opacity: 1;
+    margin-left: 0;
+  }
+  12% {
+    opacity: 0.4;
+    margin-left: 8px;
+  }
+  20% {
+    opacity: 1;
+    margin-left: -6px;
+    --sw-holo-bright: 1.6;
+  }
+  28% {
+    margin-left: 0;
+  }
+  60% {
+    transform: scale(1.04, 0.04);
+    opacity: 1;
+    --sw-holo-bright: 3.5;
+  }
+  85% {
+    transform: scale(0.02, 0.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0, 0);
+    opacity: 0;
+    --sw-holo-bright: 3.5;
+  }
+}
+
+/* short horizontal glitches every now and then (the keyframes are close
+   together, so the jumps are abrupt) */
+@keyframes sw-hologram-jitter {
+  0%,
+  100% {
+    margin-left: 0;
+  }
+  20% {
+    margin-left: 0;
+  }
+  20.4% {
+    margin-left: 5px;
+  }
+  20.8% {
+    margin-left: -3px;
+  }
+  21.2% {
+    margin-left: 0;
+  }
+  55% {
+    margin-left: 0;
+  }
+  55.3% {
+    margin-left: -6px;
+  }
+  55.6% {
+    margin-left: 4px;
+  }
+  55.9% {
+    margin-left: -2px;
+  }
+  56.2% {
+    margin-left: 0;
+  }
+  83% {
+    margin-left: 0;
+  }
+  83.3% {
+    margin-left: 3px;
+  }
+  83.6% {
+    margin-left: 0;
+  }
+}
+
+/* scanlines roll down by one period (4px) */
+@keyframes sw-hologram-scan {
+  to {
+    -webkit-mask-position: 0 4px;
+    mask-position: 0 4px;
+  }
+}
+
+/* dim -> bright, then back (alternate) */
+@keyframes sw-cam-glow {
+  from {
+    --sw-glow: 0;
+  }
+  to {
+    --sw-glow: 1;
+  }
+}
+
+/* Hyperspace jump before section slides (see starwars.js): the canvas with
+   the star streaks covers the slides (but not the camera); the section slide
+   is hidden during the jump and then zooms in from the center, while the
+   canvas fades out. --sw-hyperspace-time is set by starwars.js. */
+canvas.sw-hyperspace {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 40;
+  pointer-events: none;
+}
+html.sw-hyperspace .reveal .slides > section.present {
+  animation: sw-hyperspace-arrive var(--sw-hyperspace-time, 1s) linear both;
+}
+@keyframes sw-hyperspace-arrive {
+  0%,
+  72% {
+    opacity: 0;
+    scale: 0.3;
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .camera-panel {
+    animation: none !important;
+  }
+}
