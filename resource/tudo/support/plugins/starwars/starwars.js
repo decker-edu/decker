@@ -30,7 +30,7 @@
  *     perspective: 800px
  *     distance: 3600px
  *     camera-background: true   # false: camera is a hologram on all slides
- *     camera-tint: 0.5          # blue tint of the camera with background
+ *     camera-tint: 0.25         # blue tint of the camera with background
  *     hyperspace: true          # false: no hyperspace jump before section slides
  *     hyperspace-duration: 1s
  *
@@ -56,7 +56,7 @@ const OPTIONS = HAS_OPTIONS ? META : {};
 
 // options that are not CSS variables
 const CAMERA_BACKGROUND = OPTIONS["camera-background"] !== false;
-const CAMERA_TINT = Number(OPTIONS["camera-tint"] ?? 0.5);
+const CAMERA_TINT = Number(OPTIONS["camera-tint"] ?? 0.25);
 const HYPERSPACE = OPTIONS.hyperspace !== false;
 const NON_CSS_OPTIONS = ["camera-background", "camera-tint", "hyperspace"];
 
@@ -104,6 +104,99 @@ function loadStylesheet() {
     link.onload = link.onerror = () => resolve();
     document.head.appendChild(link);
   });
+}
+
+/*
+ * Star fields of the space background (see starwars.css): one random SVG
+ * tile per star layer, used as --sw-stars-1 ... --sw-stars-3. Random
+ * positions instead of CSS gradients, whose stars repeat on regular grids
+ * that the eye picks out easily. The tile (STAR_TILE px) is larger than the
+ * viewport at normal zoom, so its repetition is not noticeable either.
+ * All layers have the same density and mix of stars, so the number of
+ * visible stars stays roughly constant while the layers zoom in turn.
+ * Fixed seeds: the same sky on every load (and in every recording).
+ */
+const STAR_TILE = 2048; // tile size in CSS px
+const STAR_DENSITY = 306; // stars per megapixel and layer
+// mix of stars: share, radius (px), colors, color stop (solid core, then
+// fading out to the radius)
+const STAR_TYPES = [
+  { share: 0.81, r: 1, colors: ["#999", "#bbb", "#ddd", "#fff"], stop: 0.5 },
+  { share: 0.13, r: 1.5, colors: ["#fff", "#eef", "#ffe"], stop: 0.5 },
+  { share: 0.04, r: 2, colors: ["#fff", "#ffe"], stop: 0.5 },
+  { share: 0.02, r: 2.5, colors: ["#fff"], stop: 0.4 }
+];
+
+// small seeded PRNG (mulberry32), uniform in [0, 1)
+function random(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// one star layer as SVG tile: soft round stars (one radial gradient per type
+// and color), wrapped around the tile edges so the tiles join seamlessly
+function starFieldSvg(seed) {
+  const rand = random(seed);
+  const pick = (list) => list[Math.floor(rand() * list.length)];
+  const T = STAR_TILE;
+  const count = Math.round((STAR_DENSITY * T * T) / 1e6);
+
+  const defs = [];
+  const gradientIds = STAR_TYPES.map((type, i) =>
+    type.colors.map((color, j) => {
+      const id = `s${i}-${j}`;
+      defs.push(
+        `<radialGradient id="${id}"><stop offset="${type.stop}" stop-color="${color}"/>` +
+          `<stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`
+      );
+      return id;
+    })
+  );
+
+  const stars = [];
+  for (let n = 0; n < count; n++) {
+    let u = rand();
+    let i = 0;
+    while (i < STAR_TYPES.length - 1 && u > STAR_TYPES[i].share) {
+      u -= STAR_TYPES[i].share;
+      i++;
+    }
+    const { r } = STAR_TYPES[i];
+    const fill = `url(#${pick(gradientIds[i])})`;
+    const x = rand() * T;
+    const y = rand() * T;
+    // copies on the other side of the tile for stars at its edges
+    for (const dx of [-T, 0, T]) {
+      for (const dy of [-T, 0, T]) {
+        const cx = x + dx;
+        const cy = y + dy;
+        if (cx < -r || cx > T + r || cy < -r || cy > T + r) continue;
+        stars.push(
+          `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}"/>`
+        );
+      }
+    }
+  }
+
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${T}" height="${T}">` +
+    `<defs>${defs.join("")}</defs>${stars.join("")}</svg>`
+  );
+}
+
+// the star layers' images as CSS variables (blob URLs: short, parsed once)
+function addStarFields() {
+  for (let layer = 1; layer <= 3; layer++) {
+    const blob = new Blob([starFieldSvg(layer)], { type: "image/svg+xml" });
+    document.documentElement.style.setProperty(
+      `--sw-stars-${layer}`,
+      `url("${URL.createObjectURL(blob)}")`
+    );
+  }
 }
 
 // no crawl in handout mode or PDF export
@@ -501,6 +594,10 @@ const Plugin = {
     // camera with background: slight blue tint
     if (!isDisabled() && CAMERA_BACKGROUND && CAMERA_TINT > 0)
       addCameraTint(CAMERA_TINT);
+
+    // random star fields of the space background (always: hidden by CSS in
+    // handout mode / PDF export, which can be toggled later)
+    addStarFields();
 
     // Reveal waits for this, so the crawl never shows up unstyled
     return loadStylesheet();

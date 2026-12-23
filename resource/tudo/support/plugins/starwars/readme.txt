@@ -97,8 +97,11 @@ camera-background and camera-tint, each value overrides the CSS variable
     # webcam panel
     glow-duration: 3s       # dim -> bright time of the pulsing border glow
     hologram: "#6ec3ff"     # glow of the camera hologram
+    hologram-glow: 24px     # width of the hologram's outer glow
+    scan-period: 5px        # distance between the hologram's scanlines
+    scan-dim: 0.6           # opacity of the dark scanlines (1 = invisible)
     camera-background: true # false: no background, hologram on all slides
-    camera-tint: 0.5        # blue tint of the camera with background (0 = none)
+    camera-tint: 0.25        # blue tint of the camera with background (0 = none)
 
     # whiteboard laser strokes: hot at the lightsaber, cooling off towards
     # their start (via whiteboard.lasercolor in between); by default both

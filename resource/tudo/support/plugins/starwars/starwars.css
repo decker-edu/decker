@@ -31,6 +31,9 @@
   /* webcam panel */
   --sw-glow-duration: 3s; /* dim -> bright time of the pulsing border glow */
   --sw-hologram: #6ec3ff; /* glow of the camera hologram */
+  --sw-hologram-glow: 24px; /* width of the hologram's outer glow */
+  --sw-scan-period: 5px; /* distance between the hologram's scanlines */
+  --sw-scan-dim: 0.6; /* opacity of the dark scanlines, 1 = invisible */
 
   /* whiteboard laser strokes: hot at the lightsaber, cooling off towards the
      stroke's start (via the laser color in between, see starwars.js);
@@ -57,8 +60,10 @@ html:not(.handout):not(.print-pdf) {
      the start and out at the end. The layers are staggered by a third of the
      cycle, so there are always stars coming in.
      Every layer is twice the viewport size, so it still covers the viewport
-     at 0.5x. Every gradient is a single star in a tile; differently sized
-     tiles avoid a visible grid pattern. */
+     at 0.5x. The stars are random SVG tiles (2048px, repeated), generated
+     by starwars.js as --sw-stars-1 ... --sw-stars-3: no grid pattern, and
+     all layers have the same star density and mix of dim / bright stars,
+     so the number of visible stars stays roughly constant over the cycle. */
   &::before,
   & body.reveal-viewport::before,
   & body.reveal-viewport::after {
@@ -70,44 +75,9 @@ html:not(.handout):not(.print-pdf) {
     animation: sw-travel var(--sw-travel-duration) linear infinite;
   }
 
-  /* title slide: no stars, normal theme background */
-  /* &:has(#title-slide.present)::before,
-  & body.reveal-viewport:has(#title-slide.present)::before,
-  & body.reveal-viewport:has(#title-slide.present)::after {
-    display: none;
-  }
-  & body.reveal-viewport:has(#title-slide.present) {
-    background-color: var(--background-color);
-  } */
-
   /* first star layer */
   &::before {
-    background-image:
-      radial-gradient(1px 1px at 12% 18%, #fff 50%, transparent 100%),
-      radial-gradient(1px 1px at 63% 41%, #fff 50%, transparent 100%),
-      radial-gradient(1.5px 1.5px at 37% 77%, #fff 50%, transparent 100%),
-      radial-gradient(1px 1px at 88% 9%, #ddd 50%, transparent 100%),
-      radial-gradient(1px 1px at 24% 52%, #bbb 50%, transparent 100%),
-      radial-gradient(2px 2px at 71% 83%, #fff 50%, transparent 100%),
-      radial-gradient(1px 1px at 47% 29%, #ccc 50%, transparent 100%),
-      radial-gradient(1.5px 1.5px at 92% 64%, #eef 50%, transparent 100%),
-      radial-gradient(1px 1px at 5% 91%, #aaa 50%, transparent 100%),
-      radial-gradient(2.5px 2.5px at 56% 12%, #fff 40%, transparent 100%),
-      radial-gradient(1px 1px at 33% 4%, #999 50%, transparent 100%),
-      radial-gradient(1.5px 1.5px at 79% 36%, #ffe 50%, transparent 100%);
-    background-size:
-      97px 89px,
-      131px 157px,
-      173px 139px,
-      211px 193px,
-      83px 101px,
-      263px 241px,
-      149px 167px,
-      307px 283px,
-      113px 127px,
-      389px 353px,
-      71px 79px,
-      233px 271px;
+    background-image: var(--sw-stars-1);
   }
 
   & body.reveal-viewport {
@@ -117,32 +87,10 @@ html:not(.handout):not(.print-pdf) {
     /* two more star layers, staggered by 1/3 and 2/3 of the travel cycle */
     &::before {
       animation-delay: calc(var(--sw-travel-duration) / -3);
-      background-image:
-        radial-gradient(1.5px 1.5px at 18% 62%, #fff 50%, transparent 100%),
-        radial-gradient(2px 2px at 74% 22%, #fff 50%, transparent 100%),
-        radial-gradient(1px 1px at 43% 91%, #eef 50%, transparent 100%),
-        radial-gradient(2px 2px at 8% 33%, #ffe 50%, transparent 100%),
-        radial-gradient(1.5px 1.5px at 59% 57%, #fff 50%, transparent 100%);
-      background-size:
-        181px 167px,
-        293px 257px,
-        127px 199px,
-        347px 311px,
-        223px 239px;
+      background-image: var(--sw-stars-2);
     }
     &::after {
-      background-image:
-        radial-gradient(2px 2px at 31% 14%, #fff 50%, transparent 100%),
-        radial-gradient(1.5px 1.5px at 86% 73%, #eef 50%, transparent 100%),
-        radial-gradient(1px 1px at 52% 38%, #fff 50%, transparent 100%),
-        radial-gradient(2.5px 2.5px at 67% 96%, #fff 40%, transparent 100%),
-        radial-gradient(1.5px 1.5px at 14% 81%, #ffe 50%, transparent 100%);
-      background-size:
-        211px 229px,
-        163px 149px,
-        277px 191px,
-        401px 367px,
-        139px 263px;
+      background-image: var(--sw-stars-3);
       animation-delay: calc(var(--sw-travel-duration) * -2 / 3);
     }
   }
@@ -160,6 +108,18 @@ html:not(.handout):not(.print-pdf) {
     & #title-slide header {
       border-top-left-radius: var(--sw-border-radius);
       border-top-right-radius: var(--sw-border-radius);
+    }
+    & #title-slide .logo:first-child img {
+      border-top-left-radius: 0;
+      border-top-right-radius: 8px;
+      border-bottom-left-radius: 8px;
+      border-bottom-right-radius: 0;
+    }
+    & #title-slide .logo:last-child img {
+      border-top-left-radius: 8px;
+      border-top-right-radius: 0;
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 8px;
     }
 
     /* semi-transparent, frosted-glass slide area: stars only shine through
@@ -524,16 +484,20 @@ html:not(.handout):not(.print-pdf) {
   filter: grayscale(1) sepia(1) hue-rotate(185deg) saturate(2.2)
     brightness(var(--sw-holo-bright)) contrast(1.1)
     drop-shadow(0 0 3px rgb(from var(--sw-hologram) r g b / 0.9))
-    drop-shadow(0 0 14px rgb(from var(--sw-hologram) r g b / 0.6));
+    drop-shadow(
+      0 0 var(--sw-hologram-glow) rgb(from var(--sw-hologram) r g b / 0.7)
+    );
   -webkit-mask-image: repeating-linear-gradient(
     to bottom,
-    #000 0 2px,
-    rgb(0 0 0 / 0.8) 2px 4px
+    #000 0 calc(var(--sw-scan-period) / 2),
+    rgb(0 0 0 / var(--sw-scan-dim)) calc(var(--sw-scan-period) / 2)
+      var(--sw-scan-period)
   );
   mask-image: repeating-linear-gradient(
     to bottom,
-    #000 0 2px,
-    rgb(0 0 0 / 0.8) 2px 4px
+    #000 0 calc(var(--sw-scan-period) / 2),
+    rgb(0 0 0 / var(--sw-scan-dim)) calc(var(--sw-scan-period) / 2)
+      var(--sw-scan-period)
   );
   /* jitter: margin-left, since transform is set by the explain plugin and
      left / translate position the camera (and are transitioned) */
@@ -741,11 +705,12 @@ html:not(.handout):not(.print-pdf) {
   }
 }
 
-/* scanlines roll down by one period (4px) */
+/* scanlines roll down by one period (--sw-scan-period), seamless for any
+   period */
 @keyframes sw-hologram-scan {
   to {
-    -webkit-mask-position: 0 4px;
-    mask-position: 0 4px;
+    -webkit-mask-position: 0 var(--sw-scan-period);
+    mask-position: 0 var(--sw-scan-period);
   }
 }
 
