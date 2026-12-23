@@ -33,7 +33,7 @@
   --sw-hologram: #6ec3ff; /* glow of the camera hologram */
   --sw-hologram-glow: 24px; /* width of the hologram's outer glow */
   --sw-scan-period: 5px; /* distance between the hologram's scanlines */
-  --sw-scan-dim: 0.6; /* opacity of the dark scanlines, 1 = invisible */
+  --sw-scan-dim: 0.7; /* opacity of the dark scanlines, 1 = invisible */
 
   /* whiteboard laser strokes: hot at the lightsaber, cooling off towards the
      stroke's start (via the laser color in between, see starwars.js);
@@ -448,7 +448,6 @@ html:not(.handout):not(.print-pdf) {
   height: 55vh;
   width: auto;
   left: 50%;
-  bottom: 0;
   translate: -50% 0;
   background: none !important;
   /* not "border: none": border-style none is not animatable, the border
