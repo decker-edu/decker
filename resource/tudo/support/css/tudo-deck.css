@@ -6,6 +6,7 @@
 
 :root {
   --root-font-size: 32px;
+  --border-radius: 5px;
 }
 
 body {
@@ -113,7 +114,7 @@ del {
 
 .reveal .boxed {
   border: 1px solid var(--foreground-color);
-  border-radius: 5px;
+  border-radius: var(--border-radius);
   padding: 10px;
   box-sizing: border-box;
 }
@@ -509,7 +510,7 @@ div.align-right > p {
   overflow: auto;
   background: var(--shade1);
   border: 1px solid var(--shade2);
-  border-radius: 4px;
+  border-radius: var(--border-radius);
   font-size: 0.5em;
 }
 
@@ -585,13 +586,13 @@ pre.line-numbers code > span > a:first-child::before {
   width: 9px;
 }
 .reveal pre::-webkit-scrollbar-track {
-  -webkit-border-radius: 5px;
-  border-radius: 5px;
+  -webkit-border-radius: var(--border-radius);
+  border-radius: var(--border-radius);
   background: rgba(0, 0, 0, 0.1);
 }
 .reveal pre::-webkit-scrollbar-thumb {
-  -webkit-border-radius: 5px;
-  border-radius: 5px;
+  -webkit-border-radius: var(--border-radius);
+  border-radius: var(--border-radius);
   background: rgba(0, 0, 0, 0.2);
 }
 .reveal pre::-webkit-scrollbar-thumb:hover {
@@ -1038,7 +1039,7 @@ section#title-slide .decker-link:hover {
   background-color: var(--primary-color);
   padding: 10px;
   margin: 0.1em auto 0.5em auto;
-  border-radius: 5px;
+  border-radius: var(--border-radius);
 }
 
 [popup] {
@@ -1053,7 +1054,7 @@ section#title-slide .decker-link:hover {
   color: white;
   font-size: 1.25em;
   padding: 0.5em;
-  border-radius: 0.25em;
+  border-radius: var(--border-radius);
   font-weight: bold;
   text-wrap: balance;
   text-align: center;
@@ -1274,7 +1275,7 @@ section#title-slide .decker-link:hover {
   text-align: left;
   margin: 0.5em;
   border: 3px solid var(--blueish);
-  border-radius: 0.5em;
+  border-radius: var(--border-radius);
   padding: 0.5em;
   font-weight: normal;
   background-color: var(--shade1);
@@ -1318,7 +1319,7 @@ section#title-slide .decker-link:hover {
   text-align: center;
   margin: 5px;
   padding: 5px;
-  border-radius: 6px;
+  border-radius: var(--border-radius);
   border: none;
   position: absolute;
   z-index: 1;
@@ -1373,7 +1374,7 @@ section#title-slide .decker-link:hover {
   color: var(--shade6);
   background: var(--shade1);
   border: 2px solid var(--icon-active-color);
-  border-radius: 0.5em;
+  border-radius: var(--border-radius);
 }
 
 .reveal .quiz-ft button {
@@ -1385,7 +1386,7 @@ section#title-slide .decker-link:hover {
   font-size: 0.8em;
   margin: 0.5em;
   padding: 0.5em;
-  border-radius: 0.25em;
+  border-radius: var(--border-radius);
   border: 2px solid var(--blueish);
   color: var(--shade6);
   background-color: var(--shade1);
@@ -1407,7 +1408,7 @@ section#title-slide .decker-link:hover {
   outline: none;
   margin: 0.5em;
   padding: 0.5em;
-  border-radius: 0.25em;
+  border-radius: var(--border-radius);
 }
 
 .reveal .quiz-ic option {
@@ -1468,7 +1469,7 @@ section#title-slide .decker-link:hover {
   overflow: hidden;
   width: fit-content;
   border: 2px solid var(--blueish);
-  border-radius: 10px;
+  border-radius: var(--border-radius);
   padding: 10px;
   cursor: grab;
   margin: auto;
@@ -1530,7 +1531,7 @@ section#title-slide .decker-link:hover {
   padding: 0.5em;
   text-align: center;
   border: 3px solid var(--blueish);
-  border-radius: 0.5em;
+  border-radius: var(--border-radius);
   background-color: var(--shade0);
   transform-origin: bottom right;
   box-shadow: 3px 5px 5px var(--shade3);
@@ -1576,7 +1577,7 @@ section#title-slide .decker-link:hover {
   aspect-ratio: 1 / 1;
   background-color: white;
   padding: 0.5em;
-  border-radius: 0.25em;
+  border-radius: var(--border-radius);
 }
 #qrcode-canvas.smaller {
   height: 33vh;
@@ -1587,7 +1588,7 @@ section#title-slide .decker-link:hover {
   font-size: 2rem;
   font-weight: bold;
   padding: 0.5em;
-  border-radius: 0.25em;
+  border-radius: var(--border-radius);
   background-color: var(--background-color);
 }
 
@@ -1629,13 +1630,17 @@ html.dark
   > :is(svg, img, canvas[data-chart]) {
   background-color: white;
   filter: brightness(90%) contrast(90%);
-  border-radius: 0;
+  border-radius: var(--border-radius);
 }
 
 /* put white background on the image instead of the container */
 html.dark section#title-slide .logo img {
   background-color: var(--shade7);
-  border-radius: 0.5rem;
+  border-radius: var(--border-radius);
+}
+
+html.dark .media video {
+  border-radius: var(--border-radius);
 }
 
 /*
