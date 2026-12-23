@@ -83,6 +83,11 @@ div.block.testme-button[align="left"] {
   line-height: 1;
 }
 
+.chatty-icon-image {
+  /* no white background in dark mode */
+  background: none !important;
+}
+
 .chatty-icon-host .chatty-icon-image {
   display: block;
   width: 1em;
