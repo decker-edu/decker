@@ -127,10 +127,10 @@ html:not(.handout):not(.print-pdf) {
        stacking context); a backdrop-filter on .slides itself would turn it into
        the containing block of position:fixed elements inside the slides. */
     /* &:not(:has(#title-slide.present))::before { */
-    &::before {
+    /* &::before {
       content: "";
       position: absolute;
-      inset: -2px; /* cover the border box */
+      inset: -2px;
       z-index: -1;
       pointer-events: none;
       border-radius: inherit;
@@ -139,22 +139,29 @@ html:not(.handout):not(.print-pdf) {
         var(--background-color) var(--sw-slide-opacity),
         transparent
       );
-      /* frosted glass: blur (and brighten) what is behind the slide area */
       -webkit-backdrop-filter: blur(var(--sw-slide-blur))
         brightness(var(--sw-slide-glow));
       backdrop-filter: blur(var(--sw-slide-blur))
         brightness(var(--sw-slide-glow));
 
-      /* make slides slightly darker to decrease contrast with stars background */
       filter: brightness(0.9);
-    }
+    } */
+
+    /* frosted glass background */
+    background-color: color-mix(
+      in srgb,
+      var(--background-color) var(--sw-slide-opacity),
+      transparent
+    );
+    -webkit-backdrop-filter: blur(var(--sw-slide-blur))
+      brightness(var(--sw-slide-glow));
+    backdrop-filter: blur(var(--sw-slide-blur)) brightness(var(--sw-slide-glow));
 
     /* no glass panel on section slides */
     &:has(section.present h1:only-child) {
       border-color: transparent;
-      &::before {
-        display: none;
-      }
+      background-color: transparent;
+      backdrop-filter: none;
       & h1 {
         border-radius: 20px;
       }
@@ -165,9 +172,8 @@ html:not(.handout):not(.print-pdf) {
     /* no glass panel on the crawl slide: stars fully visible */
     &:has(section.starwars.present) {
       border-color: transparent;
-      &::before {
-        display: none;
-      }
+      background-color: transparent;
+      backdrop-filter: none;
     }
 
     /* The crawl slide provides the 3D perspective and fades the text out
