@@ -7,18 +7,18 @@ A Star Wars theme for Decker slide decks:
   starfield that you are slowly flying through.
 - Opening crawl: slides with class "starwars" show their content as a yellow
   text crawl that scrolls up into the distance, like the opening of the films.
-  A mouse click on the slide pauses / resumes the crawl. The mouse cursor is
-  a lightsaber on these slides.
+  A mouse click on the slide pauses / resumes the crawl.
 - Hyperspace jump: moving forward to a section slide (class "section", or
   only a level-1 heading), the stars stretch into streaks, a ride through
   hyperspace, and the section title zooms in when dropping out of it.
-- Dark mode: the deck is always shown in dark mode, overriding the viewer's
-  system setting and any color mode toggled in the menu earlier in the browser
-  session (unless decker.yaml sets "colorscheme").
-- Whiteboard: the laser pointer becomes a lightsaber
-  in a slightly darker blue than the webcam border (whiteboard.lightsaber = true,
-  whiteboard.lasercolor = #64a6cf; these always override the values in
-  decker.yaml).
+- Death Star: every few minutes, the Death Star drifts slowly through the
+  star background, behind the slides, turning around its axis (a video,
+  see below).
+- Dark mode: the deck is always shown in dark mode, overriding "colorscheme"
+  in decker.yaml and the viewer's color mode (the color toggle in the menu is
+  disabled). Other decks keep their color mode.
+- Whiteboard: the laser pointer becomes a lightsaber (whiteboard.lightsaber =
+  true; this always overrides the value in decker.yaml).
   Laser strokes "cool off": only the tip at the lightsaber is bright,
   and it cools down, too, when the stroke is finished.
 - Webcam: with a green screen (explain.useGreenScreen: true), the webcam video
@@ -76,7 +76,7 @@ Parameters
 ----------
 
 All parameters are optional. Set them in decker.yaml below the key
-"starwars" (instead of "starwars: true"); except for hyperspace,
+"starwars" (instead of "starwars: true"); except for hyperspace, deathstar,
 camera-background and camera-tint, each value overrides the CSS variable
 --sw-<name> (see :root in starwars.css). The defaults are:
 
@@ -97,6 +97,9 @@ camera-background and camera-tint, each value overrides the CSS variable
     # hyperspace jump before section slides
     hyperspace-duration: 1s
     hyperspace: true        # false: no hyperspace jump
+
+    # Death Star drifting through the stars now and then
+    deathstar: true         # false: no Death Star
 
     # webcam panel
     glow-duration: 3s       # dim -> bright time of the pulsing border glow
@@ -123,10 +126,13 @@ Files
   starwars.js           the plugin (sets the defaults described above, loads the CSS,
                         handles clicks on crawl slides)
   starwars.css          all styles: space background, glass slides, blue
-                        highlights, opening crawl, lightsaber cursor, webcam
-                        border, hyperspace jump
+                        highlights, opening crawl, webcam border, hyperspace
+                        jump, Death Star
   background.jpg        webcam background (see below)
   make-background.py    generates background.jpg (Python 3, numpy, Pillow)
+  deathstar.webm        the turning Death Star, VP9 with alpha (see below)
+  deathstar.mov         the same, HEVC with alpha (for Safari)
+  make-deathstar.py     renders both videos (Blender, ffmpeg)
   readme.txt            this file
 
 
@@ -161,3 +167,26 @@ only and give "no right to reproduce, distribute, communicate to the public,
 make available to the public" the content (Section 2). So do not put such a
 downloaded image into this folder if the slides (and thus this folder) are
 published.
+
+
+Death Star video
+----------------
+
+deathstar.webm / deathstar.mov are an original rendering, made by
+make-deathstar.py with Blender (4.2 or newer): a sphere with an equatorial
+trench and a concave dish cut in, panels in latitude bands as procedural
+textures with slight ridges where the large panels meet, a row of small light
+windows in the trench, lit by the sun from the upper left and faint
+starlight (the night side is dark), turning once around
+its slightly tilted axis in 120 s (1440 frames, 12 fps, 320 px), path traced
+with Cycles (global illumination with 4 bounces, 64 samples, denoised, AgX
+tone mapping) on a transparent background, on the GPU if there is one.
+ffmpeg encodes the frames as seamless loops with alpha channel: VP9 / WebM
+for Chrome and Firefox, HEVC / MOV for Safari (the HEVC encoder needs
+macOS). The frames are kept in deathstar-frames in the temporary folder, so
+the videos can be encoded again without rendering. starwars.js can change
+the speed of the rotation by the playback rate (DEATHSTAR_SPIN).
+
+  blender -b -P make-deathstar.py                  # render, encode (~5 min on M4 Max GPU)
+  blender -b -P make-deathstar.py -- encode        # encode the kept frames
+  blender -b -P make-deathstar.py -- preview.png   # one still image

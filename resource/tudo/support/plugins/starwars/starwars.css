@@ -725,6 +725,29 @@ html:not(.handout):not(.print-pdf) {
   }
 }
 
+/* Death Star (see starwars.js): drifts through the star background now and
+   then, moved by the Web Animations API. Above the stars (z-index -1),
+   behind the slides (first child of <body>). */
+.sw-deathstar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+/* (overrides background and rounded corners of media in dark mode) */
+html.starwars .sw-deathstar video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: none;
+  border-radius: 0;
+}
+html:is(.handout, .print-pdf) .sw-deathstar {
+  display: none;
+}
+
 /* Hyperspace jump before section slides (see starwars.js): the canvas with
    the star streaks covers the slides (but not the camera); the section slide
    is hidden during the jump and then zooms in from the center, while the

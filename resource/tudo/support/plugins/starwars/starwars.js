@@ -5,8 +5,9 @@
  * flying through. Slides with class `starwars` show their content as a yellow
  * text crawl that scrolls up into the distance; a mouse click on the slide
  * pauses / resumes the crawl. Moving forward to a section slide plays a
- * hyperspace jump. Nothing happens in PDF export; in handout mode, only the
- * starfield, frosted-glass slides and blue links / highlights.
+ * hyperspace jump, and now and then the Death Star drifts through the stars.
+ * Nothing happens in PDF export; in handout mode, only the starfield,
+ * frosted-glass slides and blue links / highlights.
  *
  * The plugin also switches the deck to dark mode (overriding `colorscheme`
  * and the user's settings), and makes the whiteboard's laser pointer a
@@ -20,7 +21,7 @@
  *   starwars: true   # without this (or options below), the plugin does nothing
  *
  *   # or, with options (enables the plugin, too); each value (except camera-*
- *   # and hyperspace) overrides the CSS variable --sw-<key> (see :root in
+ *   # hyperspace and deathstar) overrides the CSS variable --sw-<key> (see :root in
  *   # starwars.css)
  *   starwars:
  *     travel-duration: 240s
@@ -36,6 +37,7 @@
  *     camera-tint: 0.25         # blue tint of the camera with background
  *     hyperspace: true          # false: no hyperspace jump before section slides
  *     hyperspace-duration: 1s
+ *     deathstar: true           # false: no Death Star drifting through the stars
  *
  * Usage in a deck:
  *
@@ -61,7 +63,13 @@ const OPTIONS = HAS_OPTIONS ? META : {};
 const CAMERA_BACKGROUND = OPTIONS["camera-background"] !== false;
 const CAMERA_TINT = Number(OPTIONS["camera-tint"] ?? 0.25);
 const HYPERSPACE = OPTIONS.hyperspace !== false;
-const NON_CSS_OPTIONS = ["camera-background", "camera-tint", "hyperspace"];
+const DEATHSTAR = OPTIONS.deathstar !== false;
+const NON_CSS_OPTIONS = [
+  "camera-background",
+  "camera-tint",
+  "hyperspace",
+  "deathstar"
+];
 
 // whiteboard: lightsaber instead of the laser pointer (always: Decker's
 // default.yaml defines `lightsaber: false`, so a value from decker.yaml cannot
@@ -514,6 +522,85 @@ function hyperspaceJump() {
   frame = requestAnimationFrame(draw);
 }
 
+/*
+ * Death Star: now and then, it drifts slowly through the star background
+ * (above the stars, behind the slides, see starwars.css), on a random path
+ * from one side of the viewport to the other, getting closer. It turns
+ * around its tilted axis: a looping video with alpha channel (rendered by
+ * Blender with make-deathstar.py), played only during a flight; VP9 / WebM,
+ * HEVC / MOV in Safari (which shows VP9 without transparency). It is moved
+ * by the Web Animations API.
+ * Not in handout mode / PDF export, not with reduced motion. Disabled by
+ * `deathstar: false`.
+ */
+const DEATHSTAR_FIRST = [30, 90]; // first flight after (s, random in range)
+const DEATHSTAR_PAUSE = [180, 360]; // pause between flights (s)
+const DEATHSTAR_FLIGHT = [200, 320]; // duration of a flight (s)
+const DEATHSTAR_SIZE = [0.05, 0.08]; // size, relative to the smaller viewport side
+const DEATHSTAR_SPIN = 1; // playback rate: one turn in 120 s / DEATHSTAR_SPIN
+
+// random number in the range [min, max]
+function between([min, max]) {
+  return min + Math.random() * (max - min);
+}
+
+// schedule the Death Star's flights
+function driftDeathStar() {
+  const station = document.createElement("div");
+  station.className = "sw-deathstar";
+  station.setAttribute("aria-hidden", "true");
+  const video = document.createElement("video");
+  const safari = /^((?!chrome|chromium|android).)*safari/i.test(
+    navigator.userAgent
+  );
+  const file = safari ? "deathstar.mov" : "deathstar.webm";
+  video.src = new URL(file, import.meta.url).href;
+  video.muted = video.loop = video.playsInline = true;
+  video.disablePictureInPicture = true;
+  video.preload = "auto";
+  video.defaultPlaybackRate = video.playbackRate = DEATHSTAR_SPIN;
+  station.appendChild(video);
+  // first child of <body>: painted before (behind) the slides
+  document.body.prepend(station);
+
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const later = (range) => setTimeout(fly, between(range) * 1000);
+
+  const fly = () => {
+    if (isDisabled() || reducedMotion.matches) return later(DEATHSTAR_PAUSE);
+
+    const vw = innerWidth;
+    const vh = innerHeight;
+    const size = Math.min(vw, vh) * between(DEATHSTAR_SIZE);
+    station.style.width = station.style.height = `${size}px`;
+
+    // from outside one side to outside the other (scaled up to 1.15)
+    const outLeft = -1.2 * size;
+    const outRight = vw + 0.2 * size;
+    const leftToRight = Math.random() < 0.5;
+    const [x0, x1] = leftToRight ? [outLeft, outRight] : [outRight, outLeft];
+    const y0 = vh * between([0.05, 0.55]);
+    const y1 = y0 + vh * between([-0.15, 0.15]);
+
+    video.play().catch(() => {}); // muted: allowed without user interaction
+    station
+      .animate(
+        [
+          // (hidden by CSS between flights: opacity 0)
+          { transform: `translate(${x0}px, ${y0}px) scale(0.85)`, opacity: 1 },
+          { transform: `translate(${x1}px, ${y1}px) scale(1.15)`, opacity: 1 }
+        ],
+        { duration: between(DEATHSTAR_FLIGHT) * 1000, easing: "linear" }
+      )
+      .finished.then(() => {
+        video.pause();
+        later(DEATHSTAR_PAUSE);
+      });
+  };
+
+  later(DEATHSTAR_FIRST);
+}
+
 // section slide: class "section", or only an h1 (like in tudo-deck.css)
 function isSectionSlide(slide) {
   return slide.matches(".section, :has(h1:only-child)");
@@ -602,6 +689,9 @@ const Plugin = {
 
     // camera hologram: animated start / end of the transmission
     if (!isDisabled()) watchCameraHologram();
+
+    // now and then, the Death Star drifts through the stars
+    if (DEATHSTAR) driftDeathStar();
 
     // camera with background: slight blue tint
     if (!isDisabled() && CAMERA_BACKGROUND && CAMERA_TINT > 0)
