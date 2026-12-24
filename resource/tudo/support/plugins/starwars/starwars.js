@@ -5,7 +5,8 @@
  * flying through. Slides with class `starwars` show their content as a yellow
  * text crawl that scrolls up into the distance, with a lightsaber mouse
  * cursor. A mouse click on the slide pauses / resumes the crawl.
- * Nothing happens in handout mode or PDF export.
+ * Nothing happens in PDF export; in handout mode, only the starfield,
+ * frosted-glass slides and blue links / highlights.
  *
  * The plugin also switches the deck to dark mode, overriding the user's
  * settings (unless `colorscheme` is set in decker.yaml), and makes the whiteboard's laser pointer a blue
@@ -21,7 +22,7 @@
  *   # starwars.css)
  *   starwars:
  *     travel-duration: 240s
- *     slide-opacity: 80%
+ *     slide-opacity: 85%
  *     slide-blur: 1px
  *     slide-glow: 1.4
  *     yellow: "#ffe81f"

@@ -8,7 +8,9 @@
  *     # Episode X: Some Title {.starwars}
  *   A click on the slide pauses/resumes the crawl (see starwars.js).
  *
- * Not applied in handout mode or PDF export (html.handout, html.print-pdf).
+ * Not applied in PDF export (html.print-pdf). In handout mode
+ * (html.handout), only the starfield, frosted-glass slides and the blue
+ * styling of links, buttons and <strong> text / h1 headers.
  *********************************************/
 
 :root {
@@ -51,7 +53,9 @@
   --sw-border-radius: 8px;
 }
 
-html:not(.handout):not(.print-pdf) {
+html:not(.print-pdf) {
+  /* all of this block is also used in handout mode (except inline code) */
+
   /*** space background ***/
 
   /* Starry sky behind the whole viewport, on all slides, flying forward
@@ -95,12 +99,73 @@ html:not(.handout):not(.print-pdf) {
     }
   }
 
-  /*** frosted-glass slides ***/
-
+  /* frosted glass background */
   & .reveal .slides {
-    /* adjust border and border radius */
+    height: auto; /* reveal sets 100% + top/bottom:0 */
+    bottom: auto;
     border: 2px solid var(--base02);
     border-radius: var(--sw-border-radius);
+    background-color: color-mix(
+      in srgb,
+      var(--background-color) var(--sw-slide-opacity),
+      transparent
+    );
+    -webkit-backdrop-filter: blur(var(--sw-slide-blur))
+      brightness(var(--sw-slide-glow));
+    backdrop-filter: blur(var(--sw-slide-blur)) brightness(var(--sw-slide-glow));
+  }
+
+  /*** FontAwesome buttons: active color in the blue with blue glow on hover ***/
+  & {
+    --icon-active-color: #80b9d8;
+    --icon-hover-color: #80b9d8;
+  }
+  @media (hover: hover) {
+    & button.fa-button:not([aria-disabled="true"]):hover,
+    .reveal .controls-arrow:hover::before,
+    .reveal .controls-arrow:hover::after {
+      box-shadow:
+        inset 0 0 2px 1px rgb(from currentColor r g b / 0.3),
+        0 0 3px 1px rgb(118 175 208 / 0.8),
+        0 0 10px 3px rgb(48 110 146 / 0.6),
+        0 0 22px 6px rgb(12 58 91 / 0.5);
+    }
+  }
+
+  /*** links on the slides: blue with glowing on hover ***/
+  &:not(.a11y) .reveal .slides a {
+    color: #80b9d8;
+    transition: text-shadow 0.2s ease-out;
+    &:hover {
+      text-decoration: none;
+      text-shadow:
+        0 0 2px rgb(118 175 208 / 0.9),
+        0 0 8px rgb(48 110 146 / 0.9),
+        0 0 16px rgb(12 58 91 / 0.8);
+    }
+  }
+
+  /*** <strong> text and h1 headers also blue glow ***/
+  & section strong,
+  & section.slide:not(.section, .starwars, :has(h1:only-child)) h1 {
+    color: #80b9d8;
+    text-shadow:
+      0 0 2px rgb(118 175 208 / 0.9),
+      0 0 8px rgb(48 110 146 / 0.8),
+      0 0 20px rgb(12 58 91 / 0.7);
+  }
+
+  /* inline code (not code blocks): slightly lighter background than the slide */
+  &.dark:not(.handout) .reveal .slides :not(pre) > code {
+    padding: 0.05em 0.25em;
+    border-radius: 0.2em;
+    background: rgb(255 255 255 / 0.1);
+  }
+}
+
+/* setting for presentation only (not handout, not print) */
+html:not(.handout):not(.print-pdf) {
+  & .reveal .slides {
     & section,
     & section > svg.whiteboard {
       border-radius: inherit;
@@ -121,41 +186,6 @@ html:not(.handout):not(.print-pdf) {
       border-bottom-left-radius: 0;
       border-bottom-right-radius: 8px;
     }
-
-    /* semi-transparent, frosted-glass slide area: stars only shine through
-       slightly. Drawn as a ::before layer behind the slides (.slides is a
-       stacking context); a backdrop-filter on .slides itself would turn it into
-       the containing block of position:fixed elements inside the slides. */
-    /* &:not(:has(#title-slide.present))::before { */
-    /* &::before {
-      content: "";
-      position: absolute;
-      inset: -2px;
-      z-index: -1;
-      pointer-events: none;
-      border-radius: inherit;
-      background-color: color-mix(
-        in srgb,
-        var(--background-color) var(--sw-slide-opacity),
-        transparent
-      );
-      -webkit-backdrop-filter: blur(var(--sw-slide-blur))
-        brightness(var(--sw-slide-glow));
-      backdrop-filter: blur(var(--sw-slide-blur))
-        brightness(var(--sw-slide-glow));
-
-      filter: brightness(0.9);
-    } */
-
-    /* frosted glass background */
-    background-color: color-mix(
-      in srgb,
-      var(--background-color) var(--sw-slide-opacity),
-      transparent
-    );
-    -webkit-backdrop-filter: blur(var(--sw-slide-blur))
-      brightness(var(--sw-slide-glow));
-    backdrop-filter: blur(var(--sw-slide-blur)) brightness(var(--sw-slide-glow));
 
     /* no glass panel on section slides */
     &:has(section.present h1:only-child) {
@@ -237,55 +267,6 @@ html:not(.handout):not(.print-pdf) {
         0 0 8px 2px rgb(48 110 146 / 0.8),
         0 0 20px 4px rgb(12 58 91 / 0.7);
     }
-  }
-
-  /*** FontAwesome buttons (Decker's fa-button): active color in the blue of
-       the webcam border, and a blue glow on hover ***/
-  & {
-    --icon-active-color: #80b9d8;
-    --icon-hover-color: #80b9d8;
-  }
-  @media (hover: hover) {
-    & button.fa-button:not([aria-disabled="true"]):hover,
-    .reveal .controls-arrow:hover::before,
-    .reveal .controls-arrow:hover::after {
-      box-shadow:
-        inset 0 0 2px 1px rgb(from currentColor r g b / 0.3),
-        0 0 3px 1px rgb(118 175 208 / 0.8),
-        0 0 10px 3px rgb(48 110 146 / 0.6),
-        0 0 22px 6px rgb(12 58 91 / 0.5);
-    }
-  }
-
-  /*** links on the slides: blue of the webcam border, glowing on hover
-       (not in accessibility mode, which has its own link hover colors) ***/
-  &:not(.a11y) .reveal .slides a {
-    color: #80b9d8;
-    transition: text-shadow 0.2s ease-out;
-    &:hover {
-      text-decoration: none;
-      text-shadow:
-        0 0 2px rgb(118 175 208 / 0.9),
-        0 0 8px rgb(48 110 146 / 0.9),
-        0 0 16px rgb(12 58 91 / 0.8);
-    }
-  }
-
-  /*** <strong> text and h1 headers also blue glow ***/
-  & section strong,
-  & section.slide:not(.section, .starwars, :has(h1:only-child)) h1 {
-    color: #80b9d8;
-    text-shadow:
-      0 0 2px rgb(118 175 208 / 0.9),
-      0 0 8px rgb(48 110 146 / 0.8),
-      0 0 20px rgb(12 58 91 / 0.7);
-  }
-
-  /* inline code (not code blocks): slightly lighter background than the slide */
-  html.dark:not(.handout):not(.print-pdf) .reveal .slides :not(pre) > code {
-    padding: 0.05em 0.25em;
-    border-radius: 0.2em;
-    background: rgb(255 255 255 / 0.1);
   }
 
   /*** whiteboard laser strokes cool off (see starwars.js): the stroke itself

@@ -4,7 +4,7 @@ StarWars plugin for Decker / Reveal.js
 A Star Wars theme for Decker slide decks:
 
 - Space background: all slides are shown as frosted glass in front of a
-  starfield that you are slowly flying through (not on the title slide).
+  starfield that you are slowly flying through.
 - Opening crawl: slides with class "starwars" show their content as a yellow
   text crawl that scrolls up into the distance, like the opening of the films.
   A mouse click on the slide pauses / resumes the crawl. The mouse cursor is
@@ -33,7 +33,11 @@ A Star Wars theme for Decker slide decks:
   is a hologram on all slides (in the square panel in the corner; the
   transmission animation is still only used on the first and last slide).
 
-None of this is applied in handout mode or in the PDF export.
+- Blue highlights: links, <strong> text and h1 headers are light blue and
+  glow (links on hover), and so do the menu / navigation buttons on hover.
+
+None of this is applied in the PDF export. In handout mode, only the space
+background, the glass slides and the blue highlights are used.
 
 
 Installation
@@ -99,7 +103,7 @@ camera-background and camera-tint, each value overrides the CSS variable
     hologram: "#6ec3ff"     # glow of the camera hologram
     hologram-glow: 24px     # width of the hologram's outer glow
     scan-period: 5px        # distance between the hologram's scanlines
-    scan-dim: 0.6           # opacity of the dark scanlines (1 = invisible)
+    scan-dim: 0.7           # opacity of the dark scanlines (1 = invisible)
     camera-background: true # false: no background, hologram on all slides
     camera-tint: 0.25        # blue tint of the camera with background (0 = none)
 
@@ -118,8 +122,9 @@ Files
 
   starwars.js           the plugin (sets the defaults described above, loads the CSS,
                         handles clicks on crawl slides)
-  starwars.css          all styles: space background, glass slides, opening crawl,
-                        lightsaber cursor, webcam border
+  starwars.css          all styles: space background, glass slides, blue
+                        highlights, opening crawl, lightsaber cursor, webcam
+                        border, hyperspace jump
   background.jpg        webcam background (see below)
   make-background.py    generates background.jpg (Python 3, numpy, Pillow)
   readme.txt            this file
