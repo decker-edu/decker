@@ -86,6 +86,11 @@ if (ENABLED) {
   }
 }
 
+// class starwars on <html>, set on load, before the first paint
+if (ENABLED) {
+  document.documentElement.classList.add("starwars");
+}
+
 // dark mode (unless decker.yaml sets `colorscheme`), overriding the user's
 // system preference and any color mode toggled earlier in this session.
 // Storing "dark" as the session's color mode makes color-scheme.js (see
