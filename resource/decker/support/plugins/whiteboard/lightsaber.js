@@ -46,7 +46,13 @@ export function init(viewport, scale) {
     '<div class="saber-blade"></div>' +
     '<div class="saber-hilt"></div>' +
     "</div>";
-  viewport.appendChild(saber);
+
+  // add the saber only once its style is loaded: added before, it would be
+  // visible unstyled, and the style's arrival would start the hide
+  // transition (the saber would flash up on loading the deck)
+  link.addEventListener("load", () => viewport.appendChild(saber), {
+    once: true
+  });
 }
 
 // follow the pointer (blade tip at the pointer position)

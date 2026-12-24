@@ -3,15 +3,17 @@
  *
  * All slides are shown as frosted glass in front of a starfield that we are
  * flying through. Slides with class `starwars` show their content as a yellow
- * text crawl that scrolls up into the distance, with a lightsaber mouse
- * cursor. A mouse click on the slide pauses / resumes the crawl.
- * Nothing happens in PDF export; in handout mode, only the starfield,
- * frosted-glass slides and blue links / highlights.
+ * text crawl that scrolls up into the distance; a mouse click on the slide
+ * pauses / resumes the crawl. Moving forward to a section slide plays a
+ * hyperspace jump. Nothing happens in PDF export; in handout mode, only the
+ * starfield, frosted-glass slides and blue links / highlights.
  *
- * The plugin also switches the deck to dark mode, overriding the user's
- * settings (unless `colorscheme` is set in decker.yaml), and makes the whiteboard's laser pointer a blue
- * lightsaber (whiteboard.lightsaber = true, whiteboard.lasercolor = #64a6cf).
- * With a green screen, the webcam video shows the presenter sitting before a star background.
+ * The plugin also switches the deck to dark mode (overriding `colorscheme`
+ * and the user's settings), and makes the whiteboard's laser pointer a
+ * lightsaber (whiteboard.lightsaber = true) whose laser strokes cool off
+ * behind the tip. With a green screen, the webcam video shows the presenter
+ * in front of a space background; on the first and last slide, the camera is
+ * a hologram.
  *
  * Usage in decker.yaml (or in a deck's YAML header):
  *
@@ -61,8 +63,10 @@ const CAMERA_TINT = Number(OPTIONS["camera-tint"] ?? 0.25);
 const HYPERSPACE = OPTIONS.hyperspace !== false;
 const NON_CSS_OPTIONS = ["camera-background", "camera-tint", "hyperspace"];
 
-// whiteboard: lightsaber in a slightly darker blue than the webcam border (always: Decker's default.yaml
-// already defines both, so values from decker.yaml cannot be told apart)
+// whiteboard: lightsaber instead of the laser pointer (always: Decker's
+// default.yaml defines `lightsaber: false`, so a value from decker.yaml cannot
+// be told apart from the default); #64a6cf would be a laser color slightly
+// darker than the webcam border
 if (ENABLED) {
   Decker.meta.whiteboard = {
     ...Decker.meta.whiteboard,
@@ -86,17 +90,18 @@ if (ENABLED) {
   }
 }
 
-// class starwars on <html>, set on load, before the first paint
+// class starwars on <html>, set when this module is evaluated (before Reveal
+// starts)
 if (ENABLED) {
   document.documentElement.classList.add("starwars");
 }
 
-// dark mode (unless decker.yaml sets `colorscheme`), overriding the user's
-// system preference and any color mode toggled earlier in this session.
-// Storing "dark" as the session's color mode makes color-scheme.js (see
-// support/js/color-scheme.js) agree, also when the system preference changes.
-if (ENABLED && !Decker.meta.colorscheme) {
-  sessionStorage.setItem("color-mode", "dark");
+// dark mode, overriding `colorscheme` from decker.yaml and the user's color
+// mode; colorscheme "dark" also disables the color toggle in the menu and
+// keeps color-scheme.js on dark when the system preference changes. Nothing
+// is stored in sessionStorage, so other decks keep their color mode.
+if (ENABLED) {
+  Decker.meta.colorscheme = "dark";
   document.documentElement.classList.add("dark");
   document.documentElement.classList.remove("light");
 }
@@ -205,7 +210,8 @@ function addStarFields() {
   }
 }
 
-// no crawl in handout mode or PDF export
+// handout mode or PDF export: no crawl, hyperspace jump, laser cooling,
+// hologram animations or camera tint
 function isDisabled() {
   const html = document.documentElement.classList;
   return html.contains("handout") || html.contains("print-pdf");
@@ -213,7 +219,7 @@ function isDisabled() {
 
 /*
  * Laser strokes of the whiteboard "cool off": only the tip at the lightsaber
- * is bright (hot), the stroke cools down to a darker blue within
+ * is bright (hot), the stroke cools down to a darker laser color within
  * --sw-laser-cooling stroke widths behind it. SVG has no gradient along a
  * path, so each laser stroke gets HEAT_STEPS - 1 copies that only show its
  * last part (stroke-dasharray), each one shorter and hotter than the previous.
@@ -397,8 +403,8 @@ function addCameraTint(strength) {
 /*
  * Hyperspace jump, played when moving forward to a section slide (class
  * "section" or only an h1): a canvas above the slides shows stars that
- * stretch into streaks, the streaks rushing past in a tunnel, and
- * the streaks shrinking back into stars; then the section slide zooms in from the center
+ * stretch into streaks, the streaks rushing past in a tunnel, and the streaks
+ * shrinking back into stars; then the section slide zooms in from the center
  * (class sw-hyperspace on <html>, see starwars.css).
  * Duration: --sw-hyperspace-duration. Disabled by `hyperspace: false`.
  */
@@ -601,8 +607,8 @@ const Plugin = {
     if (!isDisabled() && CAMERA_BACKGROUND && CAMERA_TINT > 0)
       addCameraTint(CAMERA_TINT);
 
-    // random star fields of the space background (always: hidden by CSS in
-    // handout mode / PDF export, which can be toggled later)
+    // random star fields of the space background (always: also shown in
+    // handout mode, which can be toggled later; hidden by CSS in PDF export)
     addStarFields();
 
     // Reveal waits for this, so the crawl never shows up unstyled

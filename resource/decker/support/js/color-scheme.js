@@ -8,14 +8,18 @@
 
 // Determine current color preference and then set
 // either "light" or "dark" as class on <html> element.
+// A fixed color scheme (colorscheme: light / dark) wins, also when a plugin
+// sets it after initialization (e.g., the starwars plugin forces dark mode).
 function updateHTML() {
+  const setting = window.Decker?.meta?.colorscheme;
+  const fixed = setting === "light" || setting === "dark" ? setting : null;
   const system =
     window.matchMedia &&
     window.matchMedia("(prefers-color-scheme: dark)").matches
       ? "dark"
       : "light";
   const storage = sessionStorage.getItem("color-mode");
-  const mode = storage ? storage : system;
+  const mode = fixed || storage || system;
   if (mode === "dark") {
     document.documentElement.classList.add("dark");
     document.documentElement.classList.remove("light");

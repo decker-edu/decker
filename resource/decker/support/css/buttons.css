@@ -18,7 +18,9 @@ button.fa-button {
    margin: 0.15em;
    border-radius: 100%;
    border: 1px solid rgb(from currentColor r g b / 0.3);
-   background: transparent var(--fa-button-sheen, none);
+   /* sheen sized to the border box: sized to the padding box, it would repeat
+      under the bottom border (a bright line) */
+   background: transparent var(--fa-button-sheen, none) border-box;
    backdrop-filter: blur(3px) saturate(120%);
    box-shadow:
       var(--fa-button-highlight, 0 0 transparent),
