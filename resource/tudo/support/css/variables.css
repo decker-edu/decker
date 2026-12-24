@@ -57,6 +57,18 @@
   --icon-hover-color: var(--hover-color);
   --icon-background-color: rgba(0, 0, 0, 0);
 
+  /* glass look of the FontAwesome buttons (see buttons.css): bright top edge
+     and a short sheen below it (dark mode), darker bottom edge and slight
+     shading of the lower half (light mode) */
+  --fa-button-highlight:
+    inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 -1px 0 rgb(0 0 0 / 0.12);
+  --fa-button-sheen: linear-gradient(
+    rgb(255 255 255 / 0.3),
+    transparent 35%,
+    transparent 50%,
+    rgb(0 0 0 / 0.05)
+  );
+
   --whiteboard-background-color: var(--shade1);
   --whiteboard-border-color: var(--shade2);
 
