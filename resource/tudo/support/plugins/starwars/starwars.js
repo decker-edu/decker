@@ -5,9 +5,10 @@
  * flying through. Slides with class `starwars` show their content as a yellow
  * text crawl that scrolls up into the distance; a mouse click on the slide
  * pauses / resumes the crawl. Moving forward to a section slide plays a
- * hyperspace jump, and now and then the Death Star drifts through the stars.
+ * hyperspace jump, and now and then the Death Star or an astronaut bunny
+ * drifts through the stars.
  * Nothing happens in PDF export; in handout mode, only the starfield,
- * frosted-glass slides and blue links / highlights.
+ * frosted-glass slides, blue links / highlights, Death Star and bunny.
  *
  * The plugin also switches the deck to dark mode (overriding `colorscheme`
  * and the user's settings), and makes the whiteboard's laser pointer a
@@ -20,9 +21,9 @@
  *
  *   starwars: true   # without this (or options below), the plugin does nothing
  *
- *   # or, with options (enables the plugin, too); each value (except camera-*
- *   # hyperspace and deathstar) overrides the CSS variable --sw-<key> (see :root in
- *   # starwars.css)
+ *   # or, with options (enables the plugin, too); each value (except camera-*,
+ *   # hyperspace, deathstar and astrobunny) overrides the CSS variable
+ *   # --sw-<key> (see :root in starwars.css)
  *   starwars:
  *     travel-duration: 240s
  *     slide-opacity: 85%
@@ -38,6 +39,7 @@
  *     hyperspace: true          # false: no hyperspace jump before section slides
  *     hyperspace-duration: 1s
  *     deathstar: true           # false: no Death Star drifting through the stars
+ *     astrobunny: true          # false: no astronaut bunny drifting by
  *
  * Usage in a deck:
  *
@@ -64,11 +66,13 @@ const CAMERA_BACKGROUND = OPTIONS["camera-background"] !== false;
 const CAMERA_TINT = Number(OPTIONS["camera-tint"] ?? 0.25);
 const HYPERSPACE = OPTIONS.hyperspace !== false;
 const DEATHSTAR = OPTIONS.deathstar !== false;
+const ASTROBUNNY = OPTIONS.astrobunny !== false;
 const NON_CSS_OPTIONS = [
   "camera-background",
   "camera-tint",
   "hyperspace",
-  "deathstar"
+  "deathstar",
+  "astrobunny"
 ];
 
 // whiteboard: lightsaber instead of the laser pointer (always: Decker's
@@ -523,82 +527,137 @@ function hyperspaceJump() {
 }
 
 /*
- * Death Star: now and then, it drifts slowly through the star background
- * (above the stars, behind the slides, see starwars.css), on a random path
- * from one side of the viewport to the other, getting closer. It turns
- * around its tilted axis: a looping video with alpha channel (rendered by
- * Blender with make-deathstar.py), played only during a flight; VP9 / WebM,
- * HEVC / MOV in Safari (which shows VP9 without transparency). It is moved
- * by the Web Animations API.
- * Not in handout mode / PDF export, not with reduced motion. Disabled by
- * `deathstar: false`.
+ * Drifting objects: now and then, the Death Star or the astronaut bunny
+ * drifts slowly through the star background (above the stars, behind the
+ * slides, see starwars.css), on a random path from one side of the viewport
+ * to the other, getting closer. Each one turns around its axis: a looping
+ * video with alpha channel (rendered by Blender with make-deathstar.py /
+ * make-astrobunny.py), played only during a flight; VP9 / WebM, HEVC / MOV
+ * in Safari (which shows VP9 without transparency). They are moved by the
+ * Web Animations API. Only one object is in the sky at a time: after a pause,
+ * a random one of the enabled objects flies. Also in handout mode; not in PDF
+ * export, not with reduced motion. Disabled by `deathstar: false` /
+ * `astrobunny: false`.
+ *
+ * Times in s, random in the given range; size relative to the smaller
+ * viewport side; height: start of the path, relative to the viewport height;
+ * spin: playback rate (one turn in the video's length / spin); tumble: the
+ * object is tilted by up to this angle (deg), changing during the flight;
+ * key: keyboard shortcut that starts a flight at once (for debugging, only
+ * when served from localhost).
  */
-const DEATHSTAR_FIRST = [30, 90]; // first flight after (s, random in range)
-const DEATHSTAR_PAUSE = [180, 360]; // pause between flights (s)
-const DEATHSTAR_FLIGHT = [200, 320]; // duration of a flight (s)
-const DEATHSTAR_SIZE = [0.05, 0.08]; // size, relative to the smaller viewport side
-const DEATHSTAR_SPIN = 1; // playback rate: one turn in 120 s / DEATHSTAR_SPIN
+const DRIFT_FIRST = [30, 90]; // first flight after
+const DRIFT_PAUSE = [180, 360]; // pause between two flights
+const DRIFTERS = {
+  // far away and slow: one turn in 120 s
+  deathstar: {
+    flight: [200, 320], // duration of a flight
+    size: [0.04, 0.065],
+    height: [0.05, 0.55],
+    spin: 1,
+    tumble: 0,
+    key: "D"
+  },
+  // the astronaut bunny: closer and faster, one turn in 24 s, floating
+  // weightless (tumbling slightly)
+  astrobunny: {
+    flight: [80, 120],
+    size: [0.08, 0.11],
+    height: [0.1, 0.6],
+    spin: 1.5,
+    tumble: 15,
+    key: "B"
+  }
+};
+// Safari shows VP9 without transparency: HEVC with alpha instead
+const SAFARI = /^((?!chrome|chromium|android).)*safari/i.test(
+  navigator.userAgent
+);
 
 // random number in the range [min, max]
 function between([min, max]) {
   return min + Math.random() * (max - min);
 }
 
-// schedule the Death Star's flights
-function driftDeathStar() {
-  const station = document.createElement("div");
-  station.className = "sw-deathstar";
-  station.setAttribute("aria-hidden", "true");
+// create the drifting object `name` (video `name`.webm/.mov), hidden; returns
+// a function that flies it once through the viewport (a promise, fulfilled
+// at the end of the flight; during a flight: the promise of that flight)
+function drifter(name, config) {
+  const object = document.createElement("div");
+  object.className = `sw-drifter sw-${name}`;
+  object.setAttribute("aria-hidden", "true");
   const video = document.createElement("video");
-  const safari = /^((?!chrome|chromium|android).)*safari/i.test(
-    navigator.userAgent
-  );
-  const file = safari ? "deathstar.mov" : "deathstar.webm";
+  const file = `${name}.${SAFARI ? "mov" : "webm"}`;
   video.src = new URL(file, import.meta.url).href;
   video.muted = video.loop = video.playsInline = true;
   video.disablePictureInPicture = true;
   video.preload = "auto";
-  video.defaultPlaybackRate = video.playbackRate = DEATHSTAR_SPIN;
-  station.appendChild(video);
-  // first child of <body>: painted before (behind) the slides
-  document.body.prepend(station);
+  video.defaultPlaybackRate = video.playbackRate = config.spin;
+  object.appendChild(video);
+  // at the start of <body>: painted before (behind) the slides
+  document.body.prepend(object);
 
-  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-  const later = (range) => setTimeout(fly, between(range) * 1000);
-
-  const fly = () => {
-    if (isDisabled() || reducedMotion.matches) return later(DEATHSTAR_PAUSE);
-
+  let flight = null; // promise of the current flight
+  return () => {
+    if (flight) return flight;
     const vw = innerWidth;
     const vh = innerHeight;
-    const size = Math.min(vw, vh) * between(DEATHSTAR_SIZE);
-    station.style.width = station.style.height = `${size}px`;
+    const size = Math.min(vw, vh) * between(config.size);
+    object.style.width = object.style.height = `${size}px`;
 
     // from outside one side to outside the other (scaled up to 1.15)
     const outLeft = -1.2 * size;
     const outRight = vw + 0.2 * size;
     const leftToRight = Math.random() < 0.5;
     const [x0, x1] = leftToRight ? [outLeft, outRight] : [outRight, outLeft];
-    const y0 = vh * between([0.05, 0.55]);
+    const y0 = vh * between(config.height);
     const y1 = y0 + vh * between([-0.15, 0.15]);
+    const tilt = [-config.tumble, config.tumble];
+    const [r0, r1] = [between(tilt), between(tilt)];
 
     video.play().catch(() => {}); // muted: allowed without user interaction
-    station
+    flight = object
       .animate(
         [
           // (hidden by CSS between flights: opacity 0)
-          { transform: `translate(${x0}px, ${y0}px) scale(0.85)`, opacity: 1 },
-          { transform: `translate(${x1}px, ${y1}px) scale(1.15)`, opacity: 1 }
+          {
+            transform: `translate(${x0}px, ${y0}px) rotate(${r0}deg) scale(0.85)`,
+            opacity: 1
+          },
+          {
+            transform: `translate(${x1}px, ${y1}px) rotate(${r1}deg) scale(1.15)`,
+            opacity: 1
+          }
         ],
-        { duration: between(DEATHSTAR_FLIGHT) * 1000, easing: "linear" }
+        { duration: between(config.flight) * 1000, easing: "linear" }
       )
       .finished.then(() => {
         video.pause();
-        later(DEATHSTAR_PAUSE);
+        flight = null;
       });
+    return flight;
+  };
+}
+
+// schedule the flights of the drifting objects `names`: one at a time, a
+// random one after each pause; returns the flights by name (see drifter)
+function drift(names) {
+  const flights = Object.fromEntries(
+    names.map((name) => [name, drifter(name, DRIFTERS[name])])
+  );
+  if (!names.length) return flights;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const later = (range) => setTimeout(fly, between(range) * 1000);
+
+  const fly = () => {
+    const pdf = document.documentElement.classList.contains("print-pdf");
+    if (pdf || reducedMotion.matches) return later(DRIFT_PAUSE);
+    const name = names[Math.floor(Math.random() * names.length)];
+    flights[name]().then(() => later(DRIFT_PAUSE));
   };
 
-  later(DEATHSTAR_FIRST);
+  later(DRIFT_FIRST);
+  return flights;
 }
 
 // section slide: class "section", or only an h1 (like in tudo-deck.css)
@@ -690,8 +749,25 @@ const Plugin = {
     // camera hologram: animated start / end of the transmission
     if (!isDisabled()) watchCameraHologram();
 
-    // now and then, the Death Star drifts through the stars
-    if (DEATHSTAR) driftDeathStar();
+    // now and then, the Death Star or the astronaut bunny drifts through the
+    // stars (also in handout mode), one at a time
+    const drifting = { deathstar: DEATHSTAR, astrobunny: ASTROBUNNY };
+    const flights = drift(
+      Object.keys(DRIFTERS).filter((name) => drifting[name])
+    );
+    // debugging, only when served from localhost: keyboard shortcut starts a
+    // flight at once (B: bunny, D: Death Star; replaces Reveal's B for
+    // pausing, "." still pauses)
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(
+      location.hostname
+    );
+    for (const [name, flight] of local ? Object.entries(flights) : []) {
+      const key = DRIFTERS[name].key;
+      deck.addKeyBinding(
+        { keyCode: key.charCodeAt(0), key, description: `Star Wars: ${name}` },
+        () => flight()
+      );
+    }
 
     // camera with background: slight blue tint
     if (!isDisabled() && CAMERA_BACKGROUND && CAMERA_TINT > 0)

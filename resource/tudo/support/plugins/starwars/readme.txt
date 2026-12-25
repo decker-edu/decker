@@ -14,6 +14,10 @@ A Star Wars theme for Decker slide decks:
 - Death Star: every few minutes, the Death Star drifts slowly through the
   star background, behind the slides, turning around its axis (a video,
   see below).
+- Astronaut bunny: instead of the Death Star, sometimes an astronaut bunny
+  in a space suit floats by in the same way, a bit closer and faster,
+  turning and tumbling weightlessly, with a blinking antenna lamp (a video,
+  see below). Only one of the two is in the sky at a time.
 - Dark mode: the deck is always shown in dark mode, overriding "colorscheme"
   in decker.yaml and the viewer's color mode (the color toggle in the menu is
   disabled). Other decks keep their color mode.
@@ -37,7 +41,8 @@ A Star Wars theme for Decker slide decks:
   glow (links on hover), and so do the menu / navigation buttons on hover.
 
 None of this is applied in the PDF export. In handout mode, only the space
-background, the glass slides and the blue highlights are used.
+background, the glass slides, the blue highlights, the Death Star and the
+astronaut bunny are used.
 
 
 Installation
@@ -77,7 +82,7 @@ Parameters
 
 All parameters are optional. Set them in decker.yaml below the key
 "starwars" (instead of "starwars: true"); except for hyperspace, deathstar,
-camera-background and camera-tint, each value overrides the CSS variable
+astrobunny, camera-background and camera-tint, each value overrides the CSS variable
 --sw-<name> (see :root in starwars.css). The defaults are:
 
   starwars:
@@ -100,6 +105,7 @@ camera-background and camera-tint, each value overrides the CSS variable
 
     # Death Star drifting through the stars now and then
     deathstar: true         # false: no Death Star
+    astrobunny: true        # false: no astronaut bunny
 
     # webcam panel
     glow-duration: 3s       # dim -> bright time of the pulsing border glow
@@ -127,12 +133,17 @@ Files
                         handles clicks on crawl slides)
   starwars.css          all styles: space background, glass slides, blue
                         highlights, opening crawl, webcam border, hyperspace
-                        jump, Death Star
+                        jump, Death Star and astronaut bunny
   background.jpg        webcam background (see below)
   make-background.py    generates background.jpg (Python 3, numpy, Pillow)
   deathstar.webm        the turning Death Star, VP9 with alpha (see below)
   deathstar.mov         the same, HEVC with alpha (for Safari)
   make-deathstar.py     renders both videos (Blender, ffmpeg)
+  astrobunny.webm       the astronaut bunny, VP9 with alpha (see below)
+  astrobunny.mov        the same, HEVC with alpha (for Safari)
+  make-astrobunny.py    renders both videos (starts Blender, then ffmpeg)
+  astrobunny_blender.py the Blender scene, run by make-astrobunny.py
+  stanford-bunny.obj    the Stanford Bunny mesh, input of make-astrobunny.py
   readme.txt            this file
 
 
@@ -190,3 +201,49 @@ the speed of the rotation by the playback rate (DEATHSTAR_SPIN).
   blender -b -P make-deathstar.py                  # render, encode (~5 min on M4 Max GPU)
   blender -b -P make-deathstar.py -- encode        # encode the kept frames
   blender -b -P make-deathstar.py -- preview.png   # one still image
+
+
+Astronaut bunny video
+---------------------
+
+astrobunny.webm / astrobunny.mov are an original rendering, made by
+make-astrobunny.py with Blender (4.2 or newer): the Stanford Bunny (see
+below) dressed as an astronaut, in a gray suit with orange cuffs and stripes,
+dark boots and a backpack with an antenna, whose red lamp blinks every 2 s;
+its head is in a round helmet with an orange rim and a thin, reflective
+visor, through which the brown fur of the face is visible. The ears poke
+through the helmet, covered by the suit. It turns once in 24 s (288 frames,
+12 fps, 320 px), seen by an orthographic camera that wobbles slightly, lit by
+the sun from the upper left (as the Death Star), a soft blue fill light and
+a softbox reflected in the visor; path traced with Cycles (8 bounces, 64
+samples, denoised, AgX tone mapping) on a transparent background, on the
+GPU (Metal on macOS, else OptiX, CUDA, HIP or oneAPI; it stops with an error
+if there is none). ffmpeg encodes the frames as seamless loops with alpha
+channel, as for the Death Star (the HEVC encoder needs macOS). The frames are
+kept in astrobunny-frames in the temporary folder, so the videos can be
+encoded again without rendering. The geometry, materials and lights are in
+astrobunny_blender.py; make-astrobunny.py finds Blender (on the PATH, in
+/Applications/Blender.app, or in BLENDER_BIN), runs it with that script and
+encodes the videos. starwars.js sets size, speed and paths of its flights
+(DRIFTERS.astrobunny).
+
+  python3 make-astrobunny.py                       # render, encode
+  python3 make-astrobunny.py encode                # encode the kept frames
+  python3 make-astrobunny.py preview.png           # one still image (640 px)
+  python3 make-astrobunny.py preview.png 0.25      # ... after a quarter turn
+
+stanford-bunny.obj is the reconstructed Stanford Bunny (bun_zipper: 35947
+vertices, 69451 triangles, converted to OBJ by MeshLab), from the Stanford 3D
+Scanning Repository of the Stanford University Computer Graphics Laboratory:
+
+  https://graphics.stanford.edu/data/3Dscanrep/
+  G. Turk, M. Levoy: Zippered Polygon Meshes from Range Images. SIGGRAPH 1994
+
+The repository asks to acknowledge the source (this section does), allows
+use for research purposes and free redistribution, and allows publishing
+images made with the models with credit to the Stanford Computer Graphics
+Laboratory, but not for commercial purposes or in a product for sale without
+its permission. The bunny is exempt from its restrictions on modifying and
+animating the models ("You can do anything you want to the Stanford bunny or
+the armadillo."). So the mesh and the videos may be published with
+non-commercial slides, crediting the Stanford Computer Graphics Laboratory.

@@ -9,8 +9,9 @@
  *   A click on the slide pauses/resumes the crawl (see starwars.js).
  *
  * Not applied in PDF export (html.print-pdf). In handout mode
- * (html.handout), only the starfield, frosted-glass slides and the blue
- * styling of links, buttons and <strong> text / h1 headers.
+ * (html.handout), only the starfield, frosted-glass slides, the blue
+ * styling of links, buttons and <strong> text / h1 headers, and the Death
+ * Star and astronaut bunny.
  *********************************************/
 
 :root {
@@ -725,10 +726,11 @@ html:not(.handout):not(.print-pdf) {
   }
 }
 
-/* Death Star (see starwars.js): drifts through the star background now and
-   then, moved by the Web Animations API. Above the stars (z-index -1),
-   behind the slides (first child of <body>). */
-.sw-deathstar {
+/* Death Star and astronaut bunny (.sw-deathstar, .sw-astrobunny, see
+   starwars.js): drift through the star background now and then, moved by
+   the Web Animations API, also in handout mode. Above the stars (z-index
+   -1), behind the slides (first children of <body>); one at a time. */
+.sw-drifter {
   position: fixed;
   left: 0;
   top: 0;
@@ -737,14 +739,14 @@ html:not(.handout):not(.print-pdf) {
   opacity: 0;
 }
 /* (overrides background and rounded corners of media in dark mode) */
-html.starwars .sw-deathstar video {
+html.starwars .sw-drifter video {
   display: block;
   width: 100%;
   height: 100%;
   background: none;
   border-radius: 0;
 }
-html:is(.handout, .print-pdf) .sw-deathstar {
+html.print-pdf .sw-drifter {
   display: none;
 }
 
