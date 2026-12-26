@@ -53,6 +53,10 @@
 
   --sw-border-radius: 8px;
 
+  /* quizzer choice buttons: border sweep, then color fill and glow */
+  --sw-quiz-sweep-duration: 0.6s;
+  --sw-quiz-fill-duration: 0.4s;
+
   /* blue glow (colors of background.jpg): links, buttons, <strong>, h1,
      progress bar, chatty popover */
   --sw-blue: #80b9d8; /* bright core: text, icons, borders */
@@ -172,6 +176,61 @@ html:not(.print-pdf) {
   & #chatty-popover {
     border: var(--sw-blue-border);
     box-shadow: var(--sw-blue-box-glow);
+  }
+
+  /*** quizzer choice buttons: on click, a green (correct) or red (wrong)
+       border sweeps around the button like a clock hand; once it closes,
+       the button fills with the color and its border starts glowing
+       (glow: see .glowing-border).
+       quizzer.css sets the final background color; sw-quiz-hold keeps the
+       initial border color (button.answer in .answer-container) during the
+       sweep, sw-quiz-fill the initial background until the sweep is done. ***/
+  & .quizzer :is(button.answer, .input-wrapper) {
+    &.correct {
+      --sw-glow-color: var(--accent3);
+    }
+    &.wrong {
+      --sw-glow-color: var(--accent0);
+    }
+  }
+  & .quizzer button.answer {
+    &:is(.correct, .wrong) {
+      animation:
+        sw-quiz-hold var(--sw-quiz-sweep-duration),
+        sw-quiz-fill var(--sw-quiz-fill-duration) ease-out
+          var(--sw-quiz-sweep-duration) backwards,
+        sw-glow-pulse var(--sw-glow-duration) ease-in-out
+          var(--sw-quiz-sweep-duration) infinite alternate;
+
+      /* the sweeping border: a conic gradient on top of the button's
+         border, masked to the border ring (::before is the letter);
+         gone after the sweep (--sw-quiz-sweep back to 0deg), when the
+         border itself has the color */
+      &::after {
+        content: "";
+        position: absolute;
+        inset: -3px; /* border width of button.answer (quizzer.css) */
+        padding: 3px;
+        border-radius: inherit;
+        background: conic-gradient(
+          var(--sw-glow-color) var(--sw-quiz-sweep),
+          transparent 0
+        );
+        mask:
+          linear-gradient(#000 0 0) content-box exclude,
+          linear-gradient(#000 0 0);
+        pointer-events: none;
+        animation: sw-quiz-sweep var(--sw-quiz-sweep-duration) ease-in-out;
+      }
+    }
+  }
+
+  /*** quizzer selection and free-text quizzes: the <select> / <input> of a
+       checked blank glows green (correct) or red (wrong), see
+       .glowing-border; the class is on its .input-wrapper ***/
+  & .quizzer .input-wrapper:is(.correct, .wrong) :is(input, select) {
+    animation: sw-glow-pulse var(--sw-glow-duration) ease-in-out infinite
+      alternate;
   }
 
   /* inline code (not code blocks): slightly lighter background than the slide */
@@ -369,6 +428,34 @@ html:not(.handout):not(.print-pdf) {
   }
 }
 
+/* quizzer choice buttons: border sweep (angle of the clock hand), then
+   fill with color and glow */
+@property --sw-quiz-sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes sw-quiz-sweep {
+  to {
+    --sw-quiz-sweep: 360deg;
+  }
+}
+
+@keyframes sw-quiz-hold {
+  from,
+  to {
+    border-color: var(--blueish);
+  }
+}
+
+@keyframes sw-quiz-fill {
+  from {
+    background-color: var(--shade1);
+    box-shadow: none;
+  }
+}
+
 /* Webcam panel (explain plugin): glowing frame like the blue light lines in
    background.jpg. Colors sampled from the image: a thin bright core (#80b9d8),
    a blue glow (#306e92) and a wide dark-blue halo (#0c3a5b).
@@ -381,6 +468,62 @@ html:not(.handout):not(.print-pdf) {
   syntax: "<number>";
   inherits: false;
   initial-value: 0.5;
+}
+
+/* Glowing border in any color, pulsing like the camera frame below:
+   class .glowing-border (for slide content), also used by the quizzer
+   choice buttons and the <input> / <select> of free-text and selection
+   quizzes (which set --sw-glow-color and their own animation).
+   The border brightens towards white as the glow pulses; shadow alphas
+   are set by mixing --sw-glow-color with transparent. */
+.glowing-border,
+html:not(.print-pdf) .quizzer button.answer:is(.correct, .wrong),
+html:not(.print-pdf)
+  .quizzer
+  .input-wrapper:is(.correct, .wrong)
+  :is(input, select) {
+  border-color: color-mix(
+    in srgb,
+    white calc(var(--sw-glow) * 35%),
+    var(--sw-glow-color)
+  );
+  box-shadow:
+    /* bright core along the border */
+    0 0 calc(2px + 1px * var(--sw-glow)) 1px
+      color-mix(in srgb, var(--sw-glow-color) 90%, transparent),
+    /* glow */ 0 0 calc(6px + 6px * var(--sw-glow))
+      calc(2px + 2px * var(--sw-glow))
+      color-mix(
+        in srgb,
+        var(--sw-glow-color) calc(50% + 30% * var(--sw-glow)),
+        transparent
+      ),
+    /* wide halo */ 0 0 calc(18px + 16px * var(--sw-glow))
+      calc(5px + 5px * var(--sw-glow))
+      color-mix(
+        in srgb,
+        var(--sw-glow-color) calc(25% + 15% * var(--sw-glow)),
+        transparent
+      ),
+    /* inner rim light */ inset 0 0 calc(4px + 3px * var(--sw-glow)) 1px
+      color-mix(
+        in srgb,
+        var(--sw-glow-color) calc(40% + 30% * var(--sw-glow)),
+        transparent
+      );
+}
+
+.glowing-border {
+  /* any CSS color works: red, lightgreen, #76afd0, rgb(...), ... */
+  --sw-glow-color: rgb(118 175 208);
+  /* data-border-color="red" also works in browsers with typed attr()
+     (Chromium 133+); others ignore this line and keep the default above */
+  --sw-glow-color: attr(data-border-color type(<color>), rgb(118 175 208));
+  border-width: 2px;
+  border-style: solid;
+  border-radius: 5px;
+  animation: sw-glow-pulse var(--sw-glow-duration) ease-in-out infinite
+    alternate;
 }
 
 /* camera on normal slides: with background and glowing border
@@ -400,7 +543,7 @@ html:not(.handout):not(.print-pdf) {
       rgb(12 58 91 / calc(0.55 + 0.25 * var(--sw-glow))),
     /* inner rim light */ inset 0 0 calc(4px + 3px * var(--sw-glow)) 1px
       rgb(48 110 146 / calc(0.5 + 0.3 * var(--sw-glow)));
-  animation: sw-cam-glow var(--sw-glow-duration) ease-in-out infinite alternate;
+  animation: sw-glow-pulse var(--sw-glow-duration) ease-in-out infinite alternate;
   height: 30vh;
   aspect-ratio: 1 / 1;
   width: auto;
@@ -716,8 +859,8 @@ html:not(.handout):not(.print-pdf) {
   }
 }
 
-/* dim -> bright, then back (alternate) */
-@keyframes sw-cam-glow {
+/* dim -> bright, then back (alternate): camera, .glowing-border, quizzer */
+@keyframes sw-glow-pulse {
   from {
     --sw-glow: 0;
   }
