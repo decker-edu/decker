@@ -5,6 +5,8 @@ on the GPU (Metal on macOS). Transparent frames are encoded by ffmpeg as:
   astrobunny.webm   VP9 (Chrome, Firefox)
   astrobunny.mov    HEVC with alpha (Safari; macOS VideoToolbox)
 
+written to the plugin folder ../support/plugins/starwars.
+
 Usage (Python 3, Blender 4.2+, ffmpeg; no pip packages needed):
 
     python3 make-astrobunny.py                      # render, encode
@@ -32,6 +34,7 @@ import sys
 import tempfile
 
 here = Path(__file__).resolve().parent
+plugin = here.parent / "support" / "plugins" / "starwars"  # the videos go here
 MESH = here / "stanford-bunny.obj"
 frames = Path(tempfile.gettempdir()) / "astrobunny-frames"
 
@@ -50,7 +53,7 @@ def encode():
         ffmpeg
         + ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-crf", "22", "-b:v", "0"]
         + ["-deadline", "good", "-cpu-used", "1", "-auto-alt-ref", "0"]
-        + ["-row-mt", "1", str(here / "astrobunny.webm")],
+        + ["-row-mt", "1", str(plugin / "astrobunny.webm")],
         check=True,
     )
     print("written: astrobunny.webm", flush=True)
@@ -60,7 +63,7 @@ def encode():
     subprocess.run(
         ffmpeg
         + ["-c:v", "hevc_videotoolbox", "-alpha_quality", "0.9", "-q:v", "75"]
-        + ["-tag:v", "hvc1", "-pix_fmt", "bgra", str(here / "astrobunny.mov")],
+        + ["-tag:v", "hvc1", "-pix_fmt", "bgra", str(plugin / "astrobunny.mov")],
         check=True,
     )
     print("written: astrobunny.mov", flush=True)

@@ -8,6 +8,8 @@ are encoded by ffmpeg as seamless loops with alpha channel:
   deathstar.webm   VP9 (Chrome, Firefox)
   deathstar.mov    HEVC (Safari; needs macOS for the VideoToolbox encoder)
 
+written to the plugin folder ../support/plugins/starwars.
+
 The frames are kept in deathstar-frames in the temporary folder, so the
 videos can be encoded again (e.g., with other settings) without rendering.
 Rendering uses the GPU (Metal, CUDA, OptiX, HIP or oneAPI) if there is one.
@@ -29,7 +31,10 @@ import bpy
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-here = os.path.dirname(os.path.abspath(__file__))
+# the videos go into the plugin folder
+here = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "..", "support", "plugins", "starwars"
+)
 still = os.path.abspath(argv[0]) if argv and argv[0].endswith(".png") else None
 frames = os.path.join(tempfile.gettempdir(), "deathstar-frames")
 

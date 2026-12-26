@@ -135,16 +135,21 @@ Files
                         highlights, opening crawl, webcam border, hyperspace
                         jump, Death Star and astronaut bunny
   background.jpg        webcam background (see below)
-  make-background.py    generates background.jpg (Python 3, numpy, Pillow)
   deathstar.webm        the turning Death Star, VP9 with alpha (see below)
   deathstar.mov         the same, HEVC with alpha (for Safari)
-  make-deathstar.py     renders both videos (Blender, ffmpeg)
   astrobunny.webm       the astronaut bunny, VP9 with alpha (see below)
   astrobunny.mov        the same, HEVC with alpha (for Safari)
-  make-astrobunny.py    renders both videos (starts Blender, then ffmpeg)
+  readme.txt            this file
+
+The generators of these files are in resource/tudo/starwars of the Decker
+repository (not part of the support files); the commands below are run
+there. They write into this folder.
+
+  make-background.py    generates background.jpg (Python 3, numpy, Pillow)
+  make-deathstar.py     renders the Death Star videos (Blender, ffmpeg)
+  make-astrobunny.py    renders the bunny videos (starts Blender, then ffmpeg)
   astrobunny_blender.py the Blender scene, run by make-astrobunny.py
   stanford-bunny.obj    the Stanford Bunny mesh, input of make-astrobunny.py
-  readme.txt            this file
 
 
 Webcam background image
@@ -160,7 +165,7 @@ together with the slides.
 Each random seed gives a different layout (arcs, ribbons, loops, stars,
 nebula). The installed image uses seed 12:
 
-  python3 make-background.py background.jpg          # seed 12
+  python3 make-background.py ../support/plugins/starwars/background.jpg   # seed 12
   python3 make-background.py background.jpg -s 9     # another layout
   python3 make-background.py variant.jpg -n 6         # variant-12.jpg ... variant-17.jpg
 

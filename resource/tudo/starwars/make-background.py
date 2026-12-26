@@ -8,8 +8,10 @@ horizon (always), plus randomly chosen orbit arcs below it, a faint arc across
 the sky, bowed vertical ribbons, and loops at the edges and corners. Only the
 stars are scattered asymmetrically.
 
+The installed image is ../support/plugins/starwars/background.jpg.
+
 Usage:
-  python3 make-background.py background.jpg            # seed 12 (the installed image)
+  python3 make-background.py ../support/plugins/starwars/background.jpg   # seed 12 (installed)
   python3 make-background.py background.jpg -s 9       # another layout
   python3 make-background.py variant.jpg -n 6          # variant-12.jpg ... variant-17.jpg
   python3 make-background.py variant.jpg -n 6 -s 100   # variant-100.jpg ... variant-105.jpg
