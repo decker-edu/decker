@@ -297,9 +297,9 @@
 
 .quizzer .checkmark {
   position: absolute;
-  bottom: 0.33rem;
-  right: 0.1rem;
-  font-size: 1rem;
+  bottom: 0.1em;
+  right: 0.1em;
+  font-size: 0.7em;
 }
 
 .quizzer .input-wrapper {
@@ -610,41 +610,55 @@ button.answer[data-letter]::before {
   initial-value: 0px;
 }
 
-/* choice buttons: the answer letter as a tab in the top-left corner, filled
-   with the border color (also when solved: green/red); the symmetric inline
-   padding keeps the (centered) answer text clear of it */
+/* choice buttons: --button-color (blue, or green/red when solved) for the
+   border, tinted with it for the background, and stronger for the answer
+   letter as a tab in the top-left corner; the symmetric inline padding keeps
+   the (centered) answer text clear of the tab */
 .quizzer.choice button.answer[data-letter] {
-  --tab-color: var(--blueish);
+  --button-color: var(--blueish);
   --answer-radius: 0.3em;
   border-radius: var(--answer-radius);
   padding: 0.5em 1.5em;
+  border-color: var(--button-color);
+  background-color: color-mix(
+    in srgb,
+    var(--button-color),
+    var(--background-color) 80%
+  );
+}
+
+.quizzer.choice button.answer[data-letter]:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--button-color),
+    var(--background-color) 60%
+  );
 }
 
 .quizzer.choice button.answer[data-letter].correct {
-  --tab-color: var(--accent3);
+  --button-color: var(--greenish);
 }
 
 .quizzer.choice button.answer[data-letter].wrong {
-  --tab-color: var(--accent0);
+  --button-color: var(--redish);
 }
 
 .quizzer.choice button.answer[data-letter]::before {
+  --tab-color: color-mix(
+    in srgb,
+    var(--button-color),
+    var(--background-color) 40%
+  );
   content: attr(data-letter);
   position: absolute;
-  top: -1px; /* 1px under the border: no antialiasing seam at the corner */
-  left: -1px;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
   padding: 0.15em 0.5em 0.2em 0.45em;
-  /* follow the button's corner: the tab sits inside the button's 3px
-     border, whose inner edge is rounded by the button's radius minus the
-     border width; the tab reaches 1px under the border, so it is rounded by
-     the radius - 2px. --answer-radius is already px (see @property), so our
-     0.7em font does not matter. Don't clip the button with overflow
-     instead, that would cut off decorations on its border (e.g. the border
-     sweep of the starwars plugin). */
-  border-top-left-radius: calc(var(--answer-radius) - 2px);
+  border-top-left-radius: calc(var(--answer-radius) - 3px);
   border-bottom-right-radius: var(--answer-radius);
   background-color: var(--tab-color);
-  color: var(--background-color);
+  color: contrast-color(var(--tab-color));
   font-size: 0.7em;
   line-height: 1;
   font-weight: bold;

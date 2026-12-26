@@ -234,6 +234,17 @@ html:not(.print-pdf) {
     }
   }
 
+  /* the checkmark of a choice button (added on click) fades in with the
+     color fill, after the sweep. (Not display: a starting style of display:
+     none starts no transition, the checkmark would stay hidden.) */
+  & .quizzer.choice button.answer .checkmark {
+    transition: opacity var(--sw-quiz-fill-duration) ease-out
+      var(--sw-quiz-sweep-duration);
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
   /*** quizzer selection and free-text quizzes: the <select> / <input> of a
        checked blank glows green (correct) or red (wrong), see
        .glowing-border; the class is on its .input-wrapper ***/
