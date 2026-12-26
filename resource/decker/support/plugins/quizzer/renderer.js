@@ -51,6 +51,68 @@ function handleDrop(event) {
 }
 
 /**
+ * Makes a place of an assignment quiz (a category, or the pool of answers)
+ * take answers into its items element: dropping a dragged answer on it, or
+ * clicking it (or Enter / Space while focused) with an answer selected.
+ */
+function makeDropZone(zone, items) {
+  zone.tabIndex = 0;
+
+  function putSelectedAnswer() {
+    if (selectedAnswer) {
+      items.appendChild(selectedAnswer);
+      selectedAnswer.classList.remove("selected");
+      selectedAnswer = null;
+    }
+  }
+
+  zone.addEventListener("click", (event) => {
+    putSelectedAnswer();
+    event.stopPropagation();
+  });
+
+  zone.addEventListener("keydown", (event) => {
+    // not for keys on the answer buttons inside
+    if (event.target !== zone) return;
+    if (event.code === "Enter" || event.code === "Space") {
+      putSelectedAnswer();
+      event.preventDefault();
+      event.stopPropagation(); // no Reveal shortcuts
+    }
+  });
+
+  // dragenter / dragleave also bubble up from the zone's descendants:
+  // count them, the zone is left when the count is back to 0
+  let enterCounter = 0;
+
+  zone.addEventListener("dragenter", (event) => {
+    if (enterCounter++ === 0) {
+      zone.classList.add("dragover");
+      dropTarget = items;
+    }
+    event.preventDefault();
+  });
+
+  zone.addEventListener("dragleave", (event) => {
+    if (--enterCounter === 0) {
+      zone.classList.remove("dragover");
+      // dragenter of the next zone may already have come
+      if (dropTarget === items) dropTarget = null;
+    }
+  });
+
+  zone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+  });
+
+  zone.addEventListener("drop", (event) => {
+    handleDrop(event);
+    enterCounter = 0;
+    zone.classList.remove("dragover");
+  });
+}
+
+/**
  * Creates the DOM elements necessary for any quiz.
  * @returns
  */
@@ -75,6 +137,7 @@ function createQuizContainer() {
   solveButton.innerText = l10n.checkSolution;
   solveButton.type = "submit";
   solveButton.ariaLabel = l10n.checkSolution;
+  solveButton.dataset["correct"] = l10n.correct; // shown when solved (CSS)
 
   solutionContainer.appendChild(solveButton);
 
@@ -192,62 +255,13 @@ export default {
     answerArea.classList.add("answer-fieldset");
     answerArea.appendChild(answerLegend);
 
-    const answerBucket = document.createElement("button");
-    answerBucket.classList.add("answer-bucket");
-    answerBucket.classList.add("category");
-    answerBucket.dataset["label"] = "unassigned";
-    answerBucket.dataset["number"] = "0";
-
+    // the pool of unassigned answers (number 0: wrong for every answer)
+    answerArea.dataset["label"] = "unassigned";
+    answerArea.dataset["number"] = "0";
     const answerItems = document.createElement("div");
     answerItems.classList.add("items");
-    answerBucket.appendChild(answerItems);
-    answerBucket.addEventListener("click", (event) => {
-      if (selectedAnswer) {
-        answerItems.appendChild(selectedAnswer);
-        selectedAnswer.classList.remove("selected");
-        selectedAnswer = null;
-      }
-      event.stopPropagation();
-    });
-
-    let enterCounter = 0;
-
-    function dragenter(event) {
-      if (enterCounter === 0) {
-        answerBucket.classList.add("dragover");
-        dropTarget = answerItems;
-      }
-      enterCounter++;
-      event.preventDefault();
-    }
-
-    function dragleave(event) {
-      enterCounter--;
-      if (enterCounter === 0) {
-        answerBucket.classList.remove("dragover");
-        dropTarget = null;
-      }
-    }
-
-    function dragover(event) {
-      event.preventDefault();
-    }
-
-    function drop(event) {
-      enterCounter = 0;
-      answerBucket.classList.remove("dragover");
-    }
-
-    const parts = [answerBucket, answerItems];
-
-    for (const part of parts) {
-      part.addEventListener("dragover", dragover);
-      part.addEventListener("dragenter", dragenter);
-      part.addEventListener("dragleave", dragleave);
-      part.addEventListener("drop", handleDrop);
-      part.addEventListener("drop", drop);
-    }
-    answerArea.appendChild(answerBucket);
+    answerArea.appendChild(answerItems);
+    makeDropZone(answerArea, answerItems);
     container.answers.appendChild(answerArea);
 
     const objectButtons = [];
@@ -282,12 +296,15 @@ export default {
         event.stopPropagation();
       });
 
+      // .dragging: highlights the drop targets (see quizzer.css)
       button.addEventListener("dragstart", (event) => {
         draggedAnswer = event.target;
+        container.classList.add("dragging");
       });
 
       button.addEventListener("dragend", (event) => {
         draggedAnswer = null;
+        container.classList.remove("dragging");
       });
 
       button.dataset["letter"] = option.letter;
@@ -303,71 +320,27 @@ export default {
     categoryArea.classList.add("categories");
     container.answers.appendChild(categoryArea);
 
-    const areas = [];
     for (const category of choices.categories) {
-      const area = document.createElement("button");
+      // a <div>, not a <button>: it contains the answer buttons
+      const area = document.createElement("div");
       area.dataset["number"] = category.number;
-      const label = document.createElement("span");
-      label.innerHTML = `<span>${category.number}: </span>${category.label}`;
       area.dataset["label"] = category.label;
       area.classList.add("category");
+      const label = document.createElement("span");
+      label.innerHTML = `<span>${category.number}: </span>${category.label}`;
       area.appendChild(label);
-      categoryArea.appendChild(area);
       const items = document.createElement("div");
       items.classList.add("items");
+      items.dataset["placeholder"] = l10n.assignmentDropHere;
       area.appendChild(items);
-
-      area.addEventListener("click", (event) => {
-        if (selectedAnswer) {
-          items.appendChild(selectedAnswer);
-          selectedAnswer.classList.remove("selected");
-          selectedAnswer = null;
-        }
-        event.stopPropagation();
-      });
-
-      let enterCounter = 0;
-
-      function dragenter(event) {
-        enterCounter++;
-        if (enterCounter > 0) {
-          area.classList.add("dragover");
-          dropTarget = items;
-        }
-        event.preventDefault();
-      }
-
-      function dragleave(event) {
-        enterCounter--;
-        if (enterCounter === 0) {
-          area.classList.remove("dragover");
-          dropTarget = null;
-        }
-      }
-
-      function dragover(event) {
-        event.preventDefault();
-      }
-
-      function drop(event) {
-        enterCounter = 0;
-        area.classList.remove("dragover");
-      }
-
-      const parts = [area, label, items];
-
-      for (const part of parts) {
-        part.addEventListener("dragover", dragover);
-        part.addEventListener("dragenter", dragenter);
-        part.addEventListener("dragleave", dragleave);
-        part.addEventListener("drop", handleDrop);
-        part.addEventListener("drop", drop);
-      }
-      areas.push(area);
+      categoryArea.appendChild(area);
+      makeDropZone(area, items);
     }
 
     container.solver.onclick = (event) => {
-      if (solveAssignmentQuiz(objectButtons)) showConfetti(container.solver);
+      const solved = solveAssignmentQuiz(objectButtons);
+      container.solver.classList.toggle("correct", solved);
+      if (solved) showConfetti(container.solver);
     };
     parent.appendChild(container);
   },

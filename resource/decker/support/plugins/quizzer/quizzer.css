@@ -79,26 +79,110 @@
   display: none;
 }
 
+/* Shown like a traditional tooltip: on hover only after a delay, then
+   fading in; on keyboard focus right away. Hidden at once (short fade).
+   display is delayed / kept during the fade by allow-discrete. */
 :is(.correct, .wrong):hover .solution-popover:not(:empty),
 :is(.correct, .wrong):focus-visible .solution-popover:not(:empty) {
   display: block;
+  opacity: 1;
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+:is(.correct, .wrong):hover .solution-popover:not(:empty) {
+  transition-delay: 0.5s;
 }
 
 .solution-popover {
   display: none;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    display 0.15s allow-discrete;
   z-index: 1024;
   background-color: var(--shade1);
   padding: 0.5rem;
   border: 1px solid var(--shade2);
   border-radius: 0.5rem;
   font-size: 1.2rem;
+  width: max-content;
+  border-color: inherit;
+  /* without anchor positioning: below the quiz element (its parent) */
   position: absolute;
   bottom: 0;
   left: 50%;
   transform: translateX(-50%) translateY(105%);
   max-width: 100%;
-  width: max-content;
-  border-color: inherit;
+}
+
+/* With anchor positioning: below the quiz element, or above it if there is
+   no room below (e.g. on full slides).
+   position: fixed makes the scaled .slides (or else the viewport) the
+   containing block, so the popover flips at the slide / screen border.
+   Not a popover in the top layer: that would escape Reveal's slide scaling,
+   and anchor positioning ignores the anchor's transforms.
+   anchor-scope: each popover anchors to its own quiz element. */
+@supports (anchor-scope: all) {
+  .quizzer :is(button.answer, .input-wrapper) {
+    anchor-name: --solution-anchor;
+    anchor-scope: --solution-anchor;
+  }
+
+  .solution-popover {
+    position: fixed;
+    position-anchor: --solution-anchor;
+    position-area: bottom;
+    position-try-fallbacks: flip-block;
+    inset: auto;
+    transform: none;
+    margin-block: 0.6em; /* room for the triangle */
+    /* at least as wide as the quiz element, wider for small inputs */
+    max-width: max(anchor-size(width), 20em);
+    /* for the triangle: lets it query whether the popover is flipped */
+    container-type: anchored;
+  }
+}
+
+/* Little triangle pointing at the quiz element: at the top of the popover
+   below it, at the bottom if flipped above it. A rotated square with two
+   borders, half outside the popover. Only where the flip can be queried. */
+@supports (container-type: anchored) {
+  .solution-popover::before {
+    content: "";
+    position: absolute;
+    z-index: -1; /* above the popover's border, below its text */
+    left: 50%;
+    top: 0;
+    width: 0.7em;
+    height: 0.7em;
+    translate: -50% -50%;
+    rotate: 45deg;
+    background-color: inherit;
+    border: 0 solid;
+    border-color: inherit;
+    border-width: 1px 0 0 1px;
+  }
+
+  @container anchored(fallback: flip-block) {
+    .solution-popover::before {
+      top: 100%;
+      border-width: 0 1px 1px 0;
+    }
+  }
+}
+
+/* green / red like the answer: the class is on the choice button or on the
+   .input-wrapper of a selection / free-text blank */
+.quizzer .correct .solution-popover {
+  border-color: var(--accent3);
+  background-color: var(--accent3-bbg);
+}
+
+.quizzer .wrong .solution-popover {
+  border-color: var(--accent0);
+  background-color: var(--accent0-bbg);
 }
 
 .solution-popover[hidden] {
@@ -230,39 +314,61 @@
   padding-right: 0.25rem;
 }
 
+/* arrow from the answer pool down to the categories, centered in the
+   2rem gap above .categories (below the fieldset's 2px border) */
 .quizzer.assignment .answer-fieldset::after {
+  content: "";
   position: absolute;
-  bottom: -30px;
-  border-left: 30px solid transparent;
-  border-right: 30px solid transparent;
-  border-top: 30px solid var(--shade3);
+  left: 50%;
+  bottom: -26px;
+  translate: -50% 0;
+  border-left: 20px solid transparent;
+  border-right: 20px solid transparent;
+  border-top: 16px solid var(--shade3);
 }
 
+/* the places answers can be put: the categories (<div>) and the pool of
+   unassigned answers (.answer-fieldset), see makeDropZone() in renderer.js */
 .category {
   display: grid;
   grid-template-areas: "label" "items";
   min-height: 64px;
-  border: 1px solid var(--foreground-color);
-  border-radius: 0;
-  background-color: var(--background-color);
+  padding: 0.1em;
+  text-align: center;
 }
 
-.category:hover {
-  background-color: var(--shade1);
+.quizzer.assignment .answer-fieldset {
+  transition:
+    border-color 0.2s,
+    background-color 0.2s;
 }
 
-.category .items {
+.answer-fieldset .items {
+  min-height: 64px;
+  flex-wrap: wrap;
+}
+
+.answer-fieldset .items button {
+  flex-grow: 0;
+}
+
+/* with an answer selected, clicking a place puts it there */
+.quizzer-container:has(.answer.selected) :is(.category, .answer-fieldset) {
+  cursor: pointer;
+}
+
+:is(.category, .answer-fieldset) .items {
   grid-area: items;
   display: flex;
   flex-direction: row;
   justify-content: space-around;
 }
 
-.category .items:has(button:only-child) {
+:is(.category, .answer-fieldset) .items:has(button:only-child) {
   justify-content: center;
 }
 
-.category .items .answer {
+:is(.category, .answer-fieldset) .items .answer {
   min-width: 128px;
   /* box-shadow: 0px 0px 4px var(--blueish); */
   overflow: hidden;
@@ -276,8 +382,37 @@
   gap: 1rem;
 }
 
+/* categories look like containers to drop answers into: dashed border,
+   sunken inside, label as a header strip */
 .categories .category {
   flex: 1 0 0;
+  border: 2px dashed var(--shade4);
+  border-radius: 0.5rem;
+  background-color: var(--shade1);
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.12);
+  transition:
+    border-color 0.2s,
+    background-color 0.2s,
+    scale 0.2s;
+}
+
+.categories .category:hover {
+  background-color: var(--shade2);
+}
+
+.categories .category > span {
+  margin: -0.1em -0.1em 0.25em; /* over the category's padding */
+  padding: 0.2em 0.5em;
+}
+
+/* empty category: "drop here" (text set by renderer.js) */
+.categories .category .items:empty::before {
+  content: attr(data-placeholder);
+  margin: auto;
+  padding: 0.5em;
+  font-size: 0.5em;
+  font-style: italic;
+  color: var(--shade4);
 }
 
 .category > span {
@@ -288,17 +423,17 @@
   }
 }
 
-.quizzer .category .answer.selected {
+.quizzer .answer-container .answer.selected {
   border-color: var(--accent6);
   background-color: var(--shade5);
   color: var(--background-color);
 }
 
-.quizzer .category .answer.selected:hover {
+.quizzer .answer-container .answer.selected:hover {
   background-color: var(--shade3);
 }
 
-.category .answer.selected:active {
+.quizzer .answer-container .answer.selected:active {
   background-color: var(--shade6);
 }
 
@@ -306,17 +441,29 @@
   background-color: var(--accent2-bg);
 }
 
-.category.answer-bucket {
-  width: 100%;
-  overflow: hidden;
+/* While an answer is held (dragged, or selected by clicking), all places it
+   can go pulse, except the one it is in (unknown while dragging). */
+.quizzer-container:is(.dragging, :has(.answer.selected))
+  :is(.category, .answer-fieldset):not(:has(.answer.selected), .dragover) {
+  border-color: var(--accent2);
+  animation: quizzer-drop-target 0.8s ease-in-out infinite alternate;
 }
 
-.category.answer-bucket .items {
-  flex-wrap: wrap;
+@keyframes quizzer-drop-target {
+  to {
+    background-color: var(--accent2-bbg);
+  }
 }
 
-.category.answer-bucket .items button {
-  flex-grow: 0;
+/* the place under the dragged answer */
+.quizzer :is(.category, .answer-fieldset).dragover {
+  border-style: solid;
+  border-color: var(--accent2);
+  background-color: var(--accent2-bg);
+}
+
+.quizzer .category.dragover {
+  scale: 1.03;
 }
 
 .choice-quiz p {
@@ -344,6 +491,26 @@ button[type="submit"] {
   background-color: var(--shade1);
   &:hover {
     background-color: var(--shade2);
+  }
+}
+
+/* all answers correct: green like a correct choice button, and its text
+   replaced by data-correct ("Correct!"); the original text stays, but
+   transparent, so the button keeps its size */
+.quizzer button[type="submit"].correct {
+  border-color: var(--accent3);
+  background-color: var(--accent3-bbg);
+  color: transparent;
+  &:hover {
+    background-color: var(--accent3-bg);
+  }
+  &::before {
+    content: attr(data-correct);
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--foreground-color);
   }
 }
 

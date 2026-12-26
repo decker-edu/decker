@@ -56,7 +56,10 @@ export function solveAssignmentQuiz(objectButtons) {
     }
     checkmark.classList.remove("fa-check");
     checkmark.classList.remove("fa-times");
-    const category = answer.closest(".category").dataset["number"];
+    // number of the category the answer is in (pool: 0)
+    const category = answer.closest(".category, .answer-fieldset").dataset[
+      "number"
+    ];
     const reason = answer.dataset["reason"];
     if (category === reason) {
       answer.classList.add("correct");

@@ -178,14 +178,15 @@ html:not(.print-pdf) {
     box-shadow: var(--sw-blue-box-glow);
   }
 
-  /*** quizzer choice buttons: on click, a green (correct) or red (wrong)
-       border sweeps around the button like a clock hand; once it closes,
+  /*** quizzer choice buttons (and the check-solution button of an
+       assignment quiz, once all is correct): on click, a green (correct) or
+       red (wrong) border sweeps around the button like a clock hand; once it closes,
        the button fills with the color and its border starts glowing
        (glow: see .glowing-border).
        quizzer.css sets the final background color; sw-quiz-hold keeps the
        initial border color (button.answer in .answer-container) during the
        sweep, sw-quiz-fill the initial background until the sweep is done. ***/
-  & .quizzer :is(button.answer, .input-wrapper) {
+  & .quizzer :is(button.answer, button[type="submit"], .input-wrapper) {
     &.correct {
       --sw-glow-color: var(--accent3);
     }
@@ -193,7 +194,7 @@ html:not(.print-pdf) {
       --sw-glow-color: var(--accent0);
     }
   }
-  & .quizzer button.answer {
+  & .quizzer :is(button.answer, button[type="submit"]) {
     &:is(.correct, .wrong) {
       animation:
         sw-quiz-hold var(--sw-quiz-sweep-duration),
@@ -209,7 +210,7 @@ html:not(.print-pdf) {
       &::after {
         content: "";
         position: absolute;
-        inset: -3px; /* border width of button.answer (quizzer.css) */
+        inset: -3px; /* border width of both buttons (quizzer.css) */
         padding: 3px;
         border-radius: inherit;
         background: conic-gradient(
@@ -477,7 +478,9 @@ html:not(.handout):not(.print-pdf) {
    The border brightens towards white as the glow pulses; shadow alphas
    are set by mixing --sw-glow-color with transparent. */
 .glowing-border,
-html:not(.print-pdf) .quizzer button.answer:is(.correct, .wrong),
+html:not(.print-pdf)
+  .quizzer
+  :is(button.answer, button[type="submit"]):is(.correct, .wrong),
 html:not(.print-pdf)
   .quizzer
   .input-wrapper:is(.correct, .wrong)

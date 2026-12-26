@@ -18,6 +18,7 @@ const german = {
   assignmentInstructionObjects:
     "Objekte von hier ziehen oder durch Klicken selektieren ...",
   assignmentInstructionCategories: "... und den richtigen Kategorien zuweisen.",
+  assignmentDropHere: "Hier ablegen",
   latency: "Latenz: ",
   showQRCode: "QR-Code anzeigen",
   hideQRCode: "QR-Code verbergen",
@@ -53,6 +54,7 @@ const english = {
     "Drag & Drop objects or click to select them ...",
   assignmentInstructionCategories:
     "... and assign them to the correct category.",
+  assignmentDropHere: "Drop here",
   latency: "Latency: ",
   showQRCode: "Show QR code",
   hideQRCode: "Hide QR code",
