@@ -57,6 +57,58 @@
   text-align: center;
 }
 
+/* Balanced layout of the choice buttons, where sibling-index() and
+   sibling-count() are supported (else the flex-wrap above). The width of
+   the box around the answers decides how many columns fit (at most
+   --max-cols), the answers are spread evenly over the fewest rows, all
+   buttons get the same width and the buttons of a row the same height, and
+   an incomplete last row is centered. Tune --min (smallest useful button
+   width, in em so it scales with the font, e.g. with .small) and
+   --max-cols. */
+@supports (order: sibling-index()) {
+  /* the box around the answers (the quiz itself, or a .w30 etc. wrapping
+     the answer list) is the reference width for 100cqw */
+  .quizzer.choice,
+  .quizzer.choice :has(> .answer-container) {
+    container-type: inline-size;
+  }
+
+  /* A size container does not grow with its content. In centered slides
+     the content wrapper shrinks to its content, which would collapse the
+     quiz: give it the full slide width (vertical centering is kept). */
+  .reveal .slides section > .decker > .alignment:has(.quizzer.choice) {
+    width: 100%;
+  }
+
+  .quizzer.choice .answer-container {
+    display: grid;
+    grid-auto-columns: 1fr;
+    align-items: stretch; /* buttons in a row get the same height */
+    width: fit-content;
+    margin-inline: auto;
+  }
+
+  .quizzer.choice .answer-container .answer {
+    --min: 10em;
+    --max-cols: 4;
+    --max: clamp(1, round(down, 100cqw / var(--min), 1), var(--max-cols));
+    --n: sibling-count();
+    --i: calc(sibling-index() - 1);
+    --rows: round(up, var(--n) / var(--max), 1);
+    --cols: round(up, var(--n) / var(--rows), 1);
+    /* each button spans 2 half-columns, so the last row can shift by one */
+    --last: calc((var(--rows) - 1) * var(--cols));
+    --rem: calc(var(--n) - var(--last));
+    --shift: calc(
+      clamp(0, var(--i) - var(--last) + 1, 1) * (var(--cols) - var(--rem))
+    );
+    grid-column: calc(2 * mod(var(--i), var(--cols)) + 1 + var(--shift)) / span
+      2;
+    grid-row: calc(round(down, var(--i) / var(--cols), 1) + 1);
+    text-wrap: balance;
+  }
+}
+
 .quizzer.freetext .answer-container {
   flex-direction: row;
   justify-content: space-around;
@@ -139,9 +191,28 @@
     transform: none;
     margin-block: 0.6em; /* room for the triangle */
     /* at least as wide as the quiz element, wider for small inputs */
-    max-width: max(anchor-size(width), 20em);
+    --popover-max-width: max(anchor-size(width), 20em);
+    max-width: var(--popover-max-width);
     /* for the triangle: lets it query whether the popover is flipped */
     container-type: anchored;
+  }
+
+  /* A box does not shrink to its longest line after wrapping, so a wrapped
+     text would leave empty space at the right. Instead, from the unwrapped
+     text width (size), estimate the number of lines (keeping 2em per line
+     for the breaks between words) and make the popover as wide as the text
+     spread evenly over them, plus 1.5em for the words (balanced wrap). */
+  @supports (width: calc-size(max-content, size)) {
+    .solution-popover {
+      text-wrap: balance;
+      width: calc-size(
+        max-content,
+        min(
+          size,
+          size / round(up, size / (var(--popover-max-width) - 2em), 1) + 1.5em
+        )
+      );
+    }
   }
 }
 
@@ -528,6 +599,55 @@ button.answer[data-letter]::before {
   font-weight: bold;
   top: 0;
   left: 0.25rem;
+}
+
+/* choice buttons: corner radius in em, so it scales with the font (e.g.
+   .small); registered as a length, so it is computed to px on the button
+   and the letter tab (other font size) inherits that px value */
+@property --answer-radius {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* choice buttons: the answer letter as a tab in the top-left corner, filled
+   with the border color (also when solved: green/red); the symmetric inline
+   padding keeps the (centered) answer text clear of it */
+.quizzer.choice button.answer[data-letter] {
+  --tab-color: var(--blueish);
+  --answer-radius: 0.3em;
+  border-radius: var(--answer-radius);
+  padding: 0.5em 1.5em;
+}
+
+.quizzer.choice button.answer[data-letter].correct {
+  --tab-color: var(--accent3);
+}
+
+.quizzer.choice button.answer[data-letter].wrong {
+  --tab-color: var(--accent0);
+}
+
+.quizzer.choice button.answer[data-letter]::before {
+  content: attr(data-letter);
+  position: absolute;
+  top: -1px; /* 1px under the border: no antialiasing seam at the corner */
+  left: -1px;
+  padding: 0.15em 0.5em 0.2em 0.45em;
+  /* follow the button's corner: the tab sits inside the button's 3px
+     border, whose inner edge is rounded by the button's radius minus the
+     border width; the tab reaches 1px under the border, so it is rounded by
+     the radius - 2px. --answer-radius is already px (see @property), so our
+     0.7em font does not matter. Don't clip the button with overflow
+     instead, that would cut off decorations on its border (e.g. the border
+     sweep of the starwars plugin). */
+  border-top-left-radius: calc(var(--answer-radius) - 2px);
+  border-bottom-right-radius: var(--answer-radius);
+  background-color: var(--tab-color);
+  color: var(--background-color);
+  font-size: 0.7em;
+  line-height: 1;
+  font-weight: bold;
 }
 
 button[hidden] {
