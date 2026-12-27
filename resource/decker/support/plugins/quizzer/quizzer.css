@@ -159,16 +159,19 @@
   font-size: 1.2rem;
   width: max-content;
   border-color: inherit;
-  /* without anchor positioning: below the quiz element (its parent) */
+  /* without anchor positioning: below the quiz element (its parent), with
+     room for the triangle */
   position: absolute;
-  bottom: 0;
+  top: 100%;
   left: 50%;
-  transform: translateX(-50%) translateY(105%);
+  transform: translateX(-50%);
+  margin-top: 0.6em;
   max-width: 100%;
 }
 
 /* With anchor positioning: below the quiz element, or above it if there is
-   no room below (e.g. on full slides).
+   no room below (e.g. on full slides), but only where the triangle can
+   follow the flip (container-type: anchored; e.g. not in Safari).
    position: fixed makes the scaled .slides (or else the viewport) the
    containing block, so the popover flips at the slide / screen border.
    Not a popover in the top layer: that would escape Reveal's slide scaling,
@@ -184,15 +187,20 @@
     position: fixed;
     position-anchor: --solution-anchor;
     position-area: bottom;
-    position-try-fallbacks: flip-block;
     inset: auto;
     transform: none;
     margin-block: 0.6em; /* room for the triangle */
     /* at least as wide as the quiz element, wider for small inputs */
     --popover-max-width: max(anchor-size(width), 20em);
     max-width: var(--popover-max-width);
-    /* for the triangle: lets it query whether the popover is flipped */
-    container-type: anchored;
+  }
+
+  @supports (container-type: anchored) {
+    .solution-popover {
+      position-try-fallbacks: flip-block;
+      /* for the triangle: lets it query whether the popover is flipped */
+      container-type: anchored;
+    }
   }
 
   /* A box does not shrink to its longest line after wrapping, so a wrapped
@@ -216,24 +224,24 @@
 
 /* Little triangle pointing at the quiz element: at the top of the popover
    below it, at the bottom if flipped above it. A rotated square with two
-   borders, half outside the popover. Only where the flip can be queried. */
-@supports (container-type: anchored) {
-  .solution-popover::before {
-    content: "";
-    position: absolute;
-    z-index: -1; /* above the popover's border, below its text */
-    left: 50%;
-    top: 0;
-    width: 0.7em;
-    height: 0.7em;
-    translate: -50% -50%;
-    rotate: 45deg;
-    background-color: inherit;
-    border: 0 solid;
-    border-color: inherit;
-    border-width: 1px 0 0 1px;
-  }
+   borders, half outside the popover. */
+.solution-popover::before {
+  content: "";
+  position: absolute;
+  z-index: -1; /* above the popover's border, below its text */
+  left: 50%;
+  top: 0;
+  width: 0.7em;
+  height: 0.7em;
+  translate: -50% -50%;
+  rotate: 45deg;
+  background-color: inherit;
+  border: 0 solid;
+  border-color: inherit;
+  border-width: 1px 0 0 1px;
+}
 
+@supports (container-type: anchored) {
   @container anchored(fallback: flip-block) {
     .solution-popover::before {
       top: 100%;
@@ -351,6 +359,11 @@
     place-items: center;
     pointer-events: none; /* clicks go to the select / input */
   }
+}
+
+/* selection quiz: the checkmark left of the select's arrow */
+.quizzer.selection .input-wrapper .checkmark {
+  right: 1em;
 }
 
 .quizzer.assignment {
