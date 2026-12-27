@@ -53,10 +53,6 @@
 
   --sw-border-radius: 8px;
 
-  /* quizzer choice buttons: border sweep, then color fill and glow */
-  --sw-quiz-sweep-duration: 0.6s;
-  --sw-quiz-fill-duration: 0.4s;
-
   /* blue glow (colors of background.jpg): links, buttons, <strong>, h1,
      progress bar, chatty popover */
   --sw-blue: #80b9d8; /* bright core: text, icons, borders */
@@ -178,14 +174,10 @@ html:not(.print-pdf) {
     box-shadow: var(--sw-blue-box-glow);
   }
 
-  /*** quizzer choice buttons (and the check-solution button of an
-       assignment quiz, once all is correct): on click, a green (correct) or
-       red (wrong) border sweeps around the button like a clock hand; once it closes,
-       the button fills with the color and its border starts glowing
-       (glow: see .glowing-border).
-       quizzer.css sets the final background color; sw-quiz-hold keeps the
-       initial border color (button.answer in .answer-container) during the
-       sweep, sw-quiz-fill the initial background until the sweep is done. ***/
+  /*** quizzer choice and assignment buttons (and the check-solution button
+       of an assignment quiz, once all is correct): green (correct) or red
+       (wrong) border, background and checkmark (quizzer.css), and a glowing
+       border (see .glowing-border) ***/
   & .quizzer :is(button.answer, button[type="submit"], .input-wrapper) {
     &.correct {
       --sw-glow-color: var(--accent3);
@@ -194,55 +186,9 @@ html:not(.print-pdf) {
       --sw-glow-color: var(--accent0);
     }
   }
-  & .quizzer :is(button.answer, button[type="submit"]) {
-    &:is(.correct, .wrong) {
-      animation:
-        sw-quiz-hold var(--sw-quiz-sweep-duration),
-        sw-quiz-fill var(--sw-quiz-fill-duration) ease-out
-          var(--sw-quiz-sweep-duration) backwards,
-        sw-glow-pulse var(--sw-glow-duration) ease-in-out
-          var(--sw-quiz-sweep-duration) infinite alternate;
-
-      /* the sweeping border: a conic gradient on top of the button's
-         border, masked to the border ring (::before is the letter);
-         gone after the sweep (--sw-quiz-sweep back to 0deg), when the
-         border itself has the color */
-      &::after {
-        content: "";
-        position: absolute;
-        inset: -3px; /* border width of both buttons (quizzer.css) */
-        padding: 3px;
-        border-radius: inherit;
-        background: conic-gradient(
-          var(--sw-glow-color) var(--sw-quiz-sweep),
-          transparent 0
-        );
-        mask:
-          linear-gradient(#000 0 0) content-box exclude,
-          linear-gradient(#000 0 0);
-        pointer-events: none;
-        animation: sw-quiz-sweep var(--sw-quiz-sweep-duration) ease-in-out;
-      }
-
-      /* the letter tab of a choice button (quizzer.css) takes the color
-         when the sweep (clockwise from the top) arrives at the top-left
-         corner, i.e. at its end */
-      &[data-letter]::before {
-        transition: background-color var(--sw-quiz-fill-duration) ease-out
-          var(--sw-quiz-sweep-duration);
-      }
-    }
-  }
-
-  /* the checkmark of a choice button (added on click) fades in with the
-     color fill, after the sweep. (Not display: a starting style of display:
-     none starts no transition, the checkmark would stay hidden.) */
-  & .quizzer.choice button.answer .checkmark {
-    transition: opacity var(--sw-quiz-fill-duration) ease-out
-      var(--sw-quiz-sweep-duration);
-    @starting-style {
-      opacity: 0;
-    }
+  & .quizzer :is(button.answer, button[type="submit"]):is(.correct, .wrong) {
+    animation: sw-glow-pulse var(--sw-glow-duration) ease-in-out infinite
+      alternate;
   }
 
   /*** quizzer selection and free-text quizzes: the <select> / <input> of a
@@ -445,34 +391,6 @@ html:not(.handout):not(.print-pdf) {
   }
   to {
     transform: translateY(calc(-100% - var(--sw-distance)));
-  }
-}
-
-/* quizzer choice buttons: border sweep (angle of the clock hand), then
-   fill with color and glow */
-@property --sw-quiz-sweep {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
-@keyframes sw-quiz-sweep {
-  to {
-    --sw-quiz-sweep: 360deg;
-  }
-}
-
-@keyframes sw-quiz-hold {
-  from,
-  to {
-    border-color: var(--blueish);
-  }
-}
-
-@keyframes sw-quiz-fill {
-  from {
-    background-color: var(--shade1);
-    box-shadow: none;
   }
 }
 

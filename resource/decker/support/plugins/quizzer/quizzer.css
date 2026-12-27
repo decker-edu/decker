@@ -51,8 +51,6 @@
 .quizzer.choice .answer-container {
   flex-direction: row;
   flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
   align-content: center;
   text-align: center;
 }
@@ -278,23 +276,6 @@
   padding-right: 0.5rem;
 }
 
-.quizzer .answer-container button.answer {
-  position: relative;
-  padding: 0.5em;
-  margin: 0.5em;
-  border: 3px solid var(--blueish);
-  background-color: var(--shade1);
-}
-
-.quizzer .answer-container button.answer:hover {
-  background-color: var(--shade2);
-  cursor: pointer;
-}
-
-.quizzer .answer-container button.answer.correct {
-  border-color: var(--accent3);
-}
-
 .quizzer .checkmark {
   position: absolute;
   bottom: 0.1em;
@@ -302,22 +283,12 @@
   font-size: 0.7em;
 }
 
-.quizzer .input-wrapper {
-  display: inline-block;
-  position: relative;
-}
-
 .quizzer .correct .checkmark {
-  color: var(--accent3);
+  color: var(--greenish);
 }
 
 .quizzer .wrong .checkmark {
-  color: var(--accent0);
-}
-
-.choice-quiz .question {
-  background-color: var(--accent1);
-  margin: auto;
+  color: var(--redish);
 }
 
 .correct input,
@@ -332,30 +303,54 @@
   background-color: var(--accent0-bbg);
 }
 
-.quizzer button.answer {
+/* selection and free-text quizzes: the select boxes / inputs colored like
+   the answer buttons (see
+   .quizzer:is(.choice, .assignment) button.answer[data-letter]):
+   --button-color for the border (same width in every state, so the text
+   around does not move), tinted with it for the background; when checked,
+   the checkmark (green / red) in the right end of the box, in the room kept
+   free by the padding */
+.quizzer:is(.selection, .freetext) .input-wrapper {
+  --button-color: var(--blueish);
+  --answer-radius: 0.3em;
+  display: inline-block;
   position: relative;
-  padding: 1rem;
-  border: 3px solid var(--accent5);
-  border-radius: 1rem;
-  background-color: var(--shade1);
-}
 
-.quizzer button.answer.correct {
-  border-color: var(--accent3);
-  background-color: var(--accent3-bbg);
-}
+  &.correct {
+    --button-color: var(--greenish);
+  }
+  &.wrong {
+    --button-color: var(--redish);
+  }
 
-.quizzer button.answer.wrong {
-  border-color: var(--accent0);
-  background-color: var(--accent0-bbg);
-}
+  & :is(select, input) {
+    border: 3px solid var(--button-color);
+    border-radius: var(--answer-radius);
+    padding: 0.1em 1.5em 0.1em 0.3em;
+    background-color: color-mix(
+      in srgb,
+      var(--button-color),
+      var(--background-color) 90%
+    );
+    &:hover {
+      background-color: color-mix(
+        in srgb,
+        var(--button-color),
+        var(--background-color) 70%
+      );
+    }
+  }
 
-.quizzer button.answer.correct:hover {
-  background-color: var(--accent3-bg);
-}
-
-.quizzer button.answer.wrong:hover {
-  background-color: var(--accent0-bg);
+  & .checkmark {
+    /* inside the box's border, centered in its height */
+    top: 3px;
+    bottom: 3px;
+    right: 3px;
+    width: 2em; /* in its font-size: 1.4em of the box, under the padding */
+    display: grid;
+    place-items: center;
+    pointer-events: none; /* clicks go to the select / input */
+  }
 }
 
 .quizzer.assignment {
@@ -398,16 +393,9 @@
   border-top: 16px solid var(--shade3);
 }
 
-/* the places answers can be put: the categories (<div>) and the pool of
-   unassigned answers (.answer-fieldset), see makeDropZone() in renderer.js */
-.category {
-  display: grid;
-  grid-template-areas: "label" "items";
-  min-height: 64px;
-  padding: 0.1em;
-  text-align: center;
-}
-
+/* the places answers can be put: the categories (<div>, see below) and the
+   pool of unassigned answers (.answer-fieldset), see makeDropZone() in
+   renderer.js */
 .quizzer.assignment .answer-fieldset {
   transition:
     border-color 0.2s,
@@ -441,7 +429,6 @@
 
 :is(.category, .answer-fieldset) .items .answer {
   min-width: 128px;
-  /* box-shadow: 0px 0px 4px var(--blueish); */
   overflow: hidden;
 }
 
@@ -453,27 +440,53 @@
   gap: 1rem;
 }
 
-/* categories look like containers to drop answers into: dashed border,
-   sunken inside, label as a header strip */
+/* categories look like containers to drop answers into: dashed border in
+   --category-color, label as a header strip; the number (data-number) as a
+   tab in the top-left corner, like the letters of the answers (see the tab
+   rule below) */
 .categories .category {
+  --category-color: var(--shade4);
+  --tab-color: color-mix(
+    in srgb,
+    var(--category-color),
+    var(--background-color) 40%
+  );
+  --answer-radius: 0.5rem;
+  --border-width: 2px;
+  position: relative;
+  display: grid;
+  grid-template-areas: "label" "items";
   flex: 1 0 0;
-  border: 2px dashed var(--shade4);
-  border-radius: 0.5rem;
+  min-height: 64px;
+  padding: 0.1em;
+  border: var(--border-width) dashed var(--category-color);
+  border-radius: var(--answer-radius);
   background-color: var(--shade1);
-  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.12);
+  text-align: center;
   transition:
     border-color 0.2s,
     background-color 0.2s,
     scale 0.2s;
-}
 
-.categories .category:hover {
-  background-color: var(--shade2);
-}
+  &:hover {
+    background-color: var(--shade2);
+  }
 
-.categories .category > span {
-  margin: -0.1em -0.1em 0.25em; /* over the category's padding */
-  padding: 0.2em 0.5em;
+  /* the label; its number is in the tab */
+  & > span {
+    grid-area: label;
+    margin: -0.1em -0.1em 0.25em; /* over the category's padding */
+    padding: 0.2em 1.5em; /* symmetric: the centered label clears the tab */
+    font-weight: normal;
+    & > span {
+      display: none;
+    }
+  }
+
+  &::before {
+    content: attr(data-number);
+    transition: background-color 0.2s;
+  }
 }
 
 /* empty category: "drop here" (text set by renderer.js) */
@@ -486,28 +499,6 @@
   color: var(--shade4);
 }
 
-.category > span {
-  grid-area: label;
-  font-weight: normal;
-  & > span {
-    font-weight: bold;
-  }
-}
-
-.quizzer .answer-container .answer.selected {
-  border-color: var(--accent6);
-  background-color: var(--shade5);
-  color: var(--background-color);
-}
-
-.quizzer .answer-container .answer.selected:hover {
-  background-color: var(--shade3);
-}
-
-.quizzer .answer-container .answer.selected:active {
-  background-color: var(--shade6);
-}
-
 .dragover {
   background-color: var(--accent2-bg);
 }
@@ -516,6 +507,7 @@
    can go pulse, except the one it is in (unknown while dragging). */
 .quizzer-container:is(.dragging, :has(.answer.selected))
   :is(.category, .answer-fieldset):not(:has(.answer.selected), .dragover) {
+  --category-color: var(--accent2);
   border-color: var(--accent2);
   animation: quizzer-drop-target 0.8s ease-in-out infinite alternate;
 }
@@ -528,6 +520,7 @@
 
 /* the place under the dragged answer */
 .quizzer :is(.category, .answer-fieldset).dragover {
+  --category-color: var(--accent2);
   border-style: solid;
   border-color: var(--accent2);
   background-color: var(--accent2-bg);
@@ -535,22 +528,6 @@
 
 .quizzer .category.dragover {
   scale: 1.03;
-}
-
-.choice-quiz p {
-  text-align: center;
-}
-
-.choice-quiz .answer-container {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.submit-container {
-  margin-top: 1rem;
-  display: flex;
-  flex-direction: column;
 }
 
 button[type="submit"] {
@@ -585,77 +562,91 @@ button[type="submit"] {
   }
 }
 
-button.answer:hover {
-  background-color: var(--shade2);
-}
-
-button.answer:active {
-  background-color: var(--shade6);
-  color: var(--shade1);
-}
-
-button.answer[data-letter]::before {
-  content: attr(data-letter) ": ";
-  font-weight: bold;
-  top: 0;
-  left: 0.25rem;
-}
-
-/* choice buttons: corner radius in em, so it scales with the font (e.g.
-   .small); registered as a length, so it is computed to px on the button
-   and the letter tab (other font size) inherits that px value */
+/* choice and assignment buttons, categories: corner radius in em, so it
+   scales with the font (e.g. .small); registered as a length, so it is
+   computed to px on the element and the tab (other font size) inherits that
+   px value */
 @property --answer-radius {
   syntax: "<length>";
   inherits: true;
   initial-value: 0px;
 }
 
-/* choice buttons: --button-color (blue, or green/red when solved) for the
-   border, tinted with it for the background, and stronger for the answer
-   letter as a tab in the top-left corner; the symmetric inline padding keeps
-   the (centered) answer text clear of the tab */
-.quizzer.choice button.answer[data-letter] {
+/* choice and assignment buttons: --button-color (blue, green/red when
+   solved, accent6 when selected) for the border, tinted with it for the
+   background, and stronger for the tab with the answer letter; the
+   symmetric inline padding keeps the (centered) answer text clear of the
+   tab */
+.quizzer:is(.choice, .assignment) button.answer[data-letter] {
   --button-color: var(--blueish);
-  --answer-radius: 0.3em;
-  border-radius: var(--answer-radius);
-  padding: 0.5em 1.5em;
-  border-color: var(--button-color);
-  background-color: color-mix(
-    in srgb,
-    var(--button-color),
-    var(--background-color) 80%
-  );
-}
-
-.quizzer.choice button.answer[data-letter]:hover {
-  background-color: color-mix(
-    in srgb,
-    var(--button-color),
-    var(--background-color) 60%
-  );
-}
-
-.quizzer.choice button.answer[data-letter].correct {
-  --button-color: var(--greenish);
-}
-
-.quizzer.choice button.answer[data-letter].wrong {
-  --button-color: var(--redish);
-}
-
-.quizzer.choice button.answer[data-letter]::before {
   --tab-color: color-mix(
     in srgb,
     var(--button-color),
-    var(--background-color) 40%
+    var(--background-color) 50%
   );
-  content: attr(data-letter);
+  --answer-radius: 0.3em;
+  --border-width: 3px;
+  margin: 0.5em;
+  padding: 0.5em 1.5em;
+  border: var(--border-width) solid var(--button-color);
+  border-radius: var(--answer-radius);
+  background-color: color-mix(
+    in srgb,
+    var(--button-color),
+    var(--background-color) 90%
+  );
+  cursor: pointer;
+
+  &:hover {
+    background-color: color-mix(
+      in srgb,
+      var(--button-color),
+      var(--background-color) 70%
+    );
+  }
+
+  &.correct {
+    --button-color: var(--greenish);
+  }
+
+  &.wrong {
+    --button-color: var(--redish);
+  }
+
+  /* assignment answers can be dragged (during the drag itself, the browser
+     shows its own cursor) */
+  &[draggable="true"] {
+    cursor: grab;
+  }
+
+  /* assignment answer selected by clicking, to put it somewhere */
+  &.selected {
+    --button-color: var(--accent6);
+    background-color: var(--shade5);
+    color: var(--background-color);
+    &:hover {
+      background-color: var(--shade3);
+    }
+    &:active {
+      background-color: var(--shade6);
+    }
+  }
+
+  &::before {
+    content: attr(data-letter);
+  }
+}
+
+/* the tab of a choice / assignment button (letter) or category (number) in
+   the top-left corner, inside the border (--border-width), filled with
+   --tab-color, rounded like the element (--answer-radius) */
+.quizzer :is(button.answer[data-letter], .category[data-number])::before {
   position: absolute;
   top: 0;
   left: 0;
   box-sizing: border-box;
   padding: 0.15em 0.5em 0.2em 0.45em;
-  border-top-left-radius: calc(var(--answer-radius) - 3px);
+  border-top-left-radius: calc(var(--answer-radius) - var(--border-width));
   border-bottom-right-radius: var(--answer-radius);
   background-color: var(--tab-color);
   color: contrast-color(var(--tab-color));

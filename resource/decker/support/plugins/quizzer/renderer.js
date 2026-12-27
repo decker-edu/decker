@@ -40,10 +40,23 @@ export function resetAssignmentState() {
   dropTarget = null;
 }
 
+/**
+ * Puts an answer of an assignment quiz into a place (the items element of a
+ * category, or of the pool of answers). A moved answer is no longer checked:
+ * its .correct / .wrong and checkmark are removed (solveAssignmentQuiz()
+ * adds them again), and the check-solution button is no longer .correct.
+ */
+function placeAnswer(answer, items) {
+  items.appendChild(answer);
+  answer.classList.remove("correct", "wrong");
+  answer.querySelector(".checkmark")?.remove();
+  answer.closest(".quizzer-container")?.solver?.classList.remove("correct");
+}
+
 function handleDrop(event) {
   event.preventDefault();
   if (draggedAnswer && dropTarget) {
-    dropTarget.appendChild(draggedAnswer);
+    placeAnswer(draggedAnswer, dropTarget);
   }
   draggedAnswer = null;
   dropTarget = null;
@@ -60,7 +73,7 @@ function makeDropZone(zone, items) {
 
   function putSelectedAnswer() {
     if (selectedAnswer) {
-      items.appendChild(selectedAnswer);
+      placeAnswer(selectedAnswer, items);
       selectedAnswer.classList.remove("selected");
       selectedAnswer = null;
     }
@@ -445,23 +458,37 @@ export default {
     const wrapper = document.createElement("wrapper");
     wrapper.classList.add("input-wrapper");
     wrapper.appendChild(input);
+
+    // the reason of the entered answer, if it has one (see solveSelection)
+    const popover = document.createElement("div");
+    popover.className = "solution-popover";
+    popover.hidden = true;
+    wrapper.appendChild(popover);
+
     input.addEventListener("keydown", (event) => {
       if (event.key !== "Enter") {
         return;
       }
+      popover.hidden = true;
       let checkmark = wrapper.querySelector(".checkmark");
       if (!checkmark) {
         checkmark = document.createElement("span");
         checkmark.classList.add("checkmark", "fas", "fa-times");
         wrapper.appendChild(checkmark);
       }
+      wrapper.classList.remove("correct");
       wrapper.classList.add("wrong");
+      checkmark.classList.remove("fa-check");
       checkmark.classList.add("fa-times");
       input.setAttribute("aria-description", l10n.wrong);
       for (const option of choices.options) {
         if (
           option.label.trim().toLowerCase() === input.value.trim().toLowerCase()
         ) {
+          if (option.reason) {
+            popover.innerText = option.reason;
+            popover.hidden = false;
+          }
           if (option.correct === true) {
             wrapper.classList.remove("wrong");
             wrapper.classList.add("correct");
