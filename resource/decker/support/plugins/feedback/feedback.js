@@ -51,7 +51,7 @@ class Feedback {
 
   usertoken = undefined;
 
-  sending = false; // a comment/answer request is in flight
+  busy = false; // a send, action or login request is in flight
 
   // Counters of issued requests, to discard outdated responses
   menuRequest = 0;
@@ -208,6 +208,8 @@ class Feedback {
    * Tries to perfom a login with the entered credentials.
    */
   async sendLogin() {
+    if (this.busy) return;
+    this.busy = true;
     const form = this.menu.feedback_credentials;
     let credentials = {
       login: form.username_input.value,
@@ -225,6 +227,8 @@ class Feedback {
       form.password_input.value = "";
       form.password_input.classList.add("error");
       form.password_input.focus();
+    } finally {
+      this.busy = false;
     }
   }
 
@@ -239,8 +243,9 @@ class Feedback {
 
     const input = this.menu.feedback_input;
     // Ignore empty input and repeated sends while a request is in flight
-    if (!input.value.trim() || this.sending) return;
-    this.sending = true;
+    if (!input.value.trim() || this.busy) return;
+    this.busy = true;
+    this.showError();
 
     let slideId = this.reveal.getCurrentSlide().id;
     if (
@@ -274,7 +279,7 @@ class Feedback {
       console.error(error);
       this.showError(this.localization.send_error);
     } finally {
-      this.sending = false;
+      this.busy = false;
     }
   }
 
@@ -415,82 +420,85 @@ class Feedback {
   }
 
   /**
-   * Deletes the passed comment.
+   * Runs a list action (vote, delete, mark), one at a time: clicks while a
+   * request is in flight are ignored. Shows an error if it fails, and
+   * re-renders the list either way (a failed action may be partially done).
+   */
+  async runAction(action, { refreshSlideMenu = true } = {}) {
+    if (this.busy) return;
+    this.busy = true;
+    this.showError();
+    try {
+      await action();
+    } catch (error) {
+      console.error(error);
+      this.showError(this.localization.action_error);
+    } finally {
+      this.busy = false;
+    }
+    await this.requestMenuContent();
+    if (refreshSlideMenu) await this.requestSlideMenuUpdate();
+  }
+
+  /**
+   * Deletes the passed comment, after confirmation.
    * @param {*} comment
    */
-  async deleteQuestion(comment) {
-    try {
+  deleteQuestion(comment) {
+    if (!confirm(this.localization.question_container.confirm_delete)) return;
+    return this.runAction(async () => {
       const token = this.engine.token.admin || this.usertoken;
       await this.engine.api.deleteComment(comment.id, token);
       if (this.menu.feedback_input.commentId === comment.id) {
         this.clearTextArea();
       }
-      await this.requestMenuContent();
-      await this.requestSlideMenuUpdate();
-    } catch (error) {
-      console.error(error);
-    }
+    });
   }
 
   /**
-   * Deletes all answers to a comment.
+   * Deletes all answers to a comment, after confirmation. Stops at the first
+   * failure.
    * @param {*} comment
    */
-  async resetAnswers(comment) {
-    for (let answer of comment.answers) {
-      try {
+  resetAnswers(comment) {
+    if (!confirm(this.localization.question_container.confirm_reset)) return;
+    return this.runAction(async () => {
+      for (const answer of comment.answers) {
         await this.engine.api.deleteAnswer(answer.id, this.engine.token.admin);
-      } catch (error) {
-        console.error(error);
       }
-    }
-    await this.requestMenuContent();
-    await this.requestSlideMenuUpdate();
+    });
   }
 
   /**
-   * Deletes the passed answer.
+   * Deletes the passed answer, after confirmation.
    * @param {*} answer
    */
-  async deleteAnswer(answer) {
-    try {
-      await this.engine.api.deleteAnswer(answer.id, this.engine.token.admin);
-    } catch (error) {
-      console.error(error);
-    }
-    await this.requestMenuContent();
-    await this.requestSlideMenuUpdate();
+  deleteAnswer(answer) {
+    if (!confirm(this.localization.answer_container.confirm_delete)) return;
+    return this.runAction(() =>
+      this.engine.api.deleteAnswer(answer.id, this.engine.token.admin)
+    );
   }
 
   /**
    * Marks a question as answered (does not need to have a written answer)
    * @param {*} comment
    */
-  async markQuestion(comment) {
-    try {
-      await this.engine.api.postAnswer(comment.id, this.engine.token.admin);
-    } catch (error) {
-      console.error(error);
-    }
-    await this.requestMenuContent();
-    await this.requestSlideMenuUpdate();
+  markQuestion(comment) {
+    return this.runAction(() =>
+      this.engine.api.postAnswer(comment.id, this.engine.token.admin)
+    );
   }
 
   /**
    * Gives the comment a +1 or revokes it if this user has already done so.
    * @param {*} comment
    */
-  async voteComment(comment) {
-    let vote = {
-      comment: comment.id,
-      voter: this.usertoken,
-    };
-    try {
-      await this.engine.api.voteComment(vote);
-    } catch (error) {
-      console.error(error);
-    }
-    await this.requestMenuContent();
+  voteComment(comment) {
+    const vote = { comment: comment.id, voter: this.usertoken };
+    return this.runAction(() => this.engine.api.voteComment(vote), {
+      refreshSlideMenu: false,
+    });
   }
 
   /**
@@ -1084,6 +1092,7 @@ let plugin = () => {
         send_comment_label: "Send Message",
         send_comment_html: "Send<br>Message",
         send_error: "Your message could not be sent. Please try again.",
+        action_error: "The action failed. Please try again.",
         interface: {
           open_label: "Open Feedback Menu",
           menu_title: "Questions",
@@ -1107,11 +1116,14 @@ let plugin = () => {
           notanswered: "Question has not been answered",
           votes: "Up-Votes",
           question: "Question",
+          confirm_delete: "Delete this question?",
+          confirm_reset: "Delete all answers to this question?",
         },
         answer_container: {
           delete: "Delete answer",
           answer: "Answer",
           link: "Open link in new tab",
+          confirm_delete: "Delete this answer?",
         },
       };
 
@@ -1125,6 +1137,8 @@ let plugin = () => {
           send_comment_html: "Nachricht<br>senden",
           send_error:
             "Die Nachricht konnte nicht gesendet werden. Bitte erneut versuchen.",
+          action_error:
+            "Die Aktion ist fehlgeschlagen. Bitte erneut versuchen.",
           interface: {
             open_label: "Fragemenü öffnen",
             menu_title: "Fragen",
@@ -1148,11 +1162,14 @@ let plugin = () => {
             notanswered: "Frage wurde noch nicht beantwortet",
             votes: "Stimmen",
             question: "Frage",
+            confirm_delete: "Diese Frage löschen?",
+            confirm_reset: "Alle Antworten auf diese Frage löschen?",
           },
           answer_container: {
             delete: "Antwort löschen",
             answer: "Antwort",
             link: "Link in neuem Tab öffnen",
+            confirm_delete: "Diese Antwort löschen?",
           },
         };
       }
