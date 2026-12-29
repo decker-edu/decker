@@ -1,4 +1,5 @@
 import { modifyMedia, restoreMedia } from "../../js/media-a11y.js";
+import "../../vendor/purify.min.js"; // provides global DOMPurify
 
 let Reveal;
 let centralSlide;
@@ -223,13 +224,13 @@ function activateHandoutMode() {
               for (const comment of comments) {
                 const message = document.createElement("div");
                 message.className = "handout-feedback-comment";
-                message.innerHTML = comment.html;
+                message.innerHTML = DOMPurify.sanitize(comment.html ?? "");
                 commentWrapper.appendChild(message);
                 window.MathJax.typeset([message]);
                 for (const answer of comment.answers) {
                   const message = document.createElement("div");
                   message.className = "handout-feedback-answer";
-                  message.innerHTML = answer.html;
+                  message.innerHTML = DOMPurify.sanitize(answer.html ?? "");
                   commentWrapper.appendChild(message);
                   window.MathJax.typeset([message]);
                 }

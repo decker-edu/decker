@@ -6,6 +6,30 @@
  * @author Sebastian Hauer (rewrite)
  */
 import client from "./api-client.js";
+import "../../vendor/purify.min.js"; // provides global DOMPurify
+
+/**
+ * Comment and answer HTML comes from the server, rendered from user Markdown.
+ * Sanitize it before inserting it into the page.
+ */
+function sanitize(html) {
+  return DOMPurify.sanitize(html ?? "");
+}
+
+/**
+ * Returns the link as URL if it is an http(s) link, undefined otherwise.
+ */
+function safeLink(link) {
+  try {
+    const url = new URL(link);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 class Feedback {
   timeout = 500;
 
@@ -29,6 +53,12 @@ class Feedback {
   };
 
   usertoken = undefined;
+
+  sending = false; // a comment/answer request is in flight
+
+  // Counters of issued requests, to discard outdated responses
+  menuRequest = 0;
+  slideMenuRequest = 0;
 
   open_button = undefined;
   button_badge = undefined;
@@ -64,7 +94,7 @@ class Feedback {
   get deckURL() {
     let url = new URL(window.location);
     url.hash = "";
-    url.query = "";
+    url.search = "";
     url.username = "";
     url.password = "";
     return url.toString();
@@ -241,6 +271,15 @@ class Feedback {
    * @param {*} event
    */
   async sendComment(event) {
+    // Before any await, otherwise Shift+Enter already inserted a newline
+    event.stopPropagation();
+    event.preventDefault();
+
+    const input = this.menu.feedback_input;
+    // Ignore empty input and repeated sends while a request is in flight
+    if (!input.value.trim() || this.sending) return;
+    this.sending = true;
+
     let slideId = this.reveal.getCurrentSlide().id;
     if (
       document.documentElement.classList.contains("handout") &&
@@ -248,39 +287,32 @@ class Feedback {
     ) {
       slideId = this.mostRecentSlideID;
     }
-    if (this.menu.feedback_input.hasAttribute("answer")) {
-      try {
+    try {
+      if (input.hasAttribute("answer")) {
         await this.engine.api.postAnswer(
-          this.menu.feedback_input.commentId,
+          input.commentId,
           this.engine.token.admin,
-          this.menu.feedback_input.value,
+          input.value,
           null
         );
-        this.clearTextArea();
-        await this.requestMenuContent();
-        await this.requestSlideMenuUpdate();
-      } catch (error) {
-        console.error(error);
-      }
-    } else {
-      try {
+      } else {
         await this.engine.api.submitComment(
           this.engine.deckId,
           slideId,
           this.engine.token.admin || this.usertoken,
-          this.menu.feedback_input.value,
-          this.menu.feedback_input.commentId,
+          input.value,
+          input.commentId,
           window.location.toString()
         );
-        this.clearTextArea();
-        await this.requestMenuContent();
-        await this.requestSlideMenuUpdate();
-      } catch (error) {
-        console.error(error);
       }
+      this.clearTextArea();
+      await this.requestMenuContent();
+      await this.requestSlideMenuUpdate();
+    } catch (error) {
+      console.error(error);
+    } finally {
+      this.sending = false;
     }
-    event.stopPropagation();
-    event.preventDefault();
   }
 
   /**
@@ -349,10 +381,13 @@ class Feedback {
       return;
     }
     this.mostRecentSlideID = slideId;
+    const request = ++this.menuRequest;
     try {
       const token = this.engine.token.admin || this.usertoken;
       const deckId = this.engine.deckId;
       const list = await this.engine.api.getComments(deckId, slideId, token);
+      // Responses may arrive out of order: only apply the latest request
+      if (request !== this.menuRequest) return;
       this.updateMenuContent(list);
     } catch (error) {
       console.error(error);
@@ -473,7 +508,7 @@ class Feedback {
     let template = document.createElement("template");
     template.innerHTML = String.raw`<li class="feedback-item" role="menuitem">
   <div class="feedback-content">
-    <span class="sr-only">${text.question}: </span>${comment.html}
+    <span class="sr-only">${text.question}: </span>${sanitize(comment.html)}
   </div>
   <div class="feedback-controls">
     <div class="feedback-controls-wrapper">
@@ -572,8 +607,8 @@ class Feedback {
   createAnswerContainer(answer) {
     let isAdmin = this.engine.token.admin != null;
     let text = this.localization.answer_container;
-    let url = answer.link ? new URL(answer.link) : undefined;
-    let html = answer.html ? answer.html : "";
+    let url = answer.link ? safeLink(answer.link) : undefined;
+    let html = sanitize(answer.html);
     let template = document.createElement("template");
     template.innerHTML = String.raw`
       <li class="feedback-item answer" role="menu-item">
@@ -670,8 +705,11 @@ class Feedback {
    * @returns Promise that resolves when the update is finished
    */
   async requestSlideMenuUpdate() {
+    const request = ++this.slideMenuRequest;
     try {
       const list = await this.engine.api.getComments(this.engine.deckId);
+      // Responses may arrive out of order: only apply the latest request
+      if (request !== this.slideMenuRequest) return;
       this.updateSlideMenu(list);
     } catch (error) {
       console.error(error);

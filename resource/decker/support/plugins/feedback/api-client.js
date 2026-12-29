@@ -16,7 +16,7 @@ class RESTClient {
   }
 
   async getToken(deck) {
-    return fetch(`${this.base}/token?deckid=${deck}`, {
+    return fetch(`${this.base}/token?deckid=${encodeURIComponent(deck)}`, {
       method: "GET",
       mode: this.cors ? "cors" : "same-origin",
       credentials: this.cors ? "omit" : "include",
