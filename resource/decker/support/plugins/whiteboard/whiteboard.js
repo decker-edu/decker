@@ -73,7 +73,7 @@ let saveFailed = false;
 let autoToggle = false;
 
 // is the user generating a PDF?
-const printMode = /print-pdf/gi.test(window.location.search);
+const printMode = /print-pdf/i.test(window.location.search);
 
 // whiteboard SVG of the current slide (edited by board.js)
 let svg = null;

@@ -158,7 +158,7 @@ if (Decker.uiLanguage() === "de") {
   localization.slide = "Folie";
 }
 
-const a11y = /a11y/gi.test(window.location.search);
+const a11y = /a11y/i.test(window.location.search);
 
 const Plugin = {
   id: "a11y",

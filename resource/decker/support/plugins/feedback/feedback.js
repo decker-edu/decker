@@ -993,7 +993,7 @@ class Feedback {
   }
 }
 
-const printMode = /print-pdf/gi.test(window.location.search);
+const printMode = /print-pdf/i.test(window.location.search);
 
 let plugin = () => {
   return {

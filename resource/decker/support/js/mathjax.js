@@ -67,7 +67,7 @@ export function configureMathJax() {
   if (!options) console.error("MathJax not configured. Should not happen.");
 
   // is initial a11y mode requested?
-  const a11y = /a11y/gi.test(window.location.search);
+  const a11y = /a11y/i.test(window.location.search);
 
   // language used for speech
   const language = Decker.meta.lang || navigator.language;

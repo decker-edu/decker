@@ -725,8 +725,8 @@ function createButtons() {
   }
 }
 
-const a11y = /a11y/gi.test(window.location.search);
-const handout = /handout/gi.test(window.location.search);
+const a11y = /a11y/i.test(window.location.search);
+const handout = /handout/i.test(window.location.search);
 
 const Plugin = {
   id: "handout",

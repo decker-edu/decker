@@ -17,7 +17,7 @@ import "./plugin-csszoom.js";
 let Reveal;
 
 // chart config options
-const printMode = /print-pdf/gi.test(window.location.search);
+const printMode = /print-pdf/i.test(window.location.search);
 let chartConfig;
 let pixelRatio = 1;
 

@@ -4,8 +4,8 @@ let Reveal;
 const deckPathname = location.pathname;
 
 // is the user generating a PDF?
-const printMode = /print-pdf/gi.test(window.location.search);
-const presenterStartup = /presenter/gi.test(window.location.search);
+const printMode = /print-pdf/i.test(window.location.search);
+const presenterStartup = /presenter/i.test(window.location.search);
 
 // view menu button
 let pluginButton = undefined;

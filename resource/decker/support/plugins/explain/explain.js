@@ -111,7 +111,7 @@ class UIState {
 }
 
 // is the user generating a PDF?
-const printMode = /print-pdf/gi.test(window.location.search);
+const printMode = /print-pdf/i.test(window.location.search);
 
 // GUI helper (uses named parameters)
 function createElement({ type, id, classes, title, parent, onclick = null }) {
