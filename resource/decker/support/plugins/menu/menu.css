@@ -126,12 +126,6 @@ ul.slide-list > li.separator-slide:has(a[aria-current]) {
   display: block;
 }
 
-fieldset {
-  padding: 0.5rem;
-  border: 1px inset var(--foreground-color);
-  border-radius: 0.5rem;
-}
-
 .dark #decker-menu-color-button::before {
   content: "\f185";
 }

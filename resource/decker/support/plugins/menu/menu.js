@@ -15,7 +15,6 @@ class SlideMenu {
   open_button;
   position;
   menu;
-  slide_list;
 
   constructor(position, reveal) {
     this.reveal = reveal;
@@ -31,9 +30,7 @@ class SlideMenu {
       fullscreen_button: undefined,
       slide_list: undefined
     };
-    this.plugin_buttons = {
-      container: undefined
-    };
+    this.plugin_buttons = undefined;
     this.glass = undefined;
     this.position = position;
     this.localization = undefined;
@@ -45,28 +42,6 @@ class SlideMenu {
 
   set inert(value) {
     this.menu.container.inert = !!value; //force cast to boolean
-  }
-
-  /**
-   * Exposes the list items for other plugins.
-   * @param {*} h
-   * @param {*} v
-   * @returns
-   */
-  getListItem(h, v) {
-    let childNodes = this.menu.slide_list.childNodes;
-    for (let i = 0; i < childNodes.length; i++) {
-      if (childNodes[i].getAttribute("data-slide-h") == h) {
-        if (v) {
-          if (childNodes[i].getAttribute("data-slide-v") == v) {
-            return childNodes[i];
-          }
-        } else {
-          return childNodes[i];
-        }
-      }
-    }
-    return undefined;
   }
 
   getListItemByID(slideid) {
@@ -357,19 +332,25 @@ class SlideMenu {
    * @returns
    */
   createListItem(slide, h, v) {
-    let template = document.createElement("template");
     let title = this.getTitle(slide, "h1, h2, h3, h4, h5");
     title = `${h + 1}.${v !== undefined ? v + 1 : ""} ${title}`;
-    template.innerHTML = String.raw`<li class="slide-list-item" data-slide-h="${h}" ${
-      v !== undefined ? 'data-slide-v="' + v + '"' : ""
-    } data-slide-id="${slide.id}" role="presentation">
-      <a class="slide-link" href="#${
-        slide.id
-      }" target="_self" role="menuitem">${title}</a>
-    </li>`;
-    let item = template.content.firstElementChild;
-    let link = item.firstElementChild;
+
+    // Build via DOM API: titles are plain text and must not be parsed as HTML.
+    let item = document.createElement("li");
+    item.className = "slide-list-item";
+    item.setAttribute("role", "presentation");
+    item.dataset.slideH = h;
+    if (v !== undefined) item.dataset.slideV = v;
+    item.dataset.slideId = slide.id;
+
+    let link = document.createElement("a");
+    link.className = "slide-link";
+    link.href = "#" + slide.id;
+    link.target = "_self";
+    link.setAttribute("role", "menuitem");
+    link.textContent = title;
     link.addEventListener("click", (event) => this.toggleMenu(event));
+    item.appendChild(link);
     return item;
   }
 
@@ -435,12 +416,7 @@ class SlideMenu {
           })
           .join(" ")
           .trim()
-          .replace(/^(.{16}[^\s]*).*/, "$1") // limit to 16 chars plus any consecutive non-whitespace chars (to avoid breaking words)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#039;") + "...";
+          .replace(/^(.{16}[^\s]*).*/, "$1") + "..."; // limit to 16 chars plus any consecutive non-whitespace chars (to avoid breaking words)
     }
     return title;
   }
@@ -514,17 +490,24 @@ class SlideMenu {
       if (this.menu.color_button.ariaDisabled === "true") return;
       colorScheme.toggleColor();
     });
-    this.menu.fullscreen_button.addEventListener("click", (event) => {
-      if (document.fullscreenElement) {
-        document.exitFullscreen();
-        event.target.classList.add("fa-up-right-and-down-left-from-center");
-        event.target.classList.remove("fa-down-left-and-up-right-to-center");
-      } else {
-        document.documentElement.requestFullscreen();
-        event.target.classList.add("fa-down-left-and-up-right-to-center");
-        event.target.classList.remove("fa-up-right-and-down-left-from-center");
-      }
-    });
+    if (document.fullscreenEnabled) {
+      this.menu.fullscreen_button.addEventListener("click", () => {
+        const request = document.fullscreenElement
+          ? document.exitFullscreen()
+          : document.documentElement.requestFullscreen();
+        request.catch((error) => console.warn("fullscreen:", error));
+      });
+      // Sync icon with actual state, also when fullscreen is left via ESC
+      document.addEventListener("fullscreenchange", () => {
+        const full = !!document.fullscreenElement;
+        const button = this.menu.fullscreen_button;
+        button.classList.toggle("fa-down-left-and-up-right-to-center", full);
+        button.classList.toggle("fa-up-right-and-down-left-from-center", !full);
+      });
+    } else {
+      // e.g. iPhone Safari: no Fullscreen API
+      this.menu.fullscreen_button.ariaDisabled = "true";
+    }
     this.menu.close_button.addEventListener("click", (event) =>
       this.closeMenu(event)
     );
@@ -566,7 +549,7 @@ class SlideMenu {
           break;
         case "End":
           setTimeout(() =>
-            this.menu.slide_list.querySelector("[aria-current]").focus()
+            this.menu.slide_list.querySelector("[aria-current]")?.focus()
           );
           event.preventDefault();
           break;
@@ -591,23 +574,6 @@ class SlideMenu {
         });
       }
     });
-  }
-
-  addMenuButton(id, icon, title, callback) {
-    const button = document.createElement("button");
-    button.id = id;
-    button.classList.add("fa-button", "fas", icon);
-    button.title = title;
-    button.setAttribute("aria-label", title);
-    button.setAttribute("role", "menuitem");
-    button.addEventListener("click", callback);
-    const menuHeaderButtons = document.getElementsByClassName(
-      "menu-header-buttons"
-    );
-    if (menuHeaderButtons.length > 0) {
-      const container = menuHeaderButtons[0];
-      container.insertBefore(button, this.menu.color_button);
-    }
   }
 
   addPluginButton(id, classes, title, callback) {
@@ -659,12 +625,9 @@ const plugin = () => {
   return {
     id: "decker-menu",
     getSlideList: undefined,
-    getListItem: undefined,
     getListItemByID: undefined,
     updateCurrentSlideMark: undefined,
-    addMenuButton: undefined,
     addPluginButton: undefined,
-    inhibitKeyboard: undefined,
     init(reveal) {
       if (printMode) return;
       const menu = new SlideMenu("TOP_LEFT", reveal);
@@ -677,9 +640,7 @@ const plugin = () => {
         toggle_fullscreen_label: "Toggle Fullscreen Mode",
         close_label: "Close Navigation Menu",
         no_title: "No Title",
-        title: "Navigation",
         print_confirmation: "Leave presentation to export it to PDF?",
-        index_confirmation: "Go back to index page?",
         navigationmenu_label: "Navigation Menu",
         navigation_list_label: "Slide List"
       };
@@ -696,9 +657,7 @@ const plugin = () => {
           toggle_fullscreen_label: "Vollbildmodus an-/ausschalten",
           close_label: "Navigationsmenu schließen",
           no_title: "Kein Titel",
-          title: "Navigation",
           print_confirmation: "Seite verlassen, um sie als PDF zu exportieren?",
-          index_confirmation: "Zurück zur Index-Seite gehen?",
           navigationmenu_label: "Navigationsmenu",
           navigation_list_label: "Folienliste"
         };
@@ -713,16 +672,8 @@ const plugin = () => {
         return menu.getSlideList();
       };
 
-      this.getListItem = (h, v) => {
-        return menu.getListItem(h, v);
-      };
-
       this.getListItemByID = (id) => {
         return menu.getListItemByID(id);
-      };
-
-      this.addMenuButton = (id, icon, title, callback) => {
-        menu.addMenuButton(id, icon, title, callback);
       };
 
       this.addPluginButton = (id, icon, title, callback) => {
@@ -733,7 +684,12 @@ const plugin = () => {
         menu.updateCurrentSlideMark(slide);
       };
 
-      this.slide_list_container = menu;
+      reveal.addEventListener("slidechanged", (event) => {
+        menu.updateCurrentSlideMark(event.currentSlide);
+      });
+      reveal.addEventListener("ready", () => {
+        menu.updateCurrentSlideMark();
+      });
 
       if (!reveal.hasPlugin("ui-anchors")) {
         console.log("no decker ui anchor plugin loaded");
@@ -741,13 +697,6 @@ const plugin = () => {
       }
       let anchors = reveal.getPlugin("ui-anchors");
       anchors.placeButton(menu.open_button, menu.position);
-      reveal.addEventListener("slidechanged", (event) => {
-        const currentSlide = event.currentSlide;
-        menu.updateCurrentSlideMark(currentSlide);
-      });
-      reveal.addEventListener("ready", () => {
-        this.updateCurrentSlideMark();
-      });
     }
   };
 };

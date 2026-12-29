@@ -379,7 +379,9 @@
 .answer-container fieldset {
   position: relative;
   flex: 1 0 0;
+  padding: 0.5rem;
   border: 2px solid var(--shade4);
+  border-radius: 0.5rem;
 }
 
 .answer-container fieldset legend {
