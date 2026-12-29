@@ -1,3 +1,15 @@
+/**
+ * Rejects on HTTP error status (fetch only rejects on network errors).
+ */
+function checkStatus(response) {
+  if (!response.ok) {
+    throw new Error(
+      `${response.status} ${response.statusText} (${response.url})`
+    );
+  }
+  return response;
+}
+
 class RESTClient {
   base = "localhost:8080";
   cors = false;
@@ -12,7 +24,9 @@ class RESTClient {
       method: "GET",
       mode: this.cors ? "cors" : "same-origin",
       cache: "no-store",
-    }).then((response) => response.json());
+    })
+      .then(checkStatus)
+      .then((response) => response.json());
   }
 
   async getToken(deck) {
@@ -21,7 +35,9 @@ class RESTClient {
       mode: this.cors ? "cors" : "same-origin",
       credentials: this.cors ? "omit" : "include",
       cache: "no-store",
-    }).then((response) => response.json());
+    })
+      .then(checkStatus)
+      .then((response) => response.json());
   }
 
   async getLogin(credentials) {
@@ -55,7 +71,9 @@ class RESTClient {
       mode: this.cors ? "cors" : "same-origin",
       cache: "no-store",
       body: JSON.stringify(data),
-    }).then((response) => response.json());
+    })
+      .then(checkStatus)
+      .then((response) => response.json());
   }
 
   async submitComment(deck, slide, token, markdown, id, location) {
@@ -64,7 +82,9 @@ class RESTClient {
       method: "POST",
       mode: this.cors ? "cors" : "same-origin",
       body: JSON.stringify(data),
-    }).then((response) => response.json());
+    })
+      .then(checkStatus)
+      .then((response) => response.json());
   }
 
   async deleteComment(key, token) {
@@ -73,7 +93,7 @@ class RESTClient {
       method: "DELETE",
       mode: this.cors ? "cors" : "same-origin",
       body: JSON.stringify(data),
-    });
+    }).then(checkStatus);
   }
 
   async voteComment(vote) {
@@ -82,7 +102,7 @@ class RESTClient {
       mode: this.cors ? "cors" : "same-origin",
       cache: "no-store",
       body: JSON.stringify(vote),
-    });
+    }).then(checkStatus);
   }
 
   async postAnswer(comment, token, markdown, link) {
@@ -91,7 +111,7 @@ class RESTClient {
       method: "POST",
       mode: this.cors ? "cors" : "same-origin",
       body: JSON.stringify(data),
-    });
+    }).then(checkStatus);
   }
 
   async deleteAnswer(key, token) {
@@ -100,7 +120,7 @@ class RESTClient {
       method: "DELETE",
       mode: this.cors ? "cors" : "same-origin",
       body: JSON.stringify(data),
-    });
+    }).then(checkStatus);
   }
 }
 
