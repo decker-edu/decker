@@ -170,11 +170,6 @@ div.feedback-header button {
   /* color: var(--menu-header-text-color); */
 }
 
-div.feedback-footer button {
-  flex: 0 1;
-  /* color: var(--feedback-footer-text-color); */
-}
-
 ul.feedback-list button {
   cursor: pointer;
   border: none;
@@ -344,79 +339,56 @@ div.feedback-question-input textarea::placeholder {
   display: flex;
   flex-flow: row nowrap;
   align-items: center;
+  gap: 0.5em;
 
   padding: 0.3em;
   color: var(--feedback-footer-text-color);
   background: var(--feedback-footer-background-color);
 }
 
-div.feedback-credentials {
+/* Admin login: two fields and an icon button in one row. In admin mode only
+   the (sign-out) button remains, right-aligned and highlighted. */
+.feedback-credentials {
   display: flex;
-  flex: 1 0;
-}
-
-div.feedback-credentials.visible {
-  visibility: visible;
-}
-
-div.feedback-credentials:not(.visible) {
-  visibility: hidden;
-}
-
-div.feedback-credentials input {
-  flex: 1 0;
-  color: var(--foreground-color);
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5em;
+  min-width: 0;
   margin: 0;
-  margin-left: 0.5em;
-  padding: 0.3em;
-  width: 40%;
+}
 
+.feedback-credentials input {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0.4em 0.6em;
+
+  font: inherit;
+  font-size: 0.8em;
+  color: var(--foreground-color);
   background-color: var(--feedback-input-background-color);
 
   border: none;
   border-radius: var(--feedback-element-border-radius);
-
-  font-size: 0.8em;
 }
 
-div.feedback-credentials input.error {
+.feedback-credentials input.error {
   background-color: var(--accent0-bbg);
+  outline: 2px solid var(--accent0);
+  outline-offset: -2px;
 }
 
-div.feedback-credentials button {
-  background-color: var(--accent5);
-  color: var(--background-color);
-  font-weight: bold;
-  margin-left: 0.5rem;
-  padding: 0.5rem;
-  border-radius: 0.5rem;
-}
-
-div.feedback-credentials button:hover {
-  background-color: var(--accent5-bg);
-  color: var(--foreground-color);
-}
-
-div.feedback-credentials button:active {
-  background-color: var(--accent5-fg);
-  color: var(--background-color);
-}
-
-div.feedback-login {
-  flex: 0 1;
-
-  color: var(--feedback-footer-text-color);
-  background-color: rgba(0, 0, 0, 0);
-  font-size: 1em;
-}
-
-div.feedback-login:not(.admin) {
-  opacity: 1;
+.feedback-credentials button {
+  flex: 0 0 auto;
   color: var(--feedback-footer-text-color);
 }
 
-div.feedback-login.admin {
-  opacity: 1;
+.feedback-credentials.admin input {
+  display: none;
+}
+
+.feedback-credentials.admin button {
   color: var(--accent0);
 }
 

@@ -38,7 +38,6 @@ class Feedback {
     interface: undefined,
     question_container: undefined,
     answer_container: undefined,
-    send_credentials: undefined,
   };
 
   reveal = undefined;
@@ -70,8 +69,6 @@ class Feedback {
     feedback_list: undefined,
     feedback_input: undefined,
     feedback_send_button: undefined,
-    feedback_login_area: undefined,
-    feedback_login_button: undefined,
     feedback_credentials: {
       container: undefined,
       username_input: undefined,
@@ -176,71 +173,53 @@ class Feedback {
   }
 
   /**
-   * Turns on or off the login credentials area in the footer.
+   * Switches the login form between login (fields + sign-in button) and
+   * admin mode (only the sign-out button).
    */
-  toggleLoginArea() {
-    if (this.menu.feedback_login_area.classList.contains("admin")) {
-      this.engine.token.admin = null;
-      this.menu.feedback_credentials.username_input.value = "";
-      this.menu.feedback_credentials.password_input.value = "";
-      this.menu.feedback_login_area.classList.remove("admin");
-      this.menu.feedback_credentials.container.classList.remove("visible");
-      this.menu.feedback_login_button.classList.remove("fa-sign-out-alt");
-      this.menu.feedback_login_button.classList.add("fa-sign-in-alt");
-      this.menu.feedback_login_button.setAttribute(
-        "title",
-        this.localization.interface.login_as_admin
-      );
-      this.menu.feedback_login_button.setAttribute(
-        "aria-label",
-        this.localization.interface.login_as_admin
-      );
-      this.requestMenuContent();
-    } else {
-      if (
-        this.menu.feedback_credentials.container.classList.contains("visible")
-      ) {
-        this.menu.feedback_credentials.container.classList.remove("visible");
-      } else {
-        this.menu.feedback_credentials.container.classList.add("visible");
-        this.menu.feedback_credentials.username_input.focus();
-      }
-    }
+  setAdminMode(admin) {
+    const form = this.menu.feedback_credentials;
+    const label = admin
+      ? this.localization.interface.logout_as_admin
+      : this.localization.interface.login_as_admin;
+    form.container.classList.toggle("admin", admin);
+    form.username_input.value = "";
+    form.password_input.value = "";
+    form.login_button.classList.toggle("fa-sign-in-alt", !admin);
+    form.login_button.classList.toggle("fa-sign-out-alt", admin);
+    form.login_button.title = label;
+    form.login_button.setAttribute("aria-label", label);
+  }
+
+  /**
+   * Leaves admin mode.
+   */
+  logout() {
+    this.engine.token.admin = null;
+    this.setAdminMode(false);
+    this.requestMenuContent();
   }
 
   /**
    * Tries to perfom a login with the entered credentials.
    */
   async sendLogin() {
+    const form = this.menu.feedback_credentials;
     let credentials = {
-      login: this.menu.feedback_credentials.username_input.value,
-      password: this.menu.feedback_credentials.password_input.value,
+      login: form.username_input.value,
+      password: form.password_input.value,
       deck: this.engine.deckId,
     };
     try {
-      this.menu.feedback_credentials.password_input.classList.remove("error");
+      form.password_input.classList.remove("error");
       const token = await this.engine.api.getLogin(credentials);
       this.engine.token.admin = token.admin;
-      this.menu.feedback_login_area.classList.add("admin");
-      this.menu.feedback_credentials.username_input.value = "";
-      this.menu.feedback_credentials.password_input.value = "";
-      this.menu.feedback_credentials.container.classList.remove("visible");
-      this.menu.feedback_login_button.classList.remove("fa-sign-in-alt");
-      this.menu.feedback_login_button.classList.add("fa-sign-out-alt");
-      this.menu.feedback_login_button.setAttribute(
-        "title",
-        this.localization.interface.logout_as_admin
-      );
-      this.menu.feedback_login_button.setAttribute(
-        "aria-label",
-        this.localization.interface.logout_as_admin
-      );
+      this.setAdminMode(true);
       this.requestMenuContent();
     } catch (error) {
       console.error(error);
-      this.menu.feedback_credentials.password_input.value = "";
-      this.menu.feedback_credentials.password_input.classList.add("error");
-      this.menu.feedback_credentials.password_input.focus();
+      form.password_input.value = "";
+      form.password_input.classList.add("error");
+      form.password_input.focus();
     }
   }
 
@@ -300,6 +279,8 @@ class Feedback {
     this.menu.feedback_input.value = "";
     this.menu.feedback_input.placeholder =
       this.localization.question_placeholder;
+    this.menu.feedback_input.ariaLabel =
+      this.localization.question_container.question;
     this.menu.feedback_input.commentId = null;
     this.menu.feedback_input.removeAttribute("answer");
   }
@@ -381,6 +362,7 @@ class Feedback {
     this.menu.feedback_input.commentId = comment.id;
     this.menu.feedback_input.setAttribute("answer", true);
     this.menu.feedback_input.placeholder = this.localization.answer_placeholder;
+    this.menu.feedback_input.ariaLabel = this.localization.answer_container.answer;
     this.menu.feedback_input.focus();
   }
 
@@ -394,6 +376,8 @@ class Feedback {
     this.menu.feedback_input.removeAttribute("answer");
     this.menu.feedback_input.placeholder =
       this.localization.question_placeholder;
+    this.menu.feedback_input.ariaLabel =
+      this.localization.question_container.question;
     this.menu.feedback_input.focus();
   }
 
@@ -490,9 +474,12 @@ class Feedback {
   </div>
   <div class="feedback-controls">
     <div class="feedback-controls-wrapper">
-      <span class="votes" title="${text.votes}" aria-label="${
-      comment.votes > 0 ? comment.votes : 0
-    } ${text.votes}">${comment.votes > 0 ? comment.votes : ""}</span>
+      <span class="votes" title="${text.votes}" aria-hidden="true">${
+        comment.votes > 0 ? comment.votes : ""
+      }</span>
+      <span class="sr-only">${comment.votes > 0 ? comment.votes : 0} ${
+        text.votes
+      }</span>
       <button class="${comment.didvote ? "fas" : "far"} fa-thumbs-up vote ${
       !isAuthor ? "canvote" : "cantvote"
     } ${comment.didvote ? "didvote" : ""}"
@@ -604,8 +591,8 @@ class Feedback {
           ${
             url
               ? `
-            <a href="${url}" target="_blank">
-              <i class="fas fa-external-link-alt"></i>
+            <a href="${url}" target="_blank" aria-label="${text.link}">
+              <i class="fas fa-external-link-alt" aria-hidden="true"></i>
             </a>`
               : ""
           }
@@ -752,18 +739,15 @@ class Feedback {
       </div>
       <ul class="feedback-list"></ul>
       <div class="feedback-question-input">
-        <textarea wrap="hard" placeholder="${this.localization.question_placeholder}"></textarea> 
+        <textarea wrap="hard" placeholder="${this.localization.question_placeholder}" aria-label="${this.localization.question_container.question}"></textarea>
         <button class="feedback-send-button" aria-label="${this.localization.send_comment_label}"><span class="fas fa-paper-plane"></span><span>${this.localization.send_comment_html}</span></button>
       </div>
       <div class="feedback-footer">
-        <div class="feedback-login">
-          <button id="feedback-login-button" class="fa-button fas fa-sign-in-alt" title="${text.login_as_admin}" aria-label="${text.login_as_admin}"></button>
-        </div>
-        <div class="feedback-credentials">
-          <input id="feedback-username" placeholder="${text.username_placeholder}">
-          <input id="feedback-password" placeholder="${text.password_placeholder}" type="password">
-          <button id="feedback-login-send" type="button" title="${text.send_credentials}" aria-label="${text.send_credentials}">${text.login_button}</button>
-        </div>
+        <form class="feedback-credentials">
+          <input id="feedback-username" name="username" autocomplete="username" placeholder="${text.username_placeholder}" aria-label="${text.username_placeholder}">
+          <input id="feedback-password" name="password" autocomplete="current-password" placeholder="${text.password_placeholder}" aria-label="${text.password_placeholder}" type="password">
+          <button id="feedback-login-send" type="submit" class="fa-button fas fa-sign-in-alt" title="${text.login_as_admin}" aria-label="${text.login_as_admin}"></button>
+        </form>
       </div>
     </dialog>`;
 
@@ -790,10 +774,6 @@ class Feedback {
     this.menu.badge = menu.querySelector(".counter");
     this.menu.feedback_list = menu.querySelector(".feedback-list");
     this.menu.close_button = menu.querySelector(".feedback-close");
-    this.menu.feedback_login_area = menu.querySelector(".feedback-login");
-    this.menu.feedback_login_button = menu.querySelector(
-      "#feedback-login-button"
-    );
     this.menu.feedback_credentials.container = menu.querySelector(
       ".feedback-credentials"
     );
@@ -813,9 +793,6 @@ class Feedback {
       this.sendComment(event)
     );
     this.menu.close_button.addEventListener("click", () => this.closeMenu());
-    this.menu.feedback_login_button.addEventListener("click", (event) =>
-      this.toggleLoginArea()
-    );
     this.menu.feedback_input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && event.shiftKey) {
         this.sendComment(event);
@@ -823,19 +800,18 @@ class Feedback {
     });
 
     this.menu.feedback_credentials.password_input.addEventListener(
-      "keydown",
-      (event) => {
-        this.menu.feedback_credentials.password_input.classList.remove("error");
-        if (event.key === "Enter") {
-          this.sendLogin();
-        }
-      }
+      "input",
+      () => this.menu.feedback_credentials.password_input.classList.remove("error")
     );
 
-    this.menu.feedback_credentials.login_button.addEventListener(
-      "click",
+    // Enter in either field or the button submits the form: login, or
+    // logout in admin mode (then only the button is shown)
+    this.menu.feedback_credentials.container.addEventListener(
+      "submit",
       (event) => {
-        this.sendLogin();
+        event.preventDefault();
+        if (this.engine.token.admin) this.logout();
+        else this.sendLogin();
       }
     );
 
@@ -849,23 +825,12 @@ class Feedback {
 
     /* Trap focus inside Menu */
 
-    this.menu.feedback_login_button.addEventListener("keydown", (event) => {
-      if (
-        this.menu.feedback_credentials.container.classList.contains("visible")
-      ) {
-        return;
-      } else if (event.key === "Tab" && !event.shiftKey) {
-        event.preventDefault();
-        setTimeout(() => this.menu.close_button.focus());
-      }
-    });
-
     this.menu.feedback_credentials.login_button.addEventListener(
       "keydown",
       (event) => {
         if (event.key === "Tab" && !event.shiftKey) {
           event.preventDefault();
-          setTimeout(() => this.menu.close_button.focus());
+          this.menu.close_button.focus();
         }
       }
     );
@@ -962,13 +927,7 @@ class Feedback {
     this.menu.close_button.addEventListener("keydown", (event) => {
       if (event.key === "Tab" && event.shiftKey) {
         event.preventDefault();
-        if (
-          this.menu.feedback_credentials.container.classList.contains("visible")
-        ) {
-          setTimeout(() => this.menu.feedback_credentials.login_button.focus());
-        } else {
-          setTimeout(() => this.menu.feedback_login_button.focus());
-        }
+        this.menu.feedback_credentials.login_button.focus();
       }
     });
 
@@ -1035,10 +994,8 @@ let plugin = () => {
           menu_close: "Close Feedback Menu",
           login_as_admin: "Login as Admin",
           logout_as_admin: "Logout as Admin",
-          username_placeholder: "Username",
+          username_placeholder: "Admin username",
           password_placeholder: "Password",
-          send_credentials: "Send credentials",
-          login_button: "Admin Login",
           question_string: "Question(s)",
         },
         question_container: {
@@ -1057,6 +1014,7 @@ let plugin = () => {
         answer_container: {
           delete: "Delete answer",
           answer: "Answer",
+          link: "Open link in new tab",
         },
       };
 
@@ -1074,10 +1032,8 @@ let plugin = () => {
             menu_close: "Fragemenü schließen",
             login_as_admin: "Als Administrator einloggen",
             logout_as_admin: "Als Administrator abmelden",
-            username_placeholder: "Benutzername",
+            username_placeholder: "Admin-Benutzername",
             password_placeholder: "Passwort",
-            send_credentials: "Anmeldedaten absenden",
-            login_button: "Admin-Anmeldung",
             question_string: "Frage(n)",
           },
           question_container: {
@@ -1096,6 +1052,7 @@ let plugin = () => {
           answer_container: {
             delete: "Antwort löschen",
             answer: "Antwort",
+            link: "Link in neuem Tab öffnen",
           },
         };
       }
