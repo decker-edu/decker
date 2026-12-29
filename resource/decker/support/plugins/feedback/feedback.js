@@ -31,8 +31,6 @@ function safeLink(link) {
 }
 
 class Feedback {
-  timeout = 500;
-
   lang = "en";
   localization = {
     question_placeholder: "",
@@ -655,7 +653,7 @@ class Feedback {
     for (const button of buttons) {
       button.setAttribute("tabindex", "-1");
     }
-    MathJax.typeset([this.menu.feedback_list]);
+    window.MathJax?.typeset?.([this.menu.feedback_list]);
     this.menu.feedback_list.scrollTop = 0;
   }
 
@@ -702,6 +700,8 @@ class Feedback {
    */
   updateSlideMenu(list) {
     let menu_plugin = this.reveal.getPlugin("decker-menu");
+    // The menu plugin may be disabled or not built (print mode)
+    if (!menu_plugin?.getSlideList) return;
     let slide_list = menu_plugin.getSlideList();
     for (let item of slide_list) {
       item.removeAttribute("data-questions");
@@ -762,7 +762,7 @@ class Feedback {
         <div class="feedback-credentials">
           <input id="feedback-username" placeholder="${text.username_placeholder}">
           <input id="feedback-password" placeholder="${text.password_placeholder}" type="password">
-          <button id="feedback-login-send" type="button" title="${text.send_credentials}" aria-label="${text.send_credentials}">Admin Login</button>
+          <button id="feedback-login-send" type="button" title="${text.send_credentials}" aria-label="${text.send_credentials}">${text.login_button}</button>
         </div>
       </div>
     </dialog>`;
@@ -809,9 +809,6 @@ class Feedback {
 
     this.open_button.addEventListener("click", () => this.openMenu());
 
-    this.menu.feedback_input.addEventListener("keypress", (e) =>
-      e.stopPropagation()
-    );
     this.menu.feedback_send_button.addEventListener("click", (event) =>
       this.sendComment(event)
     );
@@ -1041,6 +1038,7 @@ let plugin = () => {
           username_placeholder: "Username",
           password_placeholder: "Password",
           send_credentials: "Send credentials",
+          login_button: "Admin Login",
           question_string: "Question(s)",
         },
         question_container: {
@@ -1071,14 +1069,15 @@ let plugin = () => {
           send_comment_label: "Nachricht senden",
           send_comment_html: "Nachricht<br>senden",
           interface: {
-            open_label: "Fragemenu öffnen",
+            open_label: "Fragemenü öffnen",
             menu_title: "Fragen",
-            menu_close: "Fragemenu schließen",
+            menu_close: "Fragemenü schließen",
             login_as_admin: "Als Administrator einloggen",
             logout_as_admin: "Als Administrator abmelden",
             username_placeholder: "Benutzername",
             password_placeholder: "Passwort",
             send_credentials: "Anmeldedaten absenden",
+            login_button: "Admin-Anmeldung",
             question_string: "Frage(n)",
           },
           question_container: {
