@@ -82,8 +82,6 @@ class Feedback {
     },
   };
 
-  glass = undefined;
-
   constructor(position) {
     this.position = position;
   }
@@ -127,10 +125,6 @@ class Feedback {
         that.createInterface();
         await that.requestMenuContent();
         await that.requestSlideMenuUpdate();
-        const previousState = localStorage.getItem("feedback-state");
-        if (previousState === "open") {
-          that.openMenu();
-        }
       }
       if (this.reveal.isReady()) {
         await setupInterface();
@@ -142,58 +136,44 @@ class Feedback {
     }
   }
 
-  /**
-   * Turns the menu on or off, based on its current state.
-   */
-  toggleMenu() {
-    if (this.menu.container.inert) this.openMenu();
-    else this.closeMenu();
+  get isOpen() {
+    return this.menu.container.open;
   }
 
   /**
-   * Opens the menu and updates its content. Also focuses the first button in the menu.
+   * Opens the menu as modal dialog and updates its content.
    */
-  openMenu(event) {
-    if (this.menu.container.inert) {
-      this.menu.container.inert = false;
-      // This is necessary for the handout plugin because it disables change of the "currentSlide" of Reveal.
-      // TODO: Find a better way to deal with this
-      if (!document.documentElement.classList.contains("handout"))
-        this.requestMenuContent();
-      this.reveal.getRevealElement().inert = true;
-      if (this.reveal.hasPlugin("ui-anchors")) {
-        const anchors = this.reveal.getPlugin("ui-anchors");
-        anchors.setInert(true);
-      }
-      this.reveal.configure({ keyboard: false });
-      // localStorage.setItem("feedback-state", "open");
-      this.glass.classList.add("show");
-      this.menu.close_button.focus();
-      if (event && event.detail === 0) {
-        this.menu.close_button.focus();
-      }
-    }
+  openMenu() {
+    if (this.isOpen) return;
+    this.menu.container.showModal();
+    // This is necessary for the handout plugin because it disables change of the "currentSlide" of Reveal.
+    // TODO: Find a better way to deal with this
+    if (!document.documentElement.classList.contains("handout"))
+      this.requestMenuContent();
+    this.reveal.configure({ keyboard: false });
+    this.open_button.setAttribute("aria-expanded", "true");
+    this.menu.close_button.focus();
   }
 
   /**
-   * Closes the menu and focuses the button that opened it.
+   * Closes the menu and cleans up immediately. The close event runs onClose()
+   * again, which covers native closing (ESC).
    */
-  closeMenu(event) {
-    if (!this.menu.container.inert) {
-      this.menu.container.inert = true;
-      this.reveal.getRevealElement().inert = false;
-      if (this.reveal.hasPlugin("ui-anchors")) {
-        const anchors = this.reveal.getPlugin("ui-anchors");
-        anchors.setInert(false);
-      }
-      localStorage.removeItem("feedback-state");
-      this.glass.classList.remove("show", "blur");
-      if (event && event.detail === 0) {
-        setTimeout(() => this.open_button.focus());
-      }
-      if (!document.documentElement.classList.contains("handout")) {
-        this.reveal.configure({ keyboard: true });
-      }
+  closeMenu() {
+    if (!this.isOpen) return;
+    this.menu.container.close();
+    this.onClose();
+  }
+
+  /**
+   * Cleanup after closing, idempotent. Also the dialog's close event handler.
+   */
+  onClose() {
+    // close event is async: skip if the dialog was reopened in the meantime
+    if (this.isOpen) return;
+    this.open_button.setAttribute("aria-expanded", "false");
+    if (!document.documentElement.classList.contains("handout")) {
+      this.reveal.configure({ keyboard: true });
     }
   }
 
@@ -506,7 +486,7 @@ class Feedback {
     let isAnswered = comment.answers && comment.answers.length > 0;
 
     let template = document.createElement("template");
-    template.innerHTML = String.raw`<li class="feedback-item" role="menuitem">
+    template.innerHTML = String.raw`<li class="feedback-item">
   <div class="feedback-content">
     <span class="sr-only">${text.question}: </span>${sanitize(comment.html)}
   </div>
@@ -611,7 +591,7 @@ class Feedback {
     let html = sanitize(answer.html);
     let template = document.createElement("template");
     template.innerHTML = String.raw`
-      <li class="feedback-item answer" role="menu-item">
+      <li class="feedback-item answer">
         <div class="feedback-content">
           <span class="sr-only">${text.answer}: </span>${html}
         </div>
@@ -674,7 +654,6 @@ class Feedback {
     const buttons = this.menu.feedback_list.querySelectorAll("button");
     for (const button of buttons) {
       button.setAttribute("tabindex", "-1");
-      button.setAttribute("aria-hidden", true);
     }
     MathJax.typeset([this.menu.feedback_list]);
     this.menu.feedback_list.scrollTop = 0;
@@ -759,19 +738,19 @@ class Feedback {
    */
   createInterface() {
     let text = this.localization.interface;
-    let button_string = String.raw`<button class="fa-button open-button" title="${text.open_label}" aria-label="${text.open_label}" aria-controls="feedback-menu" aria-haspopup="menu">
+    let button_string = String.raw`<button class="fa-button open-button" title="${text.open_label}" aria-label="${text.open_label}" aria-controls="feedback-menu" aria-haspopup="dialog" aria-expanded="false">
       <span class="feedback-button"></span>
       <div class="feedback-badge"></div>
     </button>`;
 
-    let menu_string = String.raw`<div id="feedback-menu" class="feedback-menu slide-in-right" role="menu" inert>
+    let menu_string = String.raw`<dialog id="feedback-menu" class="feedback-menu" aria-labelledby="feedback-title">
       <div class="feedback-header">
         <div class="counter">0</div>
-        <div class="feedback-title">${text.menu_title}</div>
-        <button class="fa-button feedback-close fas fa-times-circle" title="${text.menu_close}" aria-label="${text.menu_close}" role="menuitem">
+        <div id="feedback-title" class="feedback-title">${text.menu_title}</div>
+        <button class="fa-button feedback-close fas fa-times-circle" title="${text.menu_close}" aria-label="${text.menu_close}">
         </button>
       </div>
-      <ul class="feedback-list" role="group"></ul>
+      <ul class="feedback-list"></ul>
       <div class="feedback-question-input">
         <textarea wrap="hard" placeholder="${this.localization.question_placeholder}"></textarea> 
         <button class="feedback-send-button" aria-label="${this.localization.send_comment_label}"><span class="fas fa-paper-plane"></span><span>${this.localization.send_comment_html}</span></button>
@@ -786,7 +765,7 @@ class Feedback {
           <button id="feedback-login-send" type="button" title="${text.send_credentials}" aria-label="${text.send_credentials}">Admin Login</button>
         </div>
       </div>
-    </div>`;
+    </dialog>`;
 
     let button_template = document.createElement("template");
     let menu_template = document.createElement("template");
@@ -828,7 +807,7 @@ class Feedback {
 
     /* Add EventListeners */
 
-    this.open_button.addEventListener("click", (event) => this.openMenu(event));
+    this.open_button.addEventListener("click", () => this.openMenu());
 
     this.menu.feedback_input.addEventListener("keypress", (e) =>
       e.stopPropagation()
@@ -836,9 +815,7 @@ class Feedback {
     this.menu.feedback_send_button.addEventListener("click", (event) =>
       this.sendComment(event)
     );
-    this.menu.close_button.addEventListener("click", (event) =>
-      this.closeMenu(event)
-    );
+    this.menu.close_button.addEventListener("click", () => this.closeMenu());
     this.menu.feedback_login_button.addEventListener("click", (event) =>
       this.toggleLoginArea()
     );
@@ -938,13 +915,11 @@ class Feedback {
             controls.removeEventListener("focusout", focusOutListener);
             for (const button of buttons) {
               button.setAttribute("tabindex", "-1");
-              button.setAttribute("aria-hidden", true);
             }
           };
           controls.addEventListener("focusout", focusOutListener);
           for (const button of buttons) {
             button.removeAttribute("tabindex");
-            button.removeAttribute("aria-hidden");
           }
           if (buttons.length > 0) {
             buttons[0].focus();
@@ -1000,12 +975,21 @@ class Feedback {
       }
     });
 
-    /* Exit with ESC */
+    /* Cleanup on every close, including native ESC */
 
-    this.menu.container.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        this.closeMenu(event);
-      }
+    this.menu.container.addEventListener("close", () => this.onClose());
+
+    /* Close on click on the backdrop (reported as click on the dialog itself) */
+
+    this.menu.container.addEventListener("click", (event) => {
+      if (event.target !== this.menu.container) return;
+      const r = this.menu.container.getBoundingClientRect();
+      const inside =
+        event.clientX >= r.left &&
+        event.clientX <= r.right &&
+        event.clientY >= r.top &&
+        event.clientY <= r.bottom;
+      if (!inside) this.closeMenu();
     });
 
     /* Place Button in UI */
@@ -1015,15 +999,6 @@ class Feedback {
       anchors.placeButton(this.open_button, this.position);
     }
     document.body.prepend(this.menu.container);
-
-    /* Temporary Solution */
-    this.glass = document.querySelector("#glass");
-    if (!this.glass) {
-      this.glass = document.createElement("div");
-      this.glass.id = "glass";
-      document.body.appendChild(this.glass);
-    }
-    this.glass.addEventListener("click", (event) => this.closeMenu(event));
 
     /* Finish setup before presentation */
 

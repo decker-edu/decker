@@ -1,13 +1,66 @@
-/* Menu */
-.feedback-menu {
-  display: flex;
-  flex-direction: column;
+/* Menu: native modal <dialog> (top layer, no z-index needed), slides in from
+   the right. display/overlay transitions keep it rendered while sliding out. */
+dialog.feedback-menu {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: max(33%, 20em);
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   font-size: 1.2rem;
 
   background: var(--menu-background-color);
   color: var(--menu-text-color);
-  width: max(33%, 20em);
+  border: none;
   border-left: 2px solid var(--menu-border-color);
+
+  /* layout must not depend on [open], since the closing transition keeps
+     the dialog displayed after [open] is removed */
+  flex-direction: column;
+
+  transform: translateX(100%);
+  transition:
+    transform 0.5s,
+    overlay 0.5s allow-discrete,
+    display 0.5s allow-discrete;
+}
+
+dialog.feedback-menu[open] {
+  display: flex;
+  transform: none;
+}
+
+/* Lighter than the navigation menu: questions refer to the current slide,
+   which should stay readable. */
+dialog.feedback-menu::backdrop {
+  background: rgb(0 0 0 / 0);
+  transition:
+    background 0.5s,
+    overlay 0.5s allow-discrete,
+    display 0.5s allow-discrete;
+}
+
+dialog.feedback-menu[open]::backdrop {
+  background: rgb(0 0 0 / 0.2);
+}
+
+@starting-style {
+  dialog.feedback-menu[open] {
+    transform: translateX(100%);
+  }
+  dialog.feedback-menu[open]::backdrop {
+    background: rgb(0 0 0 / 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.feedback-menu,
+  dialog.feedback-menu::backdrop {
+    transition: none;
+  }
 }
 
 /* Badges */
@@ -48,12 +101,12 @@
 
 /* Menu Parts */
 
-div.feedback-menu.authorized div.feedback-footer {
+.feedback-menu.authorized div.feedback-footer {
   display: none;
 }
 
-div.feedback-menu.authorized input.feedback-token-input,
-div.feedback-menu.authorized button.feedback-lock {
+.feedback-menu.authorized input.feedback-token-input,
+.feedback-menu.authorized button.feedback-lock {
   visibility: hidden;
 }
 
@@ -94,7 +147,7 @@ div.counter {
   visibility: hidden;
 }
 
-div.feedback-menu div.feedback-header input {
+.feedback-menu div.feedback-header input {
   font-family: var(--ui-font-family);
   /* font-size: 0.8em; */
 }
@@ -141,7 +194,7 @@ div.feedback-header button > span {
   display: none;
 }
 
-div.feedback-menu .feedback-list {
+.feedback-menu .feedback-list {
   flex: 1 1;
   background-color: var(--list-background);
   padding: 0.3em;
@@ -149,7 +202,7 @@ div.feedback-menu .feedback-list {
   overflow-y: scroll;
 }
 
-div.feedback-menu .feedback-list .feedback-item {
+.feedback-menu .feedback-list .feedback-item {
   color: var(--foreground-color);
   background-color: var(--background-color);
   font-family: var(--ui-font-family);
@@ -184,7 +237,7 @@ div.feedback-content {
   float: right;
 }
 
-div.feedback-menu div.feedback-controls {
+.feedback-menu div.feedback-controls {
   margin-left: 0.5em;
 }
 
@@ -203,20 +256,20 @@ div.feedback-controls-wrapper {
   font-size: calc(var(--icon-size) * 0.75);
 }
 
-div.feedback-menu button.answered {
+.feedback-menu button.answered {
   color: var(--color-success);
 }
 
-div.feedback-menu button.notanswered {
+.feedback-menu button.notanswered {
   color: var(--color-error);
 }
 
-div.feedback-menu button.cantvote {
+.feedback-menu button.cantvote {
   cursor: default;
   color: var(--icon-disabled-color);
 }
 
-div.feedback-menu button.cantvote:hover {
+.feedback-menu button.cantvote:hover {
   color: var(--icon-disabled-color);
 }
 
@@ -224,7 +277,7 @@ div.feedback-menu button.cantvote:hover {
   flex: 0 1 content;
 }
 
-div.feedback-menu div.feedback-question-input {
+.feedback-menu div.feedback-question-input {
   flex: 0 1;
   padding: 0.3em;
 
@@ -285,7 +338,7 @@ div.feedback-question-input textarea::placeholder {
   color: var(--shade6);
 }
 
-div.feedback-menu div.feedback-footer {
+.feedback-menu div.feedback-footer {
   flex: 0 1 content;
 
   display: flex;
@@ -367,58 +420,58 @@ div.feedback-login.admin {
   color: var(--accent0);
 }
 
-div.feedback-menu .feedback-item p,
-div.feedback-menu ul,
-div.feedback-menu ol {
+.feedback-menu .feedback-item p,
+.feedback-menu ul,
+.feedback-menu ol {
   padding-bottom: 0.3em;
 }
 
-div.feedback-menu .feedback-item p:last-child,
-div.feedback-menu .feedback-item ul:last-child,
-div.feedback-menu .feedback-item ol:last-child {
+.feedback-menu .feedback-item p:last-child,
+.feedback-menu .feedback-item ul:last-child,
+.feedback-menu .feedback-item ol:last-child {
   padding-bottom: 0;
 }
 
 /* Markdown Styling of questions and answers */
 
-div.feedback-menu .feedback-item {
+.feedback-menu .feedback-item {
   font-size: 1em;
 }
 
-div.feedback-menu .feedback-item em {
+.feedback-menu .feedback-item em {
   font-style: italic;
 }
 
-div.feedback-menu .feedback-item strong {
+.feedback-menu .feedback-item strong {
   font-weight: bold;
 }
 
-div.feedback-menu .feedback-item a {
+.feedback-menu .feedback-item a {
   color: var(--accent4-fg);
 }
 
-div.feedback-menu .feedback-item ol {
+.feedback-menu .feedback-item ol {
   list-style-type: lower-alpha;
   list-style-position: inside;
 }
 
-div.feedback-menu .feedback-item ul {
+.feedback-menu .feedback-item ul {
   list-style-type: disc;
   list-style-position: inside;
 }
 
-div.feedback-menu .feedback-item code {
+.feedback-menu .feedback-item code {
   font-family: var(--code-font-family);
   font-size: 0.9em;
 }
 
-div.feedback-menu .feedback-item pre {
+.feedback-menu .feedback-item pre {
   padding: 0.2em;
   background-color: var(--code-background-color);
   white-space: pre-wrap;
 }
 
-div.feedback-menu .feedback-item h1 {
+.feedback-menu .feedback-item h1 {
   font-size: 1.2em;
   font-weight: bold;
   padding-bottom: 0.2em;
@@ -426,7 +479,7 @@ div.feedback-menu .feedback-item h1 {
   color: #333;
 }
 
-div.feedback-menu .feedback-item h2 {
+.feedback-menu .feedback-item h2 {
   font-size: 1.1em;
   font-weight: bold;
   padding-bottom: 0.2em;
@@ -434,7 +487,7 @@ div.feedback-menu .feedback-item h2 {
   color: #333;
 }
 
-div.feedback-menu .feedback-item img {
+.feedback-menu .feedback-item img {
   width: 100%;
   image-rendering: pixelated;
 }
@@ -469,24 +522,4 @@ li.slide-list-item[data-questions][data-answered="true"]::after {
   .feedback-menu {
     display: none;
   }
-}
-
-/* overlay behind the feedback menu */
-#glass {
-  display: none;
-  z-index: 105;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  /* Let us keep this here until Firefox fixes their blur - and even then it is not enabled by default */
-  /* https://bugzilla.mozilla.org/show_bug.cgi?id=1749625 */
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-
-#glass.show {
-  display: block;
 }

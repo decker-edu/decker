@@ -84,12 +84,6 @@ class UIAnchorsPlugin {
     this.bottom_right_anchor.appendChild(button);
   }
 
-  setInert(inert) {
-    for (const anchor of this.anchors) {
-      anchor.inert = inert;
-    }
-  }
-
   init(reveal) {
     this.top_left_anchor = this.createAnchor("top-left-anchor");
     this.top_right_anchor = this.createAnchor("top-right-anchor");
