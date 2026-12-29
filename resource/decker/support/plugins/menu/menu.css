@@ -84,7 +84,6 @@ dialog.decker-menu[open]::backdrop {
   padding: var(--common-menu-header-padding);
   background: var(--menu-header-background-color);
   color: var(--menu-header-text-color);
-  background: var(--menu-header-background-color);
   border-bottom: 2px solid var(--menu-border-color);
   flex-grow: 0;
 

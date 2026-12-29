@@ -30,7 +30,6 @@ class SlideMenu {
       fullscreen_button: undefined,
       slide_list: undefined
     };
-    this.plugin_buttons = undefined;
     this.position = position;
     this.localization = undefined;
   }
@@ -101,7 +100,7 @@ class SlideMenu {
   onClose() {
     // close event is async: skip if the dialog was reopened in the meantime
     if (this.isOpen) return;
-    for (const button of this.plugin_buttons.querySelectorAll("button")) {
+    for (const button of this.menu.header.querySelectorAll("button")) {
       button.setAttribute("tabindex", "-1");
     }
     this.open_button.setAttribute("aria-expanded", "false");
@@ -132,11 +131,6 @@ class SlideMenu {
    * Reopens the tab with ?print-pdf to allow PDF printing.
    */
   printPDF() {
-    if (window.Decker.isElectron()) {
-      alert("Cannot export PDF in DeckerApp");
-      return;
-    }
-
     if (confirm(this.localization.print_confirmation)) {
       let url =
         location.protocol +
@@ -193,45 +187,33 @@ class SlideMenu {
     event.preventDefault();
   }
 
+  /**
+   * Keyboard navigation in the button toolbar (roving tabindex): arrow keys
+   * move with wrap-around.
+   * @param {*} event The Keyboard Event
+   */
   traverseButtons(event) {
-    function changeFocus(to) {
-      const currentItem = document.activeElement;
-      to.setAttribute("tabindex", "0");
-      setTimeout(() => {
-        to.focus();
-        currentItem.setAttribute("tabindex", "-1");
-      });
-    }
-    if (!document.activeElement) {
-      return;
-    }
+    const current = document.activeElement;
+    if (!current || current.parentElement !== this.menu.header) return;
+    let target;
     switch (event.key) {
       case "ArrowLeft":
       case "ArrowUp":
-        {
-          let target = document.activeElement;
-          target = target.previousElementSibling;
-          if (!target) {
-            target = this.plugin_buttons.lastElementChild;
-          }
-          changeFocus(target);
-          event.preventDefault();
-        }
+        target =
+          current.previousElementSibling ?? this.menu.header.lastElementChild;
         break;
       case "ArrowRight":
       case "ArrowDown":
-        {
-          let target = document.activeElement;
-          target = target.nextElementSibling;
-          if (!target) {
-            target = this.plugin_buttons.firstElementChild;
-          }
-          changeFocus(target);
-          event.preventDefault();
-        }
+        target =
+          current.nextElementSibling ?? this.menu.header.firstElementChild;
         break;
       default:
+        return;
     }
+    current.setAttribute("tabindex", "-1");
+    target.setAttribute("tabindex", "0");
+    target.focus();
+    event.preventDefault();
   }
 
   /**
@@ -424,13 +406,13 @@ class SlideMenu {
       "#decker-menu-fullscreen-button"
     );
 
-    this.plugin_buttons = container.querySelector(".menu-header");
-
     /* Attach callbacks */
-    this.menu.home_button.addEventListener("click", (event) =>
-      this.goToIndex()
-    );
+    this.menu.home_button.addEventListener("click", () => {
+      if (this.menu.home_button.ariaDisabled === "true") return;
+      this.goToIndex();
+    });
     this.menu.search_button.addEventListener("click", () => {
+      if (this.menu.search_button.ariaDisabled === "true") return;
       this.closeMenu();
       this.toggleSearchbar();
     });
@@ -472,6 +454,12 @@ class SlideMenu {
     if (window.Decker.isElectron())
       this.menu.print_button.ariaDisabled = "true";
 
+    if (!window.Decker?.meta?.projectPath)
+      this.menu.home_button.ariaDisabled = "true";
+
+    if (!this.reveal.hasPlugin("search"))
+      this.menu.search_button.ariaDisabled = "true";
+
     const colorSetting = window.Decker?.meta?.colorscheme;
     if (colorSetting == "light" || colorSetting == "dark")
       this.menu.color_button.ariaDisabled = "true";
@@ -481,7 +469,7 @@ class SlideMenu {
       this.traverseList(event)
     );
 
-    this.plugin_buttons.addEventListener("keydown", (event) => {
+    this.menu.header.addEventListener("keydown", (event) => {
       this.traverseButtons(event);
     });
 
@@ -504,18 +492,13 @@ class SlideMenu {
     this.menu.slide_list.addEventListener("keydown", (event) => {
       if (event.key === "Tab" && !event.shiftKey) {
         event.preventDefault();
-        setTimeout(() =>
-          this.menu.header.querySelector('[tabindex="0"]')?.focus()
-        );
+        this.menu.header.querySelector('[tabindex="0"]')?.focus();
       }
     });
     this.menu.header.addEventListener("keydown", (event) => {
       if (event.key === "Tab" && event.shiftKey) {
         event.preventDefault();
-        setTimeout(() => {
-          // this.menu.slide_list.querySelector("[aria-current]")?.focus()
-          this.menu.slide_list.querySelector('[tabindex="0"]')?.focus();
-        });
+        this.menu.slide_list.querySelector('[tabindex="0"]')?.focus();
       }
     });
   }
@@ -528,7 +511,7 @@ class SlideMenu {
     button.setAttribute("aria-label", title);
     button.setAttribute("tabindex", "-1");
     button.addEventListener("click", callback);
-    this.plugin_buttons.appendChild(button);
+    this.menu.header.appendChild(button);
     button.setLabel = function (value) {
       button.setAttribute("aria-label", value);
       button.title = value;
@@ -562,7 +545,7 @@ class SlideMenu {
   }
 }
 
-const printMode = /print-pdf/gi.test(window.location.search);
+const printMode = /print-pdf/i.test(window.location.search);
 
 const plugin = () => {
   return {
@@ -592,16 +575,16 @@ const plugin = () => {
 
       if (lang === "de") {
         menu.localization = {
-          open_button_label: "Navigationsmenu öffnen",
+          open_button_label: "Navigationsmenü öffnen",
           home_button_label: "Zurück zur Materialübersicht",
           search_button_label: "Suchleiste an-/ausschalten",
           print_pdf_label: "Als PDF drucken",
           toggle_colors_label: "Farbmodus umschalten",
           toggle_fullscreen_label: "Vollbildmodus an-/ausschalten",
-          close_label: "Navigationsmenu schließen",
+          close_label: "Navigationsmenü schließen",
           no_title: "Kein Titel",
           print_confirmation: "Seite verlassen, um sie als PDF zu exportieren?",
-          navigationmenu_label: "Navigationsmenu",
+          navigationmenu_label: "Navigationsmenü",
           navigation_list_label: "Folienliste"
         };
       }
