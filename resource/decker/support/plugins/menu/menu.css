@@ -79,7 +79,6 @@ dialog.decker-menu[open]::backdrop {
   box-sizing: border-box;
 
   width: 100%;
-  z-index: 258;
 
   padding: var(--common-menu-header-padding);
   background: var(--menu-header-background-color);

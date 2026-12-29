@@ -350,12 +350,11 @@ function getSlideList() {
 }
 
 function getListItemByID(slideid) {
-  for (const child of slideList.childNodes) {
-    if (child.getAttribute("data-slide-id") === slideid) {
-      return child;
-    }
-  }
-  return undefined;
+  if (!slideid) return undefined;
+  return (
+    slideList.querySelector(`li[data-slide-id="${CSS.escape(slideid)}"]`) ??
+    undefined
+  );
 }
 
 /**
