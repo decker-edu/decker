@@ -1,12 +1,157 @@
 /**
  * Plugin that adds a menu for viewers of the slides to give feedback and ask
- * questions.
+ * questions. The menu is a native modal <dialog>.
+ *
+ * The handout plugin uses slideChanged() (to report the visible slide) and
+ * getEngine() (to fetch all questions of the deck) of the plugin object.
  *
  * @author Henrik Tramberend
  * @author Sebastian Hauer (rewrite)
  */
 import client from "./api-client.js";
 import "../../vendor/purify.min.js"; // provides global DOMPurify
+
+const printMode = /print-pdf/i.test(window.location.search);
+
+// Refresh the deck-wide comment list on slide change at most this often, to
+// pick up questions of others without a request per slide change
+const DECK_REFRESH_MS = 30000;
+
+// UI anchor of the open button
+const POSITION = "TOP_RIGHT";
+
+const LABELS = {
+  en: {
+    question_placeholder:
+      "Type question, ⇧⏎ (Shift-Return) to enter. Use Markdown for formatting.",
+    answer_placeholder:
+      "Type answer, ⇧⏎ (Shift-Return) to enter. Use Markdown for formatting.",
+    send_comment_label: "Send Message",
+    send_comment_html: "Send<br>Message",
+    send_error: "Your message could not be sent. Please try again.",
+    action_error: "The action failed. Please try again.",
+    interface: {
+      open_label: "Open Feedback Menu",
+      menu_title: "Questions",
+      menu_close: "Close Feedback Menu",
+      login_as_admin: "Login as Admin",
+      logout_as_admin: "Logout as Admin",
+      username_placeholder: "Admin username",
+      password_placeholder: "Password",
+      question_string: "Question(s)",
+      cancel_edit: "Cancel editing",
+    },
+    question_container: {
+      upvote: "Up-vote question",
+      downvote: "Down-vote question",
+      edit: "Edit question",
+      delete: "Delete question",
+      add: "Add answer",
+      mark: "Mark as answered",
+      reset: "Mark as not answered",
+      answered: "Question has been answered",
+      notanswered: "Question has not been answered",
+      votes: "Up-Votes",
+      question: "Question",
+      confirm_delete: "Delete this question?",
+      confirm_reset: "Delete all answers to this question?",
+    },
+    answer_container: {
+      delete: "Delete answer",
+      answer: "Answer",
+      link: "Open link in new tab",
+      confirm_delete: "Delete this answer?",
+    },
+  },
+  de: {
+    question_placeholder:
+      "Frage hier eingeben und mit ⇧⏎ (Umschalt-Eingabe) absenden. Markdown kann zur Formatierung genutzt werden.",
+    answer_placeholder:
+      "Antwort hier eingeben und mit ⇧⏎ (Umschalt-Eingabe) absenden. Markdown kann zur Formatierung genutzt werden.",
+    send_comment_label: "Nachricht senden",
+    send_comment_html: "Nachricht<br>senden",
+    send_error:
+      "Die Nachricht konnte nicht gesendet werden. Bitte erneut versuchen.",
+    action_error: "Die Aktion ist fehlgeschlagen. Bitte erneut versuchen.",
+    interface: {
+      open_label: "Fragemenü öffnen",
+      menu_title: "Fragen",
+      menu_close: "Fragemenü schließen",
+      login_as_admin: "Als Administrator einloggen",
+      logout_as_admin: "Als Administrator abmelden",
+      username_placeholder: "Admin-Benutzername",
+      password_placeholder: "Passwort",
+      question_string: "Frage(n)",
+      cancel_edit: "Bearbeiten abbrechen",
+    },
+    question_container: {
+      upvote: "Frage unterstützen",
+      downvote: "Unterstützung zurücknehmen",
+      edit: "Frage bearbeiten",
+      delete: "Frage löschen",
+      add: "Antwort hinzufügen",
+      mark: "Als beantwortet markieren",
+      reset: "Als unbeantwortet markieren",
+      answered: "Frage wurde beantwortet",
+      notanswered: "Frage wurde noch nicht beantwortet",
+      votes: "Stimmen",
+      question: "Frage",
+      confirm_delete: "Diese Frage löschen?",
+      confirm_reset: "Alle Antworten auf diese Frage löschen?",
+    },
+    answer_container: {
+      delete: "Antwort löschen",
+      answer: "Antwort",
+      link: "Link in neuem Tab öffnen",
+      confirm_delete: "Diese Antwort löschen?",
+    },
+  },
+};
+
+/* Module state, set up once in init() and createMenu() */
+let reveal; // the Reveal instance
+let l10n; // localized labels
+
+// Connection to the feedback server: API client, deck ID, tokens
+// (token.admin is set while logged in as admin)
+const engine = { api: undefined, deckId: undefined, token: undefined };
+let usertoken; // identifies this user as author and voter
+
+let busy = false; // a send, action or login request is in flight
+
+// Counters of issued requests, to discard outdated responses
+let menuRequest = 0;
+let slideMenuRequest = 0;
+
+// All comments of the deck (without user specific data such as votes), for
+// the slide menu badges and the open button badge while the menu is closed
+let deckComments = [];
+let deckCommentsTime = 0;
+
+let mostRecentSlideID; // last slide reported by slideChanged()
+
+// UI elements
+let openButton; // opens the menu, placed in a UI anchor
+let buttonBadge; // question count on the open button
+let dialog; // the menu, a modal <dialog>
+let menuBadge; // question count in the menu header
+let closeButton;
+let feedbackList; // <ul> of questions and answers
+let errorBox; // error message above the text area
+let inputWrapper; // text area and cancel button
+let input; // the text area
+let cancelButton; // cancels editing/answering
+let sendButton;
+const login = {
+  form: undefined,
+  username: undefined,
+  password: undefined,
+  button: undefined, // logs in, or out in admin mode
+};
+
+/* ---------------------------------------------------------------------------
+ * Helpers
+ */
 
 /**
  * Comment and answer HTML comes from the server, rendered from user Markdown.
@@ -30,506 +175,494 @@ function safeLink(link) {
   }
 }
 
-// Refresh the deck-wide comment list on slide change at most this often, to
-// pick up questions of others without a request per slide change
-const DECK_REFRESH_MS = 30000;
+/**
+ * Returns only the very basic url of the current window.
+ */
+function deckURL() {
+  const url = new URL(window.location);
+  url.hash = "";
+  url.search = "";
+  url.username = "";
+  url.password = "";
+  return url.toString();
+}
 
-class Feedback {
-  lang = "en";
-  localization = {
-    question_placeholder: "",
-    answer_placeholder: "",
-    interface: undefined,
-    question_container: undefined,
-    answer_container: undefined,
-  };
+function isAdmin() {
+  return engine.token.admin != null;
+}
 
-  reveal = undefined;
-  config = undefined;
+function isOpen() {
+  return dialog.open;
+}
 
-  engine = {
-    api: undefined,
-    deckId: undefined,
-    token: undefined,
-  };
+/**
+ * True while editing or answering an existing comment.
+ */
+function isEditing() {
+  return input.commentId != null;
+}
 
-  usertoken = undefined;
-
-  busy = false; // a send, action or login request is in flight
-
-  // Counters of issued requests, to discard outdated responses
-  menuRequest = 0;
-  slideMenuRequest = 0;
-
-  // All comments of the deck (without user specific data such as votes), for
-  // the slide menu badges and the open button badge while the menu is closed
-  deckComments = [];
-  deckCommentsTime = 0;
-
-  open_button = undefined;
-  button_badge = undefined;
-
-  position = undefined;
-
-  menu = {
-    container: undefined,
-    badge: undefined,
-    close_button: undefined,
-    feedback_list: undefined,
-    feedback_input: undefined,
-    feedback_send_button: undefined,
-    input_wrapper: undefined,
-    cancel_button: undefined,
-    error: undefined,
-    feedback_credentials: {
-      container: undefined,
-      username_input: undefined,
-      password_input: undefined,
-      login_button: undefined,
-    },
-  };
-
-  constructor(position) {
-    this.position = position;
+/**
+ * ID of the current slide. In handout mode, Reveal's current slide does not
+ * change: the handout plugin reports the visible one via slideChanged().
+ */
+function currentSlideId() {
+  if (
+    document.documentElement.classList.contains("handout") &&
+    mostRecentSlideID
+  ) {
+    return mostRecentSlideID;
   }
+  return reveal.getCurrentSlide()?.id;
+}
 
-  /**
-   * Returns only the very basic url of the current window.
-   */
-  get deckURL() {
-    let url = new URL(window.location);
-    url.hash = "";
-    url.search = "";
-    url.username = "";
-    url.password = "";
-    return url.toString();
-  }
+/* ---------------------------------------------------------------------------
+ * Connection
+ */
 
-  /**
-   * Creates the engine object using the base as the URL to send messages to.
-   * The deckId is a unique identifier that identifies this
-   * deck and can be set in either the deck.yaml or the markdown of the deck.
-   * @param {*} base A URL.
-   * @param {*} deckId A unique id from deck.yaml or the deck markdown.
-   */
-  createEngine(base, deckId) {
-    this.engine.deckId = deckId || this.deckURL;
-    this.engine.api = new client(base);
-    this.prepareEngine();
-  }
+/**
+ * Creates the engine object using the base as the URL to send messages to.
+ * The deckId is a unique identifier that identifies this deck and can be set
+ * in either the deck.yaml or the markdown of the deck.
+ * @param {*} base A URL.
+ * @param {*} deckId A unique id from deck.yaml or the deck markdown.
+ */
+function createEngine(base, deckId) {
+  engine.deckId = deckId || deckURL();
+  engine.api = new client(base);
+  prepareEngine();
+}
 
-  /**
-   * Connects to the engine endpoint and fetches the usertoken and other credentials.
-   * After a token was fetched, the connection is considered established and we can
-   * create the interface.
-   */
-  async prepareEngine() {
-    try {
-      const token = await this.engine.api.getToken(this.engine.deckId);
-      this.engine.token = token;
-      const that = this; // Capture this pointer for setupInterface function call
-      async function setupInterface() {
-        that.createInterface();
-        // The slide's list is loaded when the menu opens
-        await that.requestSlideMenuUpdate();
-      }
-      if (this.reveal.isReady()) {
-        await setupInterface();
-      } else {
-        this.reveal.addEventListener("ready", setupInterface);
-      }
-    } catch (error) {
-      console.error("API function getToken() failed: ", error);
-    }
-  }
-
-  get isOpen() {
-    return this.menu.container.open;
-  }
-
-  /**
-   * ID of the current slide. In handout mode, Reveal's current slide does
-   * not change: the handout plugin reports the visible one via slideChanged.
-   */
-  get currentSlideId() {
-    if (
-      document.documentElement.classList.contains("handout") &&
-      this.mostRecentSlideID
-    ) {
-      return this.mostRecentSlideID;
-    }
-    return this.reveal.getCurrentSlide()?.id;
-  }
-
-  /**
-   * Opens the menu as modal dialog and updates its content.
-   */
-  openMenu() {
-    if (this.isOpen) return;
-    this.menu.container.showModal();
-    this.requestMenuContent();
-    this.reveal.configure({ keyboard: false });
-    this.open_button.setAttribute("aria-expanded", "true");
-    this.menu.close_button.focus();
-  }
-
-  /**
-   * Closes the menu and cleans up immediately. The close event runs onClose()
-   * again, which covers native closing (ESC).
-   */
-  closeMenu() {
-    if (!this.isOpen) return;
-    this.menu.container.close();
-    this.onClose();
-  }
-
-  /**
-   * Cleanup after closing, idempotent. Also the dialog's close event handler.
-   */
-  onClose() {
-    // close event is async: skip if the dialog was reopened in the meantime
-    if (this.isOpen) return;
-    this.open_button.setAttribute("aria-expanded", "false");
-    if (!document.documentElement.classList.contains("handout")) {
-      this.reveal.configure({ keyboard: true });
-    }
-  }
-
-  /**
-   * Switches the login form between login (fields + sign-in button) and
-   * admin mode (only the sign-out button).
-   */
-  setAdminMode(admin) {
-    const form = this.menu.feedback_credentials;
-    const label = admin
-      ? this.localization.interface.logout_as_admin
-      : this.localization.interface.login_as_admin;
-    form.container.classList.toggle("admin", admin);
-    form.username_input.value = "";
-    form.password_input.value = "";
-    form.login_button.classList.toggle("fa-sign-in-alt", !admin);
-    form.login_button.classList.toggle("fa-sign-out-alt", admin);
-    form.login_button.title = label;
-    form.login_button.setAttribute("aria-label", label);
-  }
-
-  /**
-   * Leaves admin mode.
-   */
-  logout() {
-    this.engine.token.admin = null;
-    this.setAdminMode(false);
-    // Answers and edits of others' questions need the admin token
-    if (this.isEditing) this.clearTextArea();
-    this.requestMenuContent();
-  }
-
-  /**
-   * Tries to perfom a login with the entered credentials.
-   */
-  async sendLogin() {
-    const form = this.menu.feedback_credentials;
-    // Not via required attributes: they would block the logout submit
-    const empty = [form.username_input, form.password_input].find(
-      (input) => !input.value
-    );
-    if (empty) {
-      empty.focus();
-      return;
-    }
-    if (this.busy) return;
-    this.busy = true;
-    let credentials = {
-      login: form.username_input.value,
-      password: form.password_input.value,
-      deck: this.engine.deckId,
+/**
+ * Connects to the engine endpoint and fetches the usertoken and other
+ * credentials. After a token was fetched, the connection is considered
+ * established and we can create the interface.
+ */
+async function prepareEngine() {
+  try {
+    engine.token = await engine.api.getToken(engine.deckId);
+    const setupInterface = async () => {
+      createMenu();
+      // The slide's list is loaded when the menu opens
+      await requestSlideMenuUpdate();
     };
-    try {
-      form.password_input.classList.remove("error");
-      const token = await this.engine.api.getLogin(credentials);
-      this.engine.token.admin = token.admin;
-      this.setAdminMode(true);
-      this.requestMenuContent();
-    } catch (error) {
-      console.error(error);
-      form.password_input.value = "";
-      form.password_input.classList.add("error");
-      form.password_input.focus();
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  /**
-   * Publishes a comment to the engine.
-   * @param {*} event
-   */
-  async sendComment(event) {
-    // Before any await, otherwise Shift+Enter already inserted a newline
-    event.stopPropagation();
-    event.preventDefault();
-
-    const input = this.menu.feedback_input;
-    // Ignore empty input and repeated sends while a request is in flight
-    if (!input.value.trim() || this.busy) return;
-    this.busy = true;
-    this.showError();
-
-    const slideId = this.currentSlideId;
-    try {
-      if (input.hasAttribute("answer")) {
-        await this.engine.api.postAnswer(
-          input.commentId,
-          this.engine.token.admin,
-          input.value,
-          null
-        );
-      } else {
-        await this.engine.api.submitComment(
-          this.engine.deckId,
-          slideId,
-          this.engine.token.admin || this.usertoken,
-          input.value,
-          input.commentId,
-          window.location.toString()
-        );
-      }
-      this.clearTextArea();
-      await this.requestMenuContent();
-      await this.requestSlideMenuUpdate();
-    } catch (error) {
-      console.error(error);
-      this.showError(this.localization.send_error);
-    } finally {
-      this.busy = false;
-    }
-  }
-
-  /**
-   * Shows an error message above the text area (announced by screen
-   * readers), or hides it if message is empty.
-   */
-  showError(message = "") {
-    this.menu.error.textContent = message;
-  }
-
-  /**
-   * Sets the text area mode: a new question (no comment), editing the
-   * question comment, or answering it.
-   */
-  setInputMode({ comment = null, answer = false, value = "" } = {}) {
-    const input = this.menu.feedback_input;
-    input.value = value;
-    input.commentId = comment?.id ?? null;
-    input.toggleAttribute("answer", answer);
-    input.placeholder = answer
-      ? this.localization.answer_placeholder
-      : this.localization.question_placeholder;
-    input.ariaLabel = answer
-      ? this.localization.answer_container.answer
-      : this.localization.question_container.question;
-    this.showError();
-    this.menu.input_wrapper.classList.toggle("editing", comment != null);
-  }
-
-  /**
-   * True while editing or answering an existing comment.
-   */
-  get isEditing() {
-    return this.menu.feedback_input.commentId != null;
-  }
-
-  /**
-   * Clears the text area and resets its state.
-   */
-  clearTextArea() {
-    this.setInputMode();
-  }
-
-  /**
-   * Cancels editing or answering, if active.
-   */
-  cancelEdit() {
-    if (!this.isEditing) return;
-    this.clearTextArea();
-    this.menu.feedback_input.focus();
-  }
-
-  /**
-   * Updates the badges of the open-button and the menu header.
-   * @param {*} value
-   * @param {*} answered
-   */
-  updateBadges(value, answered) {
-    let label;
-    if (value > 0) {
-      label = `${this.localization.interface.open_label}, ${value} ${this.localization.interface.question_string}`;
+    if (reveal.isReady()) {
+      await setupInterface();
     } else {
-      label = this.localization.interface.open_label;
+      reveal.addEventListener("ready", setupInterface);
     }
-    this.button_badge.textContent = value;
-    this.button_badge.setAttribute("data-count", value);
-    this.open_button.title = label;
-    this.open_button.ariaLabel = label;
-    this.menu.badge.textContent = value;
-    this.menu.badge.setAttribute("data-count", value);
-    if (answered) {
-      this.button_badge.classList.add("answered");
-      this.menu.badge.classList.add("answered");
+  } catch (error) {
+    console.error("API function getToken() failed: ", error);
+  }
+}
+
+/**
+ * Takes the user token from an external login, from local storage, or
+ * stores the random one from the server.
+ */
+function initializeUsertoken() {
+  const localToken = window.localStorage.getItem("feedback-user-token");
+  if (engine.token?.authorized) {
+    // If you are logged in externally
+    usertoken = engine.token.authorized;
+    dialog.classList.add("authorized");
+  } else if (localToken) {
+    // If you already have a token in localstorage
+    usertoken = localToken;
+  } else {
+    // If you have none of that, take a random token and save it to localstorage
+    usertoken = engine.token.random;
+    window.localStorage.setItem("feedback-user-token", usertoken);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Opening and closing
+ */
+
+/**
+ * Opens the menu as modal dialog and updates its content.
+ */
+function openMenu() {
+  if (isOpen()) return;
+  dialog.showModal();
+  requestMenuContent();
+  reveal.configure({ keyboard: false });
+  openButton.setAttribute("aria-expanded", "true");
+  closeButton.focus();
+}
+
+/**
+ * Closes the menu and cleans up immediately. The close event runs onClose()
+ * again, which covers native closing (ESC).
+ */
+function closeMenu() {
+  if (!isOpen()) return;
+  dialog.close();
+  onClose();
+}
+
+/**
+ * Cleanup after closing, idempotent. Also the dialog's close event handler.
+ */
+function onClose() {
+  // close event is async: skip if the dialog was reopened in the meantime
+  if (isOpen()) return;
+  openButton.setAttribute("aria-expanded", "false");
+  if (!document.documentElement.classList.contains("handout")) {
+    reveal.configure({ keyboard: true });
+  }
+}
+
+/**
+ * Reacts to a slide change of Reveal, or of the handout plugin.
+ */
+function slideChanged(slide) {
+  if (!dialog) return; // not connected (yet)
+  mostRecentSlideID = slide?.id;
+  // An edit or answer belongs to a question of the previous slide
+  if (isEditing()) clearTextArea();
+  if (isOpen()) {
+    requestMenuContent();
+  } else {
+    // No request while closed: badges from the deck-wide list, and the
+    // previous slide's questions must not show up when opening
+    clearQuestionList();
+    updateBadgesFromDeck();
+  }
+  if (Date.now() - deckCommentsTime > DECK_REFRESH_MS) {
+    requestSlideMenuUpdate();
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Admin login
+ */
+
+/**
+ * Switches the login form between login (fields + sign-in button) and admin
+ * mode (only the sign-out button).
+ */
+function setAdminMode(admin) {
+  const label = admin
+    ? l10n.interface.logout_as_admin
+    : l10n.interface.login_as_admin;
+  login.form.classList.toggle("admin", admin);
+  login.username.value = "";
+  login.password.value = "";
+  login.button.classList.toggle("fa-sign-in-alt", !admin);
+  login.button.classList.toggle("fa-sign-out-alt", admin);
+  login.button.title = label;
+  login.button.setAttribute("aria-label", label);
+}
+
+/**
+ * Leaves admin mode.
+ */
+function logout() {
+  engine.token.admin = null;
+  setAdminMode(false);
+  // Answers and edits of others' questions need the admin token
+  if (isEditing()) clearTextArea();
+  requestMenuContent();
+}
+
+/**
+ * Tries to perfom a login with the entered credentials.
+ */
+async function sendLogin() {
+  // Not via required attributes: they would block the logout submit
+  const empty = [login.username, login.password].find((field) => !field.value);
+  if (empty) {
+    empty.focus();
+    return;
+  }
+  if (busy) return;
+  busy = true;
+  const credentials = {
+    login: login.username.value,
+    password: login.password.value,
+    deck: engine.deckId,
+  };
+  try {
+    login.password.classList.remove("error");
+    const token = await engine.api.getLogin(credentials);
+    engine.token.admin = token.admin;
+    setAdminMode(true);
+    requestMenuContent();
+  } catch (error) {
+    console.error(error);
+    login.password.value = "";
+    login.password.classList.add("error");
+    login.password.focus();
+  } finally {
+    busy = false;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Text area: asking, editing, answering
+ */
+
+/**
+ * Publishes a comment to the engine.
+ * @param {*} event
+ */
+async function sendComment(event) {
+  // Before any await, otherwise Shift+Enter already inserted a newline
+  event.stopPropagation();
+  event.preventDefault();
+
+  // Ignore empty input and repeated sends while a request is in flight
+  if (!input.value.trim() || busy) return;
+  busy = true;
+  showError();
+
+  const slideId = currentSlideId();
+  try {
+    if (input.hasAttribute("answer")) {
+      await engine.api.postAnswer(
+        input.commentId,
+        engine.token.admin,
+        input.value,
+        null
+      );
     } else {
-      this.button_badge.classList.remove("answered");
-      this.menu.badge.classList.remove("answered");
+      await engine.api.submitComment(
+        engine.deckId,
+        slideId,
+        engine.token.admin || usertoken,
+        input.value,
+        input.commentId,
+        window.location.toString()
+      );
     }
+    clearTextArea();
+    await requestMenuContent();
+    await requestSlideMenuUpdate();
+  } catch (error) {
+    console.error(error);
+    showError(l10n.send_error);
+  } finally {
+    busy = false;
   }
+}
 
-  /**
-   * Simply removes all visible questions (from the UI, not the engine)
-   */
-  clearQuestionList() {
-    while (this.menu.feedback_list.firstChild) {
-      this.menu.feedback_list.removeChild(this.menu.feedback_list.lastChild);
+/**
+ * Shows an error message above the text area (announced by screen readers),
+ * or hides it if message is empty.
+ */
+function showError(message = "") {
+  errorBox.textContent = message;
+}
+
+/**
+ * Sets the text area mode: a new question (no comment), editing the question
+ * comment, or answering it.
+ */
+function setInputMode({ comment = null, answer = false, value = "" } = {}) {
+  input.value = value;
+  input.commentId = comment?.id ?? null;
+  input.toggleAttribute("answer", answer);
+  input.placeholder = answer
+    ? l10n.answer_placeholder
+    : l10n.question_placeholder;
+  input.ariaLabel = answer
+    ? l10n.answer_container.answer
+    : l10n.question_container.question;
+  showError();
+  inputWrapper.classList.toggle("editing", comment != null);
+}
+
+/**
+ * Clears the text area and resets its state.
+ */
+function clearTextArea() {
+  setInputMode();
+}
+
+/**
+ * Cancels editing or answering, if active.
+ */
+function cancelEdit() {
+  if (!isEditing()) return;
+  clearTextArea();
+  input.focus();
+}
+
+/**
+ * Prepares the text area to answer a question.
+ * @param {*} comment
+ */
+function answerQuestion(comment) {
+  setInputMode({ comment, answer: true });
+  input.focus();
+}
+
+/**
+ * Prepares the text area to edit a question.
+ * @param {*} comment
+ */
+function editQuestion(comment) {
+  setInputMode({ comment, value: comment.markdown });
+  input.focus();
+}
+
+/* ---------------------------------------------------------------------------
+ * List actions
+ */
+
+/**
+ * Runs a list action (vote, delete, mark), one at a time: clicks while a
+ * request is in flight are ignored. Shows an error if it fails, and
+ * re-renders the list either way (a failed action may be partially done).
+ */
+async function runAction(action, { refreshSlideMenu = true } = {}) {
+  if (busy) return;
+  busy = true;
+  showError();
+  try {
+    await action();
+  } catch (error) {
+    console.error(error);
+    showError(l10n.action_error);
+  } finally {
+    busy = false;
+  }
+  await requestMenuContent();
+  if (refreshSlideMenu) await requestSlideMenuUpdate();
+}
+
+/**
+ * Deletes the passed comment, after confirmation.
+ * @param {*} comment
+ */
+function deleteQuestion(comment) {
+  if (!confirm(l10n.question_container.confirm_delete)) return;
+  return runAction(async () => {
+    const token = engine.token.admin || usertoken;
+    await engine.api.deleteComment(comment.id, token);
+    if (input.commentId === comment.id) {
+      clearTextArea();
     }
-  }
+  });
+}
 
-  /**
-   * Requests the questions of the current slide (with the user's votes) and
-   * shows them in the menu.
-   * @returns A promise that resolves when the update is finished
-   */
-  async requestMenuContent() {
-    const slideId = this.currentSlideId;
-    if (!slideId) {
-      console.error("Can not determine the current slide.");
-      return;
+/**
+ * Deletes all answers to a comment, after confirmation. Stops at the first
+ * failure.
+ * @param {*} comment
+ */
+function resetAnswers(comment) {
+  if (!confirm(l10n.question_container.confirm_reset)) return;
+  return runAction(async () => {
+    for (const answer of comment.answers) {
+      await engine.api.deleteAnswer(answer.id, engine.token.admin);
     }
-    const request = ++this.menuRequest;
-    try {
-      const token = this.engine.token.admin || this.usertoken;
-      const deckId = this.engine.deckId;
-      const list = await this.engine.api.getComments(deckId, slideId, token);
-      // Responses may arrive out of order: only apply the latest request
-      if (request !== this.menuRequest) return;
-      this.updateMenuContent(list);
-    } catch (error) {
-      console.error(error);
-    }
+  });
+}
+
+/**
+ * Deletes the passed answer, after confirmation.
+ * @param {*} answer
+ */
+function deleteAnswer(answer) {
+  if (!confirm(l10n.answer_container.confirm_delete)) return;
+  return runAction(() =>
+    engine.api.deleteAnswer(answer.id, engine.token.admin)
+  );
+}
+
+/**
+ * Marks a question as answered (does not need to have a written answer)
+ * @param {*} comment
+ */
+function markQuestion(comment) {
+  return runAction(() =>
+    engine.api.postAnswer(comment.id, engine.token.admin)
+  );
+}
+
+/**
+ * Gives the comment a +1 or revokes it if this user has already done so.
+ * @param {*} comment
+ */
+function voteComment(comment) {
+  const vote = { comment: comment.id, voter: usertoken };
+  return runAction(() => engine.api.voteComment(vote), {
+    refreshSlideMenu: false,
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Question list
+ */
+
+/**
+ * Requests the questions of the current slide (with the user's votes) and
+ * shows them in the menu.
+ * @returns A promise that resolves when the update is finished
+ */
+async function requestMenuContent() {
+  const slideId = currentSlideId();
+  if (!slideId) {
+    console.error("Can not determine the current slide.");
+    return;
   }
-
-  /**
-   * Prepares the text area to answer a question.
-   * @param {*} comment
-   */
-  answerQuestion(comment) {
-    this.setInputMode({ comment, answer: true });
-    this.menu.feedback_input.focus();
+  const request = ++menuRequest;
+  try {
+    const token = engine.token.admin || usertoken;
+    const list = await engine.api.getComments(engine.deckId, slideId, token);
+    // Responses may arrive out of order: only apply the latest request
+    if (request !== menuRequest) return;
+    updateMenuContent(list);
+  } catch (error) {
+    console.error(error);
   }
+}
 
-  /**
-   * Prepares the text area to edit a question.
-   * @param {*} comment
-   */
-  editQuestion(comment) {
-    this.setInputMode({ comment, value: comment.markdown });
-    this.menu.feedback_input.focus();
-  }
+/**
+ * Updates the badges of the open-button and the menu header.
+ * @param {*} value
+ * @param {*} answered
+ */
+function updateBadges(value, answered) {
+  const label =
+    value > 0
+      ? `${l10n.interface.open_label}, ${value} ${l10n.interface.question_string}`
+      : l10n.interface.open_label;
+  buttonBadge.textContent = value;
+  buttonBadge.setAttribute("data-count", value);
+  openButton.title = label;
+  openButton.ariaLabel = label;
+  menuBadge.textContent = value;
+  menuBadge.setAttribute("data-count", value);
+  buttonBadge.classList.toggle("answered", answered);
+  menuBadge.classList.toggle("answered", answered);
+}
 
-  /**
-   * Runs a list action (vote, delete, mark), one at a time: clicks while a
-   * request is in flight are ignored. Shows an error if it fails, and
-   * re-renders the list either way (a failed action may be partially done).
-   */
-  async runAction(action, { refreshSlideMenu = true } = {}) {
-    if (this.busy) return;
-    this.busy = true;
-    this.showError();
-    try {
-      await action();
-    } catch (error) {
-      console.error(error);
-      this.showError(this.localization.action_error);
-    } finally {
-      this.busy = false;
-    }
-    await this.requestMenuContent();
-    if (refreshSlideMenu) await this.requestSlideMenuUpdate();
-  }
+/**
+ * Simply removes all visible questions (from the UI, not the engine)
+ */
+function clearQuestionList() {
+  feedbackList.replaceChildren();
+}
 
-  /**
-   * Deletes the passed comment, after confirmation.
-   * @param {*} comment
-   */
-  deleteQuestion(comment) {
-    if (!confirm(this.localization.question_container.confirm_delete)) return;
-    return this.runAction(async () => {
-      const token = this.engine.token.admin || this.usertoken;
-      await this.engine.api.deleteComment(comment.id, token);
-      if (this.menu.feedback_input.commentId === comment.id) {
-        this.clearTextArea();
-      }
-    });
-  }
+/**
+ * Creates a question list item that represents a question.
+ * @param {*} comment
+ * @returns
+ */
+function createQuestionContainer(comment) {
+  const text = l10n.question_container;
 
-  /**
-   * Deletes all answers to a comment, after confirmation. Stops at the first
-   * failure.
-   * @param {*} comment
-   */
-  resetAnswers(comment) {
-    if (!confirm(this.localization.question_container.confirm_reset)) return;
-    return this.runAction(async () => {
-      for (const answer of comment.answers) {
-        await this.engine.api.deleteAnswer(answer.id, this.engine.token.admin);
-      }
-    });
-  }
+  const admin = isAdmin();
+  const isAuthor = comment.author === usertoken;
+  const isDeletable = admin || (isAuthor && comment.answers.length == 0);
+  const isAnswered = comment.answers && comment.answers.length > 0;
 
-  /**
-   * Deletes the passed answer, after confirmation.
-   * @param {*} answer
-   */
-  deleteAnswer(answer) {
-    if (!confirm(this.localization.answer_container.confirm_delete)) return;
-    return this.runAction(() =>
-      this.engine.api.deleteAnswer(answer.id, this.engine.token.admin)
-    );
-  }
-
-  /**
-   * Marks a question as answered (does not need to have a written answer)
-   * @param {*} comment
-   */
-  markQuestion(comment) {
-    return this.runAction(() =>
-      this.engine.api.postAnswer(comment.id, this.engine.token.admin)
-    );
-  }
-
-  /**
-   * Gives the comment a +1 or revokes it if this user has already done so.
-   * @param {*} comment
-   */
-  voteComment(comment) {
-    const vote = { comment: comment.id, voter: this.usertoken };
-    return this.runAction(() => this.engine.api.voteComment(vote), {
-      refreshSlideMenu: false,
-    });
-  }
-
-  /**
-   * Creates a question list item that represents a question.
-   * @param {*} comment
-   * @returns
-   */
-  createQuestionContainer(comment) {
-    let text = this.localization.question_container;
-
-    let isAdmin = this.engine.token.admin != null;
-    let isAuthor = comment.author === this.usertoken;
-    let isDeletable = isAdmin || (isAuthor && comment.answers.length == 0);
-    let isAnswered = comment.answers && comment.answers.length > 0;
-
-    let template = document.createElement("template");
-    template.innerHTML = String.raw`<li class="feedback-item" data-key="q${comment.id}">
+  const template = document.createElement("template");
+  template.innerHTML = String.raw`<li class="feedback-item" data-key="q${comment.id}">
   <div class="feedback-content">
     <span class="sr-only">${text.question}: </span>${sanitize(comment.html)}
   </div>
@@ -559,81 +692,60 @@ class Feedback {
           : ""
       }
       ${
-        isAdmin
+        admin
           ? `<button class="fa fa-reply feedback-answer-question-button" title="${text.add}" aria-label="${text.add}"></button>`
           : ""
       }
       ${
         isAnswered
           ? `<button class="far fa-check-circle answered feedback-reset-answers-button" title="${
-              isAdmin ? text.reset : text.answered
-            }" aria-label="${isAdmin ? text.reset : text.answered}" aria-disabled="${!isAdmin}"></button>`
+              admin ? text.reset : text.answered
+            }" aria-label="${admin ? text.reset : text.answered}" aria-disabled="${!admin}"></button>`
           : `<button class="far fa-circle notanswered feedback-mark-answered-button" title="${
-              isAdmin ? text.mark : text.notanswered
-            }" aria-label="${isAdmin ? text.mark : text.notanswered}" aria-disabled="${!isAdmin}"></button>`
+              admin ? text.mark : text.notanswered
+            }" aria-label="${admin ? text.mark : text.notanswered}" aria-disabled="${!admin}"></button>`
       }
     </div>
   </div>
 </li>`;
-    let question = template.content.firstElementChild;
-    if (!isAuthor) {
-      let voteButton = question.querySelector(".vote");
-      voteButton.addEventListener("click", (event) =>
-        this.voteComment(comment)
-      );
-    }
-    if (isDeletable) {
-      let editButton = question.querySelector(".feedback-edit-question-button");
-      editButton.addEventListener("click", (event) =>
-        this.editQuestion(comment)
-      );
-      let deleteButton = question.querySelector(
-        ".feedback-delete-question-button"
-      );
-      deleteButton.addEventListener("click", (event) =>
-        this.deleteQuestion(comment)
-      );
-    }
-    // Marking needs the admin token, for others it only shows the state
-    if (isAdmin) {
-      if (isAnswered) {
-        question
-          .querySelector(".feedback-reset-answers-button")
-          .addEventListener("click", () => this.resetAnswers(comment));
-      } else {
-        question
-          .querySelector(".feedback-mark-answered-button")
-          .addEventListener("click", () => this.markQuestion(comment));
-      }
-      let addButton = question.querySelector(
-        ".feedback-answer-question-button"
-      );
-      addButton.addEventListener("click", (event) =>
-        this.answerQuestion(comment)
-      );
-    }
-    return question;
+  const question = template.content.firstElementChild;
+  const onClick = (selector, handler) =>
+    question
+      .querySelector(selector)
+      .addEventListener("click", () => handler(comment));
+  if (!isAuthor) onClick(".vote", voteComment);
+  if (isDeletable) {
+    onClick(".feedback-edit-question-button", editQuestion);
+    onClick(".feedback-delete-question-button", deleteQuestion);
   }
+  // Marking needs the admin token, for others it only shows the state
+  if (admin) {
+    if (isAnswered) onClick(".feedback-reset-answers-button", resetAnswers);
+    else onClick(".feedback-mark-answered-button", markQuestion);
+    onClick(".feedback-answer-question-button", answerQuestion);
+  }
+  return question;
+}
 
-  /**
-   * Creates a question list item that represents an answer.
-   * @param {*} answer
-   * @returns
-   */
-  createAnswerContainer(answer) {
-    let isAdmin = this.engine.token.admin != null;
-    let text = this.localization.answer_container;
-    let url = answer.link ? safeLink(answer.link) : undefined;
-    let html = sanitize(answer.html);
-    let template = document.createElement("template");
-    template.innerHTML = String.raw`
+/**
+ * Creates a question list item that represents an answer.
+ * @param {*} answer
+ * @returns
+ */
+function createAnswerContainer(answer) {
+  const admin = isAdmin();
+  const text = l10n.answer_container;
+  const url = answer.link ? safeLink(answer.link) : undefined;
+  const html = sanitize(answer.html);
+  const template = document.createElement("template");
+  template.innerHTML = String.raw`
       <li class="feedback-item answer" data-key="a${answer.id}">
         <div class="feedback-content">
           <span class="sr-only">${text.answer}: </span>${html}
         </div>
         <div class="feedback-controls">
           ${
-            isAdmin
+            admin
               ? `
             <button class="fas fa-trash-alt feedback-delete-answer-button" title="${text.delete}" aria-label="${text.delete}">
             </button>`
@@ -649,224 +761,242 @@ class Feedback {
           }
         </div>
       </li>`;
-    let item = template.content.cloneNode(true);
-    if (isAdmin) {
-      let deleteButton = item.querySelector(".feedback-delete-answer-button");
-      deleteButton.addEventListener("click", () => this.deleteAnswer(answer));
-    }
-    return item;
+  const item = template.content.firstElementChild;
+  if (admin) {
+    item
+      .querySelector(".feedback-delete-answer-button")
+      .addEventListener("click", () => deleteAnswer(answer));
   }
+  return item;
+}
 
-  /**
-   * Updates the question menu content with the question list.
-   * @param {*} list
-   */
-  updateMenuContent(list) {
-    let allAnswered = true;
-    for (let comment of list) {
-      const isAnswered = comment.answers && comment.answers.length > 0;
-      if (!isAnswered) {
-        allAnswered = false;
-        break;
-      }
-    }
+/**
+ * Updates the question menu content with the question list.
+ * @param {*} list
+ */
+function updateMenuContent(list) {
+  const allAnswered = list.every((comment) => comment.answers?.length > 0);
+  updateBadges(list.length, allAnswered);
 
-    this.updateBadges(list.length, allAnswered);
+  const focus = saveListFocus();
+  const scrollTop = feedbackList.scrollTop;
+  clearQuestionList();
 
-    const focus = this.saveListFocus();
-    const scrollTop = this.menu.feedback_list.scrollTop;
-    this.clearQuestionList();
-
-    // re-fill question container
-    for (let comment of list) {
-      let item = this.createQuestionContainer(comment);
-      this.menu.feedback_list.appendChild(item);
-      for (let answer of comment.answers) {
-        let block = this.createAnswerContainer(answer);
-        this.menu.feedback_list.appendChild(block);
-      }
-    }
-    if (this.menu.feedback_list.firstElementChild) {
-      this.menu.feedback_list.firstElementChild.setAttribute("tabindex", "0");
-    }
-    const buttons = this.menu.feedback_list.querySelectorAll("button");
-    for (const button of buttons) {
-      button.setAttribute("tabindex", "-1");
-    }
-    window.MathJax?.typeset?.([this.menu.feedback_list]);
-    // Keep the position when re-rendering after an action in the list
-    this.menu.feedback_list.scrollTop = focus ? scrollTop : 0;
-    this.restoreListFocus(focus);
-  }
-
-  /**
-   * Remembers which list item (and which of its buttons) has focus, since
-   * re-rendering the list would drop it.
-   */
-  saveListFocus() {
-    const list = this.menu.feedback_list;
-    const item = document.activeElement?.closest("li");
-    if (!item || !list.contains(item)) return null;
-    const buttons = [...item.querySelectorAll(".feedback-controls button")];
-    return {
-      key: item.dataset.key,
-      index: [...list.children].indexOf(item),
-      button: buttons.indexOf(document.activeElement),
-    };
-  }
-
-  /**
-   * Focuses the remembered item and button again. If the item is gone
-   * (deleted), focuses the item now at its position, or the text area if
-   * the list is empty.
-   */
-  restoreListFocus(saved) {
-    if (!saved) return;
-    const list = this.menu.feedback_list;
-    const items = [...list.children];
-    let item = items.find((i) => i.dataset.key === saved.key);
-    let button;
-    if (item) {
-      button = item.querySelectorAll(".feedback-controls button")[saved.button];
-    } else {
-      item = items[Math.min(saved.index, items.length - 1)];
-    }
-    if (!item) {
-      this.menu.feedback_input.focus();
-      return;
-    }
-    // roving tabindex: only the focused item is tabbable
-    for (const i of items) i.removeAttribute("tabindex");
-    item.setAttribute("tabindex", "0");
-    if (button) this.enterControls(item, button);
-    else item.focus();
-  }
-
-  /**
-   * Makes the item's buttons tabbable and focuses one of them (the first by
-   * default). They become untabbable again when focus leaves them.
-   */
-  enterControls(item, button) {
-    const controls = item.querySelector(".feedback-controls");
-    const buttons = controls.querySelectorAll("button");
-    if (buttons.length === 0) return false;
-    const onFocusOut = (event) => {
-      if (controls.contains(event.relatedTarget)) return;
-      controls.removeEventListener("focusout", onFocusOut);
-      for (const b of buttons) b.setAttribute("tabindex", "-1");
-    };
-    controls.addEventListener("focusout", onFocusOut);
-    for (const b of buttons) b.removeAttribute("tabindex");
-    (button ?? buttons[0]).focus();
-    return true;
-  }
-
-  /**
-   * Initializes the value of the token_input field based on stored values or
-   * a random value if none stored was found.
-   */
-  initializeUsertoken() {
-    let localToken = window.localStorage.getItem("feedback-user-token");
-    if (this.engine && this.engine.token && this.engine.token.authorized) {
-      // If you are logged in externally
-      this.usertoken = this.engine.token.authorized;
-      this.menu.container.classList.add("authorized");
-    } else if (localToken) {
-      // If you already have a token in localstorage
-      this.usertoken = localToken;
-    } else {
-      // If you have none of that, take a random token and save it to localstorage
-      this.usertoken = this.engine.token.random;
-      window.localStorage.setItem("feedback-user-token", this.usertoken);
+  // re-fill question container
+  for (const comment of list) {
+    feedbackList.appendChild(createQuestionContainer(comment));
+    for (const answer of comment.answers) {
+      feedbackList.appendChild(createAnswerContainer(answer));
     }
   }
-
-  /**
-   * Requests the api to send a list of questions to update the main slide menu.
-   * @returns Promise that resolves when the update is finished
-   */
-  async requestSlideMenuUpdate() {
-    const request = ++this.slideMenuRequest;
-    this.deckCommentsTime = Date.now();
-    try {
-      const list = await this.engine.api.getComments(this.engine.deckId);
-      // Responses may arrive out of order: only apply the latest request
-      if (request !== this.slideMenuRequest) return;
-      this.deckComments = list;
-      this.updateSlideMenu(list);
-      // The handout shows all questions below their slides
-      const handout = this.reveal.getPlugin("handout");
-      if (handout?.isActive?.()) handout.updateFeedback?.(list);
-      // While open, the menu's own list keeps the badges up to date
-      if (!this.isOpen) this.updateBadgesFromDeck();
-    } catch (error) {
-      console.error(error);
-    }
+  feedbackList.firstElementChild?.setAttribute("tabindex", "0");
+  for (const button of feedbackList.querySelectorAll("button")) {
+    button.setAttribute("tabindex", "-1");
   }
+  window.MathJax?.typeset?.([feedbackList]);
+  // Keep the position when re-rendering after an action in the list
+  feedbackList.scrollTop = focus ? scrollTop : 0;
+  restoreListFocus(focus);
+}
 
-  /**
-   * Updates the badges for the current slide from the deck-wide list.
-   */
-  updateBadgesFromDeck() {
-    const slideId = this.currentSlideId;
-    const list = this.deckComments.filter((c) => c.slide === slideId);
-    this.updateBadges(
-      list.length,
-      list.every((c) => c.answers?.length > 0)
+/**
+ * Remembers which list item (and which of its buttons) has focus, since
+ * re-rendering the list would drop it.
+ */
+function saveListFocus() {
+  const item = document.activeElement?.closest("li");
+  if (!item || !feedbackList.contains(item)) return null;
+  const buttons = [...item.querySelectorAll(".feedback-controls button")];
+  return {
+    key: item.dataset.key,
+    index: [...feedbackList.children].indexOf(item),
+    button: buttons.indexOf(document.activeElement),
+  };
+}
+
+/**
+ * Focuses the remembered item and button again. If the item is gone
+ * (deleted), focuses the item now at its position, or the text area if the
+ * list is empty.
+ */
+function restoreListFocus(saved) {
+  if (!saved) return;
+  const items = [...feedbackList.children];
+  let item = items.find((i) => i.dataset.key === saved.key);
+  let button;
+  if (item) {
+    button = item.querySelectorAll(".feedback-controls button")[saved.button];
+  } else {
+    item = items[Math.min(saved.index, items.length - 1)];
+  }
+  if (!item) {
+    input.focus();
+    return;
+  }
+  // roving tabindex: only the focused item is tabbable
+  for (const i of items) i.removeAttribute("tabindex");
+  item.setAttribute("tabindex", "0");
+  if (button) enterControls(item, button);
+  else item.focus();
+}
+
+/**
+ * Makes the item's buttons tabbable and focuses one of them (the first by
+ * default). They become untabbable again when focus leaves them.
+ */
+function enterControls(item, button) {
+  const controls = item.querySelector(".feedback-controls");
+  const buttons = controls.querySelectorAll("button");
+  if (buttons.length === 0) return false;
+  const onFocusOut = (event) => {
+    if (controls.contains(event.relatedTarget)) return;
+    controls.removeEventListener("focusout", onFocusOut);
+    for (const b of buttons) b.setAttribute("tabindex", "-1");
+  };
+  controls.addEventListener("focusout", onFocusOut);
+  for (const b of buttons) b.removeAttribute("tabindex");
+  (button ?? buttons[0]).focus();
+  return true;
+}
+
+/**
+ * Keyboard navigation in the list: arrows move between items (roving
+ * tabindex), Enter moves into an item's buttons, Escape back to the item,
+ * Tab cycles through the item's buttons.
+ */
+function onListKeydown(event) {
+  const active = document.activeElement;
+  const onItem = active?.tagName === "LI";
+  const onButton = active?.tagName === "BUTTON";
+  const firstItem = feedbackList.firstElementChild;
+  const lastItem = feedbackList.lastElementChild;
+  const changeFocus = (element) => {
+    active.removeAttribute("tabindex");
+    element.setAttribute("tabindex", "0");
+    element.focus();
+  };
+  if (event.key === "ArrowDown" && onItem) {
+    changeFocus(active === lastItem ? firstItem : active.nextElementSibling);
+  }
+  if (event.key === "ArrowUp" && onItem) {
+    changeFocus(
+      active === firstItem ? lastItem : active.previousElementSibling
     );
   }
-
-  /**
-   * Counts the questions for each slide and adds a badge in the slide menu.
-   * Now talks to the slide menu via its plugin instead of using querySelectors.
-   * @param {*} list
-   */
-  updateSlideMenu(list) {
-    let menu_plugin = this.reveal.getPlugin("decker-menu");
-    // The menu plugin may be disabled or not built (print mode)
-    if (!menu_plugin?.getSlideList) return;
-    let slide_list = menu_plugin.getSlideList();
-    for (let item of slide_list) {
-      item.removeAttribute("data-questions");
-      item.removeAttribute("data-answered");
+  if (event.key === "Enter" && onItem) {
+    if (enterControls(active)) event.preventDefault();
+  }
+  if (event.key === "Escape" && onButton) {
+    active.closest("li").focus();
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  if (event.key === "Tab" && onButton) {
+    const controls = active.closest(".feedback-controls");
+    const buttons = controls.querySelectorAll("button");
+    const firstButton = buttons[0];
+    const lastButton = buttons[buttons.length - 1];
+    if (active === lastButton && !event.shiftKey) {
+      firstButton.focus();
+      event.preventDefault();
+      event.stopPropagation();
     }
-    for (let comment of list) {
-      const slideID = comment.slide;
-      const slide = document.getElementById(slideID);
-      if (slide) {
-        let item = menu_plugin.getListItemByID(slideID);
-        if (item) {
-          let questions = item.hasAttribute("data-questions")
-            ? parseInt(item.getAttribute("data-questions"))
-            : 0;
-          let answered = item.hasAttribute("data-answered")
-            ? item.getAttribute("data-answered") === "true"
-            : true;
-
-          questions = questions + 1;
-          answered = answered && comment.answers.length > 0;
-
-          item.setAttribute("data-questions", questions);
-          item.setAttribute("data-answered", answered);
-        }
-      } else {
-        //Major error: Slide not found
-        console.warn("Could not find slide with ID: " + slideID);
-      }
+    if (active === firstButton && event.shiftKey) {
+      lastButton.focus();
+      event.preventDefault();
+      event.stopPropagation();
     }
   }
+}
 
-  /**
-   * Sets up the whole interface: Button and the right hidden question menu.
-   */
-  createInterface() {
-    let text = this.localization.interface;
-    let button_string = String.raw`<button class="fa-button open-button" title="${text.open_label}" aria-label="${text.open_label}" aria-controls="feedback-menu" aria-haspopup="dialog" aria-expanded="false">
+/* ---------------------------------------------------------------------------
+ * Deck-wide list: slide menu badges, handout
+ */
+
+/**
+ * Requests all questions of the deck, to update the slide menu badges, the
+ * open button badge (while the menu is closed) and the handout.
+ * @returns Promise that resolves when the update is finished
+ */
+async function requestSlideMenuUpdate() {
+  const request = ++slideMenuRequest;
+  deckCommentsTime = Date.now();
+  try {
+    const list = await engine.api.getComments(engine.deckId);
+    // Responses may arrive out of order: only apply the latest request
+    if (request !== slideMenuRequest) return;
+    deckComments = list;
+    updateSlideMenu(list);
+    // The handout shows all questions below their slides
+    const handout = reveal.getPlugin("handout");
+    if (handout?.isActive?.()) handout.updateFeedback?.(list);
+    // While open, the menu's own list keeps the badges up to date
+    if (!isOpen()) updateBadgesFromDeck();
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+/**
+ * Updates the badges for the current slide from the deck-wide list.
+ */
+function updateBadgesFromDeck() {
+  const slideId = currentSlideId();
+  const list = deckComments.filter((c) => c.slide === slideId);
+  updateBadges(
+    list.length,
+    list.every((c) => c.answers?.length > 0)
+  );
+}
+
+/**
+ * Counts the questions for each slide and adds a badge in the slide menu.
+ * @param {*} list
+ */
+function updateSlideMenu(list) {
+  const menuPlugin = reveal.getPlugin("decker-menu");
+  // The menu plugin may be disabled or not built (print mode)
+  if (!menuPlugin?.getSlideList) return;
+  for (const item of menuPlugin.getSlideList()) {
+    item.removeAttribute("data-questions");
+    item.removeAttribute("data-answered");
+  }
+  for (const comment of list) {
+    const slideID = comment.slide;
+    if (!document.getElementById(slideID)) {
+      console.warn("Could not find slide with ID: " + slideID);
+      continue;
+    }
+    const item = menuPlugin.getListItemByID(slideID);
+    if (!item) continue;
+    const questions = item.hasAttribute("data-questions")
+      ? parseInt(item.getAttribute("data-questions"))
+      : 0;
+    const answered = item.hasAttribute("data-answered")
+      ? item.getAttribute("data-answered") === "true"
+      : true;
+    item.setAttribute("data-questions", questions + 1);
+    item.setAttribute("data-answered", answered && comment.answers.length > 0);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Setup
+ */
+
+/**
+ * Sets up the whole interface: the open button and the menu dialog.
+ */
+function createMenu() {
+  const text = l10n.interface;
+  const buttonTemplate = document.createElement("template");
+  buttonTemplate.innerHTML = String.raw`<button class="fa-button open-button" title="${text.open_label}" aria-label="${text.open_label}" aria-controls="feedback-menu" aria-haspopup="dialog" aria-expanded="false">
       <span class="feedback-button"></span>
       <div class="feedback-badge"></div>
     </button>`;
 
-    let menu_string = String.raw`<dialog id="feedback-menu" class="feedback-menu" aria-labelledby="feedback-title">
+  const menuTemplate = document.createElement("template");
+  menuTemplate.innerHTML = String.raw`<dialog id="feedback-menu" class="feedback-menu" aria-labelledby="feedback-title">
       <div class="feedback-header">
         <div class="counter">0</div>
         <div id="feedback-title" class="feedback-title">${text.menu_title}</div>
@@ -877,10 +1007,10 @@ class Feedback {
       <div id="feedback-error" class="feedback-error" role="alert"></div>
       <div class="feedback-question-input">
         <div class="feedback-input-wrapper">
-          <textarea aria-describedby="feedback-error" placeholder="${this.localization.question_placeholder}" aria-label="${this.localization.question_container.question}"></textarea>
+          <textarea aria-describedby="feedback-error" placeholder="${l10n.question_placeholder}" aria-label="${l10n.question_container.question}"></textarea>
           <button class="fa-button fas fa-times feedback-cancel-button" title="${text.cancel_edit}" aria-label="${text.cancel_edit}"></button>
         </div>
-        <button class="feedback-send-button" aria-label="${this.localization.send_comment_label}"><span class="fas fa-paper-plane"></span><span>${this.localization.send_comment_html}</span></button>
+        <button class="feedback-send-button" aria-label="${l10n.send_comment_label}"><span class="fas fa-paper-plane"></span><span>${l10n.send_comment_html}</span></button>
       </div>
       <div class="feedback-footer">
         <form class="feedback-credentials">
@@ -891,341 +1021,124 @@ class Feedback {
       </div>
     </dialog>`;
 
-    let button_template = document.createElement("template");
-    let menu_template = document.createElement("template");
-    button_template.innerHTML = button_string;
-    menu_template.innerHTML = menu_string;
-    let button = button_template.content.firstChild;
-    let menu = menu_template.content.firstChild;
+  /* Setup references */
 
-    /* Setup references */
+  openButton = buttonTemplate.content.firstChild;
+  buttonBadge = openButton.querySelector(".feedback-badge");
+  dialog = menuTemplate.content.firstChild;
+  menuBadge = dialog.querySelector(".counter");
+  closeButton = dialog.querySelector(".feedback-close");
+  feedbackList = dialog.querySelector(".feedback-list");
+  errorBox = dialog.querySelector(".feedback-error");
+  inputWrapper = dialog.querySelector(".feedback-input-wrapper");
+  input = inputWrapper.querySelector("textarea");
+  cancelButton = dialog.querySelector(".feedback-cancel-button");
+  sendButton = dialog.querySelector(".feedback-send-button");
+  login.form = dialog.querySelector(".feedback-credentials");
+  login.username = dialog.querySelector("#feedback-username");
+  login.password = dialog.querySelector("#feedback-password");
+  login.button = dialog.querySelector("#feedback-login-send");
 
-    this.open_button = button;
-    this.menu.container = menu;
+  /* Add EventListeners */
 
-    this.button_badge = button.querySelector(".feedback-badge");
-
-    this.menu.feedback_input = menu.querySelector(
-      ".feedback-question-input textarea"
-    );
-    this.menu.feedback_send_button = menu.querySelector(
-      ".feedback-send-button"
-    );
-    this.menu.input_wrapper = menu.querySelector(".feedback-input-wrapper");
-    this.menu.cancel_button = menu.querySelector(".feedback-cancel-button");
-    this.menu.error = menu.querySelector(".feedback-error");
-    this.menu.badge = menu.querySelector(".counter");
-    this.menu.feedback_list = menu.querySelector(".feedback-list");
-    this.menu.close_button = menu.querySelector(".feedback-close");
-    this.menu.feedback_credentials.container = menu.querySelector(
-      ".feedback-credentials"
-    );
-    this.menu.feedback_credentials.username_input =
-      menu.querySelector("#feedback-username");
-    this.menu.feedback_credentials.password_input =
-      menu.querySelector("#feedback-password");
-    this.menu.feedback_credentials.login_button = menu.querySelector(
-      "#feedback-login-send"
-    );
-
-    /* Add EventListeners */
-
-    this.open_button.addEventListener("click", () => this.openMenu());
-
-    this.menu.feedback_send_button.addEventListener("click", (event) =>
-      this.sendComment(event)
-    );
-    this.menu.close_button.addEventListener("click", () => this.closeMenu());
-    this.menu.cancel_button.addEventListener("click", () => this.cancelEdit());
-    this.menu.feedback_input.addEventListener("input", () => this.showError());
-    this.menu.feedback_input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && event.shiftKey) {
-        this.sendComment(event);
-      }
-      // Esc cancels editing/answering first, closes the dialog otherwise
-      if (event.key === "Escape" && this.isEditing) {
-        event.preventDefault();
-        event.stopPropagation();
-        this.cancelEdit();
-      }
-    });
-
-    this.menu.feedback_credentials.password_input.addEventListener(
-      "input",
-      () => this.menu.feedback_credentials.password_input.classList.remove("error")
-    );
-
-    // Enter in either field or the button submits the form: login, or
-    // logout in admin mode (then only the button is shown)
-    this.menu.feedback_credentials.container.addEventListener(
-      "submit",
-      (event) => {
-        event.preventDefault();
-        if (this.engine.token.admin) this.logout();
-        else this.sendLogin();
-      }
-    );
-
-    this.slideChanged = (slide) => {
-      this.mostRecentSlideID = slide?.id;
-      // An edit or answer belongs to a question of the previous slide
-      if (this.isEditing) this.clearTextArea();
-      if (this.isOpen) {
-        this.requestMenuContent();
-      } else {
-        // No request while closed: badges from the deck-wide list, and the
-        // previous slide's questions must not show up when opening
-        this.clearQuestionList();
-        this.updateBadgesFromDeck();
-      }
-      if (Date.now() - this.deckCommentsTime > DECK_REFRESH_MS) {
-        this.requestSlideMenuUpdate();
-      }
-    };
-    this.reveal.addEventListener("slidechanged", (event) => {
-      this.slideChanged(event.currentSlide);
-    });
-
-    /* Trap focus inside Menu */
-
-    this.menu.feedback_credentials.login_button.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key === "Tab" && !event.shiftKey) {
-          event.preventDefault();
-          this.menu.close_button.focus();
-        }
-      }
-    );
-
-    this.menu.feedback_list.addEventListener("keydown", (event) => {
-      function changeFocus(element) {
-        if (document.activeElement && document.activeElement.tagName === "LI") {
-          document.activeElement.removeAttribute("tabindex");
-        }
-        element.setAttribute("tabindex", "0");
-        element.focus();
-      }
-      const firstItem = this.menu.feedback_list.firstElementChild;
-      const lastItem = this.menu.feedback_list.lastElementChild;
-      if (event.key === "ArrowDown") {
-        if (document.activeElement && document.activeElement.tagName === "LI") {
-          if (document.activeElement === lastItem) {
-            changeFocus(firstItem);
-          } else {
-            const target = document.activeElement.nextElementSibling;
-            changeFocus(target);
-          }
-        }
-      }
-      if (event.key === "ArrowUp") {
-        if (document.activeElement && document.activeElement.tagName === "LI") {
-          if (document.activeElement === firstItem) {
-            changeFocus(lastItem);
-          } else {
-            const target = document.activeElement.previousElementSibling;
-            changeFocus(target);
-          }
-        }
-      }
-      if (event.key === "Enter") {
-        if (document.activeElement && document.activeElement.tagName === "LI") {
-          if (this.enterControls(document.activeElement)) {
-            event.preventDefault();
-          }
-        }
-      }
-      if (event.key === "Escape") {
-        if (
-          document.activeElement &&
-          document.activeElement.tagName === "BUTTON"
-        ) {
-          const listElement = document.activeElement.closest("li");
-          listElement.focus();
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }
-      if (event.key === "Tab") {
-        // If we have focus on one of the buttons
-        if (
-          document.activeElement &&
-          document.activeElement.tagName === "BUTTON"
-        ) {
-          const controls = document.activeElement.closest(".feedback-controls");
-          const buttons = controls.querySelectorAll("button");
-          const firstButton = buttons[0];
-          const lastButton = buttons[buttons.length - 1];
-          if (document.activeElement === lastButton && !event.shiftKey) {
-            firstButton.focus();
-            event.preventDefault();
-            event.stopPropagation();
-          }
-          if (document.activeElement === firstButton && event.shiftKey) {
-            lastButton.focus();
-            event.preventDefault();
-            event.stopPropagation();
-          }
-        }
-      }
-    });
-
-    this.menu.close_button.addEventListener("keydown", (event) => {
-      if (event.key === "Tab" && event.shiftKey) {
-        event.preventDefault();
-        this.menu.feedback_credentials.login_button.focus();
-      }
-    });
-
-    /* Cleanup on every close, including native ESC */
-
-    this.menu.container.addEventListener("close", () => this.onClose());
-
-    /* Close on click on the backdrop (reported as click on the dialog itself) */
-
-    this.menu.container.addEventListener("click", (event) => {
-      if (event.target !== this.menu.container) return;
-      const r = this.menu.container.getBoundingClientRect();
-      const inside =
-        event.clientX >= r.left &&
-        event.clientX <= r.right &&
-        event.clientY >= r.top &&
-        event.clientY <= r.bottom;
-      if (!inside) this.closeMenu();
-    });
-
-    /* Place Button in UI */
-
-    if (this.reveal.hasPlugin("ui-anchors")) {
-      let anchors = this.reveal.getPlugin("ui-anchors");
-      anchors.placeButton(this.open_button, this.position);
+  openButton.addEventListener("click", openMenu);
+  closeButton.addEventListener("click", closeMenu);
+  sendButton.addEventListener("click", sendComment);
+  cancelButton.addEventListener("click", cancelEdit);
+  input.addEventListener("input", () => showError());
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && event.shiftKey) {
+      sendComment(event);
     }
-    document.body.prepend(this.menu.container);
+    // Esc cancels editing/answering first, closes the dialog otherwise
+    if (event.key === "Escape" && isEditing()) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelEdit();
+    }
+  });
 
-    /* Finish setup before presentation */
+  login.password.addEventListener("input", () =>
+    login.password.classList.remove("error")
+  );
 
-    this.initializeUsertoken();
+  // Enter in either field or the button submits the form: login, or logout
+  // in admin mode (then only the button is shown)
+  login.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (isAdmin()) logout();
+    else sendLogin();
+  });
+
+  reveal.addEventListener("slidechanged", (event) => {
+    slideChanged(event.currentSlide);
+  });
+
+  feedbackList.addEventListener("keydown", onListKeydown);
+
+  /* Trap focus inside Menu: wrap from the last element to the first */
+
+  login.button.addEventListener("keydown", (event) => {
+    if (event.key === "Tab" && !event.shiftKey) {
+      event.preventDefault();
+      closeButton.focus();
+    }
+  });
+  closeButton.addEventListener("keydown", (event) => {
+    if (event.key === "Tab" && event.shiftKey) {
+      event.preventDefault();
+      login.button.focus();
+    }
+  });
+
+  /* Cleanup on every close, including native ESC */
+
+  dialog.addEventListener("close", onClose);
+
+  /* Close on click on the backdrop (reported as click on the dialog itself) */
+
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    const inside =
+      event.clientX >= r.left &&
+      event.clientX <= r.right &&
+      event.clientY >= r.top &&
+      event.clientY <= r.bottom;
+    if (!inside) closeMenu();
+  });
+
+  /* Place Button in UI */
+
+  if (reveal.hasPlugin("ui-anchors")) {
+    reveal.getPlugin("ui-anchors").placeButton(openButton, POSITION);
   }
+  document.body.prepend(dialog);
+
+  /* Finish setup before presentation */
+
+  initializeUsertoken();
 }
 
-const printMode = /print-pdf/i.test(window.location.search);
+const plugin = () => ({
+  id: "feedback",
 
-let plugin = () => {
-  return {
-    id: "feedback",
+  // Called by the handout plugin with the slide visible in handout mode
+  slideChanged,
 
-    slideChanged: () => {
-      /* will be redefined below */
-    },
+  // Used by the handout plugin to fetch all questions of the deck
+  getEngine: () => engine,
 
-    init(reveal) {
-      if (printMode) return;
-      const instance = new Feedback("TOP_RIGHT");
-      instance.reveal = reveal;
-      instance.config = reveal.getConfig().feedback;
-      instance.lang = Decker.uiLanguage();
+  init(deck) {
+    if (printMode) return;
+    reveal = deck;
+    l10n = LABELS[Decker.uiLanguage()] ?? LABELS.en;
 
-      //TODO Get this from external sources
-
-      instance.localization = {
-        question_placeholder:
-          "Type question, ⇧⏎ (Shift-Return) to enter. Use Markdown for formatting.",
-        answer_placeholder:
-          "Type answer, ⇧⏎ (Shift-Return) to enter. Use Markdown for formatting.",
-        send_comment_label: "Send Message",
-        send_comment_html: "Send<br>Message",
-        send_error: "Your message could not be sent. Please try again.",
-        action_error: "The action failed. Please try again.",
-        interface: {
-          open_label: "Open Feedback Menu",
-          menu_title: "Questions",
-          menu_close: "Close Feedback Menu",
-          login_as_admin: "Login as Admin",
-          logout_as_admin: "Logout as Admin",
-          username_placeholder: "Admin username",
-          password_placeholder: "Password",
-          question_string: "Question(s)",
-          cancel_edit: "Cancel editing",
-        },
-        question_container: {
-          upvote: "Up-vote question",
-          downvote: "Down-vote question",
-          edit: "Edit question",
-          delete: "Delete question",
-          add: "Add answer",
-          mark: "Mark as answered",
-          reset: "Mark as not answered",
-          answered: "Question has been answered",
-          notanswered: "Question has not been answered",
-          votes: "Up-Votes",
-          question: "Question",
-          confirm_delete: "Delete this question?",
-          confirm_reset: "Delete all answers to this question?",
-        },
-        answer_container: {
-          delete: "Delete answer",
-          answer: "Answer",
-          link: "Open link in new tab",
-          confirm_delete: "Delete this answer?",
-        },
-      };
-
-      if (instance.lang === "de") {
-        instance.localization = {
-          question_placeholder:
-            "Frage hier eingeben und mit ⇧⏎ (Umschalt-Eingabe) absenden. Markdown kann zur Formatierung genutzt werden.",
-          answer_placeholder:
-            "Antwort hier eingeben und mit ⇧⏎ (Umschalt-Eingabe) absenden. Markdown kann zur Formatierung genutzt werden.",
-          send_comment_label: "Nachricht senden",
-          send_comment_html: "Nachricht<br>senden",
-          send_error:
-            "Die Nachricht konnte nicht gesendet werden. Bitte erneut versuchen.",
-          action_error:
-            "Die Aktion ist fehlgeschlagen. Bitte erneut versuchen.",
-          interface: {
-            open_label: "Fragemenü öffnen",
-            menu_title: "Fragen",
-            menu_close: "Fragemenü schließen",
-            login_as_admin: "Als Administrator einloggen",
-            logout_as_admin: "Als Administrator abmelden",
-            username_placeholder: "Admin-Benutzername",
-            password_placeholder: "Passwort",
-            question_string: "Frage(n)",
-            cancel_edit: "Bearbeiten abbrechen",
-          },
-          question_container: {
-            upvote: "Frage unterstützen",
-            downvote: "Unterstützung zurücknehmen",
-            edit: "Frage bearbeiten",
-            delete: "Frage löschen",
-            add: "Antwort hinzufügen",
-            mark: "Als beantwortet markieren",
-            reset: "Als unbeantwortet markieren",
-            answered: "Frage wurde beantwortet",
-            notanswered: "Frage wurde noch nicht beantwortet",
-            votes: "Stimmen",
-            question: "Frage",
-            confirm_delete: "Diese Frage löschen?",
-            confirm_reset: "Alle Antworten auf diese Frage löschen?",
-          },
-          answer_container: {
-            delete: "Antwort löschen",
-            answer: "Antwort",
-            link: "Link in neuem Tab öffnen",
-            confirm_delete: "Diese Antwort löschen?",
-          },
-        };
-      }
-
-      // slideChanged has to triggered from handout plugin
-      this.slideChanged = (slide) => instance.slideChanged?.(slide);
-      this.getEngine = () => instance.engine;
-
-      let url = instance.config?.server || instance.config?.["base-url"];
-      let id = instance.config?.deckID || instance.config?.["deck-id"];
-      if (url) instance.createEngine(url, id);
-    },
-  };
-};
+    const config = reveal.getConfig().feedback;
+    const url = config?.server || config?.["base-url"];
+    const id = config?.deckID || config?.["deck-id"];
+    if (url) createEngine(url, id);
+  },
+});
 
 export default plugin;
