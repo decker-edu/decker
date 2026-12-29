@@ -1,13 +1,72 @@
-.decker-menu {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+/* Native modal <dialog> (top layer, no z-index needed), slides in from the left.
+   display/overlay transitions keep it rendered while sliding out. */
+dialog.decker-menu {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: auto;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
   font-size: 1.2rem;
-  z-index: 256;
   background: var(--menu-background-color);
   color: var(--menu-text-color);
+  border: none;
   border-right: 2px solid var(--menu-border-color);
-  /* overflow: auto; */
+
+  /* layout must not depend on [open], since the closing transition keeps
+     the dialog displayed after [open] is removed */
+  flex-direction: column;
+  align-items: flex-start;
+
+  transform: translateX(-100%);
+  transition:
+    transform 0.5s,
+    overlay 0.5s allow-discrete,
+    display 0.5s allow-discrete;
+}
+
+dialog.decker-menu[open] {
+  display: flex;
+  transform: none;
+}
+
+dialog.decker-menu::backdrop {
+  background: rgb(0 0 0 / 0);
+  backdrop-filter: blur(0);
+  -webkit-backdrop-filter: blur(0);
+  transition:
+    background 0.5s,
+    backdrop-filter 0.5s,
+    overlay 0.5s allow-discrete,
+    display 0.5s allow-discrete;
+}
+
+dialog.decker-menu[open]::backdrop {
+  background: rgb(0 0 0 / 0.5);
+  /* Firefox only blurs if enabled, see https://bugzilla.mozilla.org/show_bug.cgi?id=1749625 */
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+@starting-style {
+  dialog.decker-menu[open] {
+    transform: translateX(-100%);
+  }
+  dialog.decker-menu[open]::backdrop {
+    background: rgb(0 0 0 / 0);
+    backdrop-filter: blur(0);
+    -webkit-backdrop-filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.decker-menu,
+  dialog.decker-menu::backdrop {
+    transition: none;
+  }
 }
 
 .menu-header {
@@ -105,25 +164,6 @@ ul.slide-list > li::marker {
 ul.slide-list > li:has(a[aria-current]),
 ul.slide-list > li.separator-slide:has(a[aria-current]) {
   background: var(--hover-color);
-}
-
-#glass {
-  display: none;
-  z-index: 105;
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  /* Let us keep this here until Firefox fixes their blur - and even then it is not enabled by default */
-  /* https://bugzilla.mozilla.org/show_bug.cgi?id=1749625 */
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-
-#glass.show {
-  display: block;
 }
 
 .dark #decker-menu-color-button::before {

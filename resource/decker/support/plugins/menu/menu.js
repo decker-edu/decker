@@ -1,8 +1,8 @@
 /**
  * A rewrite of the Slide Menu, inspired by the Reveal.js Slide Menu Plugin
  * made by Greg Denehy but leaving out a lot of configuration options and adding
- * accessibility features like using the inate polyfill, focus management and
- * proper aria-labels.
+ * accessibility features. The menu is a native modal <dialog>, which makes the
+ * rest of the page inert, keeps focus inside, closes on ESC and restores focus.
  *
  * @author Sebastian Hauer
  */
@@ -31,17 +31,12 @@ class SlideMenu {
       slide_list: undefined
     };
     this.plugin_buttons = undefined;
-    this.glass = undefined;
     this.position = position;
     this.localization = undefined;
   }
 
-  get inert() {
-    return this.menu.container.inert;
-  }
-
-  set inert(value) {
-    this.menu.container.inert = !!value; //force cast to boolean
+  get isOpen() {
+    return this.menu.container.open;
   }
 
   getListItemByID(slideid) {
@@ -63,70 +58,54 @@ class SlideMenu {
   }
 
   /**
-   * Toggles the inert attribute of the menu on or off.
-   * @param {*} event
+   * Opens or closes the menu.
    */
-  toggleMenu(event) {
-    if (this.inert) {
-      this.openMenu(event);
+  toggleMenu() {
+    if (this.isOpen) {
+      this.closeMenu();
     } else {
-      this.closeMenu(event);
+      this.openMenu();
     }
   }
 
   /**
-   * Opens the menu by removing inert.
-   * @param {*} event
+   * Opens the menu as modal dialog.
    */
-  openMenu(event) {
-    if (this.inert) {
-      this.inert = false;
-      if (this.reveal.hasPlugin("ui-anchors")) {
-        const anchors = this.reveal.getPlugin("ui-anchors");
-        anchors.setInert(true);
-      }
-      if (document.documentElement.classList.contains("handout")) {
-        document.getElementById("handout-container").inert = true;
-      } else {
-        this.reveal.getRevealElement().inert = true;
-      }
-      this.disableKeybinds();
-      this.glass.classList.add("show");
-      this.menu.close_button.setAttribute("tabindex", "0");
-      if (event && event.detail === 0) {
-        this.menu.close_button.focus();
-      }
-      document.querySelector(".decker-menu [aria-current]")?.scrollIntoView({
-        block: "center",
-        behavior: "instant",
-        container: "nearest"
-      });
-    }
+  openMenu() {
+    if (this.isOpen) return;
+    this.menu.container.showModal();
+    this.disableKeybinds();
+    this.open_button.setAttribute("aria-expanded", "true");
+    this.menu.close_button.setAttribute("tabindex", "0");
+    this.menu.close_button.focus();
+    this.menu.slide_list.querySelector("[aria-current]")?.scrollIntoView({
+      block: "center",
+      behavior: "instant",
+      container: "nearest"
+    });
   }
 
   /**
-   * Closes the menu by adding inert.
-   * @param {*} event
+   * Closes the menu and cleans up immediately. The close event runs onClose()
+   * again, which covers native closing (ESC).
    */
-  closeMenu(event) {
-    if (!this.inert) {
-      this.inert = true;
-      if (this.reveal.hasPlugin("ui-anchors")) {
-        const anchors = this.reveal.getPlugin("ui-anchors");
-        anchors.setInert(false);
-      }
-      if (document.documentElement.classList.contains("handout")) {
-        document.getElementById("handout-container").inert = false;
-      } else {
-        this.reveal.getRevealElement().inert = false;
-      }
-      for (const button of this.plugin_buttons.querySelectorAll("button")) {
-        button.setAttribute("tabindex", -1);
-      }
-      this.enableKeybinds();
-      this.glass.classList.remove("show");
-      this.open_button.focus();
+  closeMenu() {
+    if (!this.isOpen) return;
+    this.menu.container.close();
+    this.onClose();
+  }
+
+  /**
+   * Cleanup after closing, idempotent. Also the dialog's close event handler.
+   */
+  onClose() {
+    // close event is async: skip if the dialog was reopened in the meantime
+    if (this.isOpen) return;
+    for (const button of this.plugin_buttons.querySelectorAll("button")) {
+      button.setAttribute("tabindex", "-1");
     }
+    this.open_button.setAttribute("aria-expanded", "false");
+    this.enableKeybinds();
   }
 
   /**
@@ -191,7 +170,7 @@ class SlideMenu {
       to.setAttribute("tabindex", "0");
       to.focus();
     }
-    if (!this.inert) {
+    if (this.isOpen) {
       switch (event.code) {
         case "ArrowUp":
           if (
@@ -280,11 +259,11 @@ class SlideMenu {
    */
   initializeButton() {
     let template = document.createElement("template");
-    template.innerHTML = String.raw`<button id="decker-menu-button" class="fa-button fas fa-bars" title="${this.localization.open_button_label}" aria-label="${this.localization.open_button_label}" aria-haspopup="menu" aria-controls="decker-menu">
+    template.innerHTML = String.raw`<button id="decker-menu-button" class="fa-button fas fa-bars" title="${this.localization.open_button_label}" aria-label="${this.localization.open_button_label}" aria-haspopup="dialog" aria-expanded="false" aria-controls="decker-menu">
     </button>`;
 
     let button = template.content.firstElementChild;
-    button.addEventListener("click", (event) => this.toggleMenu(event));
+    button.addEventListener("click", () => this.toggleMenu());
     this.open_button = button;
   }
 
@@ -293,7 +272,7 @@ class SlideMenu {
    */
   initializeSlideList() {
     let template = document.createElement("template");
-    template.innerHTML = String.raw`<ul class="slide-list" role="menu" aria-label="${this.localization.navigation_list_label}"></ul>`;
+    template.innerHTML = String.raw`<ul class="slide-list" aria-label="${this.localization.navigation_list_label}"></ul>`;
     let list = template.content.firstElementChild;
     let slides = document.querySelectorAll(".slides > section");
     slides.forEach((slide, h) => {
@@ -338,7 +317,6 @@ class SlideMenu {
     // Build via DOM API: titles are plain text and must not be parsed as HTML.
     let item = document.createElement("li");
     item.className = "slide-list-item";
-    item.setAttribute("role", "presentation");
     item.dataset.slideH = h;
     if (v !== undefined) item.dataset.slideV = v;
     item.dataset.slideId = slide.id;
@@ -347,9 +325,8 @@ class SlideMenu {
     link.className = "slide-link";
     link.href = "#" + slide.id;
     link.target = "_self";
-    link.setAttribute("role", "menuitem");
     link.textContent = title;
-    link.addEventListener("click", (event) => this.toggleMenu(event));
+    link.addEventListener("click", () => this.closeMenu());
     item.appendChild(link);
     return item;
   }
@@ -426,22 +403,22 @@ class SlideMenu {
    */
   initializeMenu() {
     let template = document.createElement("template");
-    template.innerHTML = String.raw`<nav class="decker-menu slide-in-left" id="decker-menu" role="menubar" aria-label="${this.localization.navigationmenu_label}" inert>
-      <div class="menu-header" role="group" aria-label="${this.localization.navigationmenu_label}">
-        <button id="decker-menu-close-button" class="fa-button fas fa-times-circle" title="${this.localization.close_label}" aria-label="${this.localization.close_label}" role="menuitem" tabindex="-1">
+    template.innerHTML = String.raw`<dialog class="decker-menu" id="decker-menu" aria-label="${this.localization.navigationmenu_label}">
+      <div class="menu-header" role="toolbar">
+        <button id="decker-menu-close-button" class="fa-button fas fa-times-circle" title="${this.localization.close_label}" aria-label="${this.localization.close_label}" tabindex="-1">
         </button> 
-        <button id="decker-menu-index-button" class="fa-button fas fa-home" title="${this.localization.home_button_label}" aria-label="${this.localization.home_button_label}" role="menuitem" tabindex="-1">
+        <button id="decker-menu-index-button" class="fa-button fas fa-home" title="${this.localization.home_button_label}" aria-label="${this.localization.home_button_label}" tabindex="-1">
         </button>
-        <button id="decker-menu-search-button" class="fa-button fas fa-search" title="${this.localization.search_button_label}" aria-label="${this.localization.search_button_label}" role="menuitem" tabindex="-1">
+        <button id="decker-menu-search-button" class="fa-button fas fa-search" title="${this.localization.search_button_label}" aria-label="${this.localization.search_button_label}" tabindex="-1">
         </button>
-        <button id="decker-menu-color-button" class="fa-button fas" title="${this.localization.toggle_colors_label}" aria-label="${this.localization.toggle_colors_label}" role="menuitem" tabindex="-1">
+        <button id="decker-menu-color-button" class="fa-button fas" title="${this.localization.toggle_colors_label}" aria-label="${this.localization.toggle_colors_label}" tabindex="-1">
         </button>
-        <button id="decker-menu-fullscreen-button" class="fa-button fas fa-up-right-and-down-left-from-center" title="${this.localization.toggle_fullscreen_label}" aria-label="${this.localization.toggle_fullscreen_label}" role="menuitem" tabindex="-1">
+        <button id="decker-menu-fullscreen-button" class="fa-button fas fa-up-right-and-down-left-from-center" title="${this.localization.toggle_fullscreen_label}" aria-label="${this.localization.toggle_fullscreen_label}" tabindex="-1">
         </button>
-        <button id="decker-menu-print-button" class="fa-button fas fa-print" title="${this.localization.print_pdf_label}" aria-label="${this.localization.print_pdf_label}" role="menuitem" tabindex="-1">
+        <button id="decker-menu-print-button" class="fa-button fas fa-print" title="${this.localization.print_pdf_label}" aria-label="${this.localization.print_pdf_label}" tabindex="-1">
         </button>
       </div>
-    </nav>`;
+    </dialog>`;
     let container = template.content.firstElementChild;
     this.menu.container = container;
 
@@ -473,19 +450,15 @@ class SlideMenu {
     this.menu.home_button.addEventListener("click", (event) =>
       this.goToIndex()
     );
-    this.menu.search_button.addEventListener("click", (event) =>
-      this.closeMenu(event)
-    );
-    this.menu.search_button.addEventListener("click", (event) =>
-      this.toggleSearchbar()
-    );
-    this.menu.print_button.addEventListener("click", (event) => {
+    this.menu.search_button.addEventListener("click", () => {
+      this.closeMenu();
+      this.toggleSearchbar();
+    });
+    this.menu.print_button.addEventListener("click", () => {
       if (this.menu.print_button.ariaDisabled === "true") return;
       this.printPDF();
+      this.closeMenu();
     });
-    this.menu.print_button.addEventListener("click", (event) =>
-      this.closeMenu(event)
-    );
     this.menu.color_button.addEventListener("click", (event) => {
       if (this.menu.color_button.ariaDisabled === "true") return;
       colorScheme.toggleColor();
@@ -503,14 +476,18 @@ class SlideMenu {
         const button = this.menu.fullscreen_button;
         button.classList.toggle("fa-down-left-and-up-right-to-center", full);
         button.classList.toggle("fa-up-right-and-down-left-from-center", !full);
+        // The fullscreen element enters the top layer above the open dialog:
+        // reopen the dialog to bring it back on top.
+        if (full && this.isOpen) {
+          this.closeMenu();
+          this.openMenu();
+        }
       });
     } else {
       // e.g. iPhone Safari: no Fullscreen API
       this.menu.fullscreen_button.ariaDisabled = "true";
     }
-    this.menu.close_button.addEventListener("click", (event) =>
-      this.closeMenu(event)
-    );
+    this.menu.close_button.addEventListener("click", () => this.closeMenu());
 
     if (window.Decker.isElectron())
       this.menu.print_button.ariaDisabled = "true";
@@ -528,21 +505,24 @@ class SlideMenu {
       this.traverseButtons(event);
     });
 
-    /* Temporary Solution */
-    this.glass = document.querySelector("#glass");
-    if (!this.glass) {
-      this.glass = document.createElement("div");
-      this.glass.id = "glass";
-      document.body.appendChild(this.glass);
-    }
-    this.glass.addEventListener("click", (event) => this.closeMenu(event));
+    /* Cleanup on every close, including native ESC */
+    this.menu.container.addEventListener("close", () => this.onClose());
 
-    /* Allow exit with ESC and focus with HOME and END */
+    /* Close on click on the backdrop (reported as click on the dialog itself) */
+    this.menu.container.addEventListener("click", (event) => {
+      if (event.target !== this.menu.container) return;
+      const r = this.menu.container.getBoundingClientRect();
+      const inside =
+        event.clientX >= r.left &&
+        event.clientX <= r.right &&
+        event.clientY >= r.top &&
+        event.clientY <= r.bottom;
+      if (!inside) this.closeMenu();
+    });
+
+    /* Focus with HOME and END */
     this.menu.container.addEventListener("keydown", (event) => {
       switch (event.key) {
-        case "Escape":
-          this.closeMenu(event);
-          break;
         case "Home":
           setTimeout(() => this.menu.close_button.focus());
           event.preventDefault();
@@ -582,7 +562,6 @@ class SlideMenu {
     button.classList.add("fa-button", ...classes.split(" "));
     button.title = title;
     button.setAttribute("aria-label", title);
-    button.setAttribute("role", "menuitem");
     button.setAttribute("tabindex", "-1");
     button.addEventListener("click", callback);
     this.plugin_buttons.appendChild(button);
