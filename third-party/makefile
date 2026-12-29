@@ -6,11 +6,15 @@ SHELL := $(shell which bash)
 support := ../resource/decker/support/vendor
 third := $(shell realpath .)
 
-upgrade: reveal.js highlight.js fontawesome videojs d3 chartjs codapi-js codejar highlight mathjax 
+upgrade: reveal.js highlight.js fontawesome videojs d3 purify chartjs codapi-js codejar highlight mathjax 
 
 d3:
 	@echo "Update d3"
 	@rsync d3.v6.min.js $(support)
+
+purify:
+	@echo "Update DOMPurify"
+	@rsync purify.min.js $(support)
 
 videojs:
 	@echo "Update video.js"
@@ -68,4 +72,4 @@ highlight:
 	@mkdir -p $(support)/highlight
 	@rsync -r highlight/* $(support)/highlight
 
-.PHONY: upgrade clean prepare fontawesome reveal.js highlight.js mathjax videojs chartjs codapi-js codejar highlight
+.PHONY: upgrade clean prepare fontawesome reveal.js highlight.js mathjax videojs purify chartjs codapi-js codejar highlight
