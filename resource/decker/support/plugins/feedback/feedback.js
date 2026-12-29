@@ -30,6 +30,10 @@ function safeLink(link) {
   }
 }
 
+// Refresh the deck-wide comment list on slide change at most this often, to
+// pick up questions of others without a request per slide change
+const DECK_REFRESH_MS = 30000;
+
 class Feedback {
   lang = "en";
   localization = {
@@ -56,6 +60,11 @@ class Feedback {
   // Counters of issued requests, to discard outdated responses
   menuRequest = 0;
   slideMenuRequest = 0;
+
+  // All comments of the deck (without user specific data such as votes), for
+  // the slide menu badges and the open button badge while the menu is closed
+  deckComments = [];
+  deckCommentsTime = 0;
 
   open_button = undefined;
   button_badge = undefined;
@@ -121,7 +130,7 @@ class Feedback {
       const that = this; // Capture this pointer for setupInterface function call
       async function setupInterface() {
         that.createInterface();
-        await that.requestMenuContent();
+        // The slide's list is loaded when the menu opens
         await that.requestSlideMenuUpdate();
       }
       if (this.reveal.isReady()) {
@@ -139,15 +148,26 @@ class Feedback {
   }
 
   /**
+   * ID of the current slide. In handout mode, Reveal's current slide does
+   * not change: the handout plugin reports the visible one via slideChanged.
+   */
+  get currentSlideId() {
+    if (
+      document.documentElement.classList.contains("handout") &&
+      this.mostRecentSlideID
+    ) {
+      return this.mostRecentSlideID;
+    }
+    return this.reveal.getCurrentSlide()?.id;
+  }
+
+  /**
    * Opens the menu as modal dialog and updates its content.
    */
   openMenu() {
     if (this.isOpen) return;
     this.menu.container.showModal();
-    // This is necessary for the handout plugin because it disables change of the "currentSlide" of Reveal.
-    // TODO: Find a better way to deal with this
-    if (!document.documentElement.classList.contains("handout"))
-      this.requestMenuContent();
+    this.requestMenuContent();
     this.reveal.configure({ keyboard: false });
     this.open_button.setAttribute("aria-expanded", "true");
     this.menu.close_button.focus();
@@ -208,9 +228,17 @@ class Feedback {
    * Tries to perfom a login with the entered credentials.
    */
   async sendLogin() {
+    const form = this.menu.feedback_credentials;
+    // Not via required attributes: they would block the logout submit
+    const empty = [form.username_input, form.password_input].find(
+      (input) => !input.value
+    );
+    if (empty) {
+      empty.focus();
+      return;
+    }
     if (this.busy) return;
     this.busy = true;
-    const form = this.menu.feedback_credentials;
     let credentials = {
       login: form.username_input.value,
       password: form.password_input.value,
@@ -247,13 +275,7 @@ class Feedback {
     this.busy = true;
     this.showError();
 
-    let slideId = this.reveal.getCurrentSlide().id;
-    if (
-      document.documentElement.classList.contains("handout") &&
-      this.mostRecentSlideID
-    ) {
-      slideId = this.mostRecentSlideID;
-    }
+    const slideId = this.currentSlideId;
     try {
       if (input.hasAttribute("answer")) {
         await this.engine.api.postAnswer(
@@ -370,24 +392,16 @@ class Feedback {
   }
 
   /**
-   * Sends an async request to the engine to get the questions of the requested slide or
-   * the current reveal slide if the slide is not specified.
+   * Requests the questions of the current slide (with the user's votes) and
+   * shows them in the menu.
    * @returns A promise that resolves when the update is finished
    */
-  async requestMenuContent(slide) {
-    let slideId;
-    if (!slide) {
-      slideId = this.reveal.getCurrentSlide()?.id;
-    } else {
-      slideId = slide.id;
-    }
+  async requestMenuContent() {
+    const slideId = this.currentSlideId;
     if (!slideId) {
-      console.error(
-        "Can not determine slideID: No passed slide value and no current slide. Ignore this if we are in handout mode."
-      );
+      console.error("Can not determine the current slide.");
       return;
     }
-    this.mostRecentSlideID = slideId;
     const request = ++this.menuRequest;
     try {
       const token = this.engine.token.admin || this.usertoken;
@@ -628,7 +642,7 @@ class Feedback {
           ${
             url
               ? `
-            <a href="${url}" target="_blank" aria-label="${text.link}">
+            <a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${text.link}">
               <i class="fas fa-external-link-alt" aria-hidden="true"></i>
             </a>`
               : ""
@@ -773,14 +787,33 @@ class Feedback {
    */
   async requestSlideMenuUpdate() {
     const request = ++this.slideMenuRequest;
+    this.deckCommentsTime = Date.now();
     try {
       const list = await this.engine.api.getComments(this.engine.deckId);
       // Responses may arrive out of order: only apply the latest request
       if (request !== this.slideMenuRequest) return;
+      this.deckComments = list;
       this.updateSlideMenu(list);
+      // The handout shows all questions below their slides
+      const handout = this.reveal.getPlugin("handout");
+      if (handout?.isActive?.()) handout.updateFeedback?.(list);
+      // While open, the menu's own list keeps the badges up to date
+      if (!this.isOpen) this.updateBadgesFromDeck();
     } catch (error) {
       console.error(error);
     }
+  }
+
+  /**
+   * Updates the badges for the current slide from the deck-wide list.
+   */
+  updateBadgesFromDeck() {
+    const slideId = this.currentSlideId;
+    const list = this.deckComments.filter((c) => c.slide === slideId);
+    this.updateBadges(
+      list.length,
+      list.every((c) => c.answers?.length > 0)
+    );
   }
 
   /**
@@ -934,10 +967,20 @@ class Feedback {
     );
 
     this.slideChanged = (slide) => {
+      this.mostRecentSlideID = slide?.id;
       // An edit or answer belongs to a question of the previous slide
       if (this.isEditing) this.clearTextArea();
-      this.requestMenuContent(slide);
-      this.requestSlideMenuUpdate();
+      if (this.isOpen) {
+        this.requestMenuContent();
+      } else {
+        // No request while closed: badges from the deck-wide list, and the
+        // previous slide's questions must not show up when opening
+        this.clearQuestionList();
+        this.updateBadgesFromDeck();
+      }
+      if (Date.now() - this.deckCommentsTime > DECK_REFRESH_MS) {
+        this.requestSlideMenuUpdate();
+      }
     };
     this.reveal.addEventListener("slidechanged", (event) => {
       this.slideChanged(event.currentSlide);

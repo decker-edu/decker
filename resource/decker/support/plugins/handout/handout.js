@@ -111,7 +111,6 @@ function activateHandoutMode() {
     meta.setAttribute("content", unlimited);
   }
   const currentSlide = Reveal.getCurrentSlide();
-  const allSlides = Reveal.getSlides();
 
   // Switch state of view menu button
   if (pluginButton) {
@@ -203,47 +202,7 @@ function activateHandoutMode() {
   }
 
   // setup slides feedback
-  if (Reveal.hasPlugin("feedback")) {
-    const feedback = Reveal.getPlugin("feedback");
-    const engine = feedback.getEngine();
-    if (engine && engine.api) {
-      for (const slide of allSlides) {
-        engine.api
-          .getComments(engine.deckId, slide.id, null)
-          .then((comments) => {
-            if (comments.length > 0) {
-              const container = document.createElement("div");
-              container.className = "handout-feedback-container";
-              slide.appendChild(container);
-              const heading = document.createElement("h2");
-              heading.innerText = localization.comment_header;
-              container.appendChild(heading);
-              const commentWrapper = document.createElement("div");
-              commentWrapper.className = "handout-feedback-comments";
-              container.appendChild(commentWrapper);
-              for (const comment of comments) {
-                const message = document.createElement("div");
-                message.className = "handout-feedback-comment";
-                message.innerHTML = DOMPurify.sanitize(comment.html ?? "");
-                commentWrapper.appendChild(message);
-                window.MathJax.typeset([message]);
-                for (const answer of comment.answers) {
-                  const message = document.createElement("div");
-                  message.className = "handout-feedback-answer";
-                  message.innerHTML = DOMPurify.sanitize(answer.html ?? "");
-                  commentWrapper.appendChild(message);
-                  window.MathJax.typeset([message]);
-                }
-              }
-            }
-          })
-          .catch((error) => {
-            console.error("[HANDOUT FEEDBACK] Error while fetching comments.");
-            console.error(error);
-          });
-      }
-    }
-  }
+  loadFeedback();
 
   // create intersection observers
   createVisibleSlideIntersectionObserver(topLevelSections);
@@ -273,6 +232,74 @@ function activateHandoutMode() {
   Reveal.slide = slide;
 }
 
+/**
+ * Fetches all questions of the deck (one request) and shows them below their
+ * slides.
+ */
+function loadFeedback() {
+  if (!Reveal.hasPlugin("feedback")) return;
+  const engine = Reveal.getPlugin("feedback").getEngine();
+  if (!engine?.api) return;
+  engine.api
+    .getComments(engine.deckId)
+    .then((comments) => renderFeedback(comments))
+    .catch((error) => {
+      console.error("[HANDOUT FEEDBACK] Error while fetching comments.");
+      console.error(error);
+    });
+}
+
+/**
+ * Removes the questions shown below the slides.
+ */
+function removeFeedback() {
+  for (const container of document.querySelectorAll(
+    ".handout-feedback-container",
+  )) {
+    container.remove();
+  }
+}
+
+/**
+ * Shows the questions (all of the deck) below their slides, replacing the
+ * ones shown before.
+ */
+function renderFeedback(comments) {
+  removeFeedback();
+  const bySlide = new Map();
+  for (const comment of comments) {
+    if (!bySlide.has(comment.slide)) bySlide.set(comment.slide, []);
+    bySlide.get(comment.slide).push(comment);
+  }
+  // By ID: in handout mode the slides are not in Reveal's slides element
+  for (const [slideId, slideComments] of bySlide) {
+    const slide = document.getElementById(slideId);
+    if (!slide) continue;
+    const container = document.createElement("div");
+    container.className = "handout-feedback-container";
+    slide.appendChild(container);
+    const heading = document.createElement("h2");
+    heading.innerText = localization.comment_header;
+    container.appendChild(heading);
+    const commentWrapper = document.createElement("div");
+    commentWrapper.className = "handout-feedback-comments";
+    container.appendChild(commentWrapper);
+    for (const comment of slideComments) {
+      const message = document.createElement("div");
+      message.className = "handout-feedback-comment";
+      message.innerHTML = DOMPurify.sanitize(comment.html ?? "");
+      commentWrapper.appendChild(message);
+      for (const answer of comment.answers) {
+        const message = document.createElement("div");
+        message.className = "handout-feedback-answer";
+        message.innerHTML = DOMPurify.sanitize(answer.html ?? "");
+        commentWrapper.appendChild(message);
+      }
+    }
+    window.MathJax?.typeset?.([commentWrapper]);
+  }
+}
+
 function disassembleHandoutMode() {
   // restore Reveal functions
   Reveal.getCurrentSlide = bak_getCurrentSlide;
@@ -285,12 +312,7 @@ function disassembleHandoutMode() {
     meta.setAttribute("content", storedMetaViewport);
   }
 
-  const commentContainers = document.querySelectorAll(
-    ".handout-feedback-container",
-  );
-  for (const container of commentContainers) {
-    container.remove();
-  }
+  removeFeedback();
 
   // Change state of view menu button
   if (pluginButton) {
@@ -734,6 +756,10 @@ const Plugin = {
   isActive: () => handoutSlideMode,
   currentSlide: () => centralSlide,
   toggle: toggleHandoutMode,
+  // Called by the feedback plugin with the deck's questions after changes
+  updateFeedback: (comments) => {
+    if (handoutSlideMode) renderFeedback(comments);
+  },
   init: (reveal) => {
     Reveal = reveal;
     createButtons();
