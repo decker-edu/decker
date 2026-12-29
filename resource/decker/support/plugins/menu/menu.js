@@ -160,57 +160,37 @@ class SlideMenu {
   }
 
   /**
-   * Changes the way the up, down and escape keys work when a link inside the slide-list is focused.
+   * Keyboard navigation in the slide list (roving tabindex): Up/Down move
+   * with wrap-around, Home/End jump to the first/last slide.
    * @param {*} event The Keyboard Event
    */
   traverseList(event) {
-    function changeFocus(to) {
-      const currentItem = document.activeElement;
-      currentItem.setAttribute("tabindex", "-1");
-      to.setAttribute("tabindex", "0");
-      to.focus();
+    const current = document.activeElement;
+    if (!this.isOpen || !current?.classList.contains("slide-link")) return;
+    const list = this.menu.slide_list;
+    const item = current.parentElement;
+    let targetItem;
+    switch (event.key) {
+      case "ArrowUp":
+        targetItem = item.previousElementSibling ?? list.lastElementChild;
+        break;
+      case "ArrowDown":
+        targetItem = item.nextElementSibling ?? list.firstElementChild;
+        break;
+      case "Home":
+        targetItem = list.firstElementChild;
+        break;
+      case "End":
+        targetItem = list.lastElementChild;
+        break;
+      default:
+        return;
     }
-    if (this.isOpen) {
-      switch (event.code) {
-        case "ArrowUp":
-          if (
-            document.activeElement &&
-            document.activeElement.classList.contains("slide-link")
-          ) {
-            let parent = document.activeElement.parentElement;
-            let target = undefined;
-            if (parent.previousElementSibling) {
-              //target the a inside the previous list item
-              target = parent.previousElementSibling.firstElementChild;
-            } else {
-              // wrap around
-              target = parent.parentElement.lastElementChild.firstElementChild;
-            }
-            changeFocus(target);
-            event.preventDefault();
-          }
-          break;
-        case "ArrowDown":
-          if (
-            document.activeElement &&
-            document.activeElement.classList.contains("slide-link")
-          ) {
-            let parent = document.activeElement.parentElement;
-            let target = undefined;
-            if (parent.nextElementSibling) {
-              //target the a inside the previous list item
-              target = parent.nextElementSibling.firstElementChild;
-            } else {
-              // wrap around
-              target = parent.parentElement.firstElementChild.firstElementChild;
-            }
-            changeFocus(target);
-            event.preventDefault();
-          }
-          break;
-        default:
-      }
-    }
+    const target = targetItem.firstElementChild;
+    current.setAttribute("tabindex", "-1");
+    target.setAttribute("tabindex", "0");
+    target.focus();
+    event.preventDefault();
   }
 
   traverseButtons(event) {
@@ -518,22 +498,6 @@ class SlideMenu {
         event.clientY >= r.top &&
         event.clientY <= r.bottom;
       if (!inside) this.closeMenu();
-    });
-
-    /* Focus with HOME and END */
-    this.menu.container.addEventListener("keydown", (event) => {
-      switch (event.key) {
-        case "Home":
-          setTimeout(() => this.menu.close_button.focus());
-          event.preventDefault();
-          break;
-        case "End":
-          setTimeout(() =>
-            this.menu.slide_list.querySelector("[aria-current]")?.focus()
-          );
-          event.preventDefault();
-          break;
-      }
     });
 
     /* Trap Keyboard Focus */
