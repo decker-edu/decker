@@ -71,6 +71,7 @@ class Feedback {
     feedback_send_button: undefined,
     input_wrapper: undefined,
     cancel_button: undefined,
+    error: undefined,
     feedback_credentials: {
       container: undefined,
       username_input: undefined,
@@ -271,9 +272,18 @@ class Feedback {
       await this.requestSlideMenuUpdate();
     } catch (error) {
       console.error(error);
+      this.showError(this.localization.send_error);
     } finally {
       this.sending = false;
     }
+  }
+
+  /**
+   * Shows an error message above the text area (announced by screen
+   * readers), or hides it if message is empty.
+   */
+  showError(message = "") {
+    this.menu.error.textContent = message;
   }
 
   /**
@@ -291,6 +301,7 @@ class Feedback {
     input.ariaLabel = answer
       ? this.localization.answer_container.answer
       : this.localization.question_container.question;
+    this.showError();
     this.menu.input_wrapper.classList.toggle("editing", comment != null);
   }
 
@@ -434,6 +445,7 @@ class Feedback {
       }
     }
     await this.requestMenuContent();
+    await this.requestSlideMenuUpdate();
   }
 
   /**
@@ -447,6 +459,7 @@ class Feedback {
       console.error(error);
     }
     await this.requestMenuContent();
+    await this.requestSlideMenuUpdate();
   }
 
   /**
@@ -460,6 +473,7 @@ class Feedback {
       console.error(error);
     }
     await this.requestMenuContent();
+    await this.requestSlideMenuUpdate();
   }
 
   /**
@@ -493,7 +507,7 @@ class Feedback {
     let isAnswered = comment.answers && comment.answers.length > 0;
 
     let template = document.createElement("template");
-    template.innerHTML = String.raw`<li class="feedback-item">
+    template.innerHTML = String.raw`<li class="feedback-item" data-key="q${comment.id}">
   <div class="feedback-content">
     <span class="sr-only">${text.question}: </span>${sanitize(comment.html)}
   </div>
@@ -591,7 +605,7 @@ class Feedback {
     let html = sanitize(answer.html);
     let template = document.createElement("template");
     template.innerHTML = String.raw`
-      <li class="feedback-item answer">
+      <li class="feedback-item answer" data-key="a${answer.id}">
         <div class="feedback-content">
           <span class="sr-only">${text.answer}: </span>${html}
         </div>
@@ -637,6 +651,8 @@ class Feedback {
 
     this.updateBadges(list.length, allAnswered);
 
+    const focus = this.saveListFocus();
+    const scrollTop = this.menu.feedback_list.scrollTop;
     this.clearQuestionList();
 
     // re-fill question container
@@ -656,7 +672,71 @@ class Feedback {
       button.setAttribute("tabindex", "-1");
     }
     window.MathJax?.typeset?.([this.menu.feedback_list]);
-    this.menu.feedback_list.scrollTop = 0;
+    // Keep the position when re-rendering after an action in the list
+    this.menu.feedback_list.scrollTop = focus ? scrollTop : 0;
+    this.restoreListFocus(focus);
+  }
+
+  /**
+   * Remembers which list item (and which of its buttons) has focus, since
+   * re-rendering the list would drop it.
+   */
+  saveListFocus() {
+    const list = this.menu.feedback_list;
+    const item = document.activeElement?.closest("li");
+    if (!item || !list.contains(item)) return null;
+    const buttons = [...item.querySelectorAll(".feedback-controls button")];
+    return {
+      key: item.dataset.key,
+      index: [...list.children].indexOf(item),
+      button: buttons.indexOf(document.activeElement),
+    };
+  }
+
+  /**
+   * Focuses the remembered item and button again. If the item is gone
+   * (deleted), focuses the item now at its position, or the text area if
+   * the list is empty.
+   */
+  restoreListFocus(saved) {
+    if (!saved) return;
+    const list = this.menu.feedback_list;
+    const items = [...list.children];
+    let item = items.find((i) => i.dataset.key === saved.key);
+    let button;
+    if (item) {
+      button = item.querySelectorAll(".feedback-controls button")[saved.button];
+    } else {
+      item = items[Math.min(saved.index, items.length - 1)];
+    }
+    if (!item) {
+      this.menu.feedback_input.focus();
+      return;
+    }
+    // roving tabindex: only the focused item is tabbable
+    for (const i of items) i.removeAttribute("tabindex");
+    item.setAttribute("tabindex", "0");
+    if (button) this.enterControls(item, button);
+    else item.focus();
+  }
+
+  /**
+   * Makes the item's buttons tabbable and focuses one of them (the first by
+   * default). They become untabbable again when focus leaves them.
+   */
+  enterControls(item, button) {
+    const controls = item.querySelector(".feedback-controls");
+    const buttons = controls.querySelectorAll("button");
+    if (buttons.length === 0) return false;
+    const onFocusOut = (event) => {
+      if (controls.contains(event.relatedTarget)) return;
+      controls.removeEventListener("focusout", onFocusOut);
+      for (const b of buttons) b.setAttribute("tabindex", "-1");
+    };
+    controls.addEventListener("focusout", onFocusOut);
+    for (const b of buttons) b.removeAttribute("tabindex");
+    (button ?? buttons[0]).focus();
+    return true;
   }
 
   /**
@@ -753,9 +833,10 @@ class Feedback {
         </button>
       </div>
       <ul class="feedback-list"></ul>
+      <div id="feedback-error" class="feedback-error" role="alert"></div>
       <div class="feedback-question-input">
         <div class="feedback-input-wrapper">
-          <textarea placeholder="${this.localization.question_placeholder}" aria-label="${this.localization.question_container.question}"></textarea>
+          <textarea aria-describedby="feedback-error" placeholder="${this.localization.question_placeholder}" aria-label="${this.localization.question_container.question}"></textarea>
           <button class="fa-button fas fa-times feedback-cancel-button" title="${text.cancel_edit}" aria-label="${text.cancel_edit}"></button>
         </div>
         <button class="feedback-send-button" aria-label="${this.localization.send_comment_label}"><span class="fas fa-paper-plane"></span><span>${this.localization.send_comment_html}</span></button>
@@ -791,6 +872,7 @@ class Feedback {
     );
     this.menu.input_wrapper = menu.querySelector(".feedback-input-wrapper");
     this.menu.cancel_button = menu.querySelector(".feedback-cancel-button");
+    this.menu.error = menu.querySelector(".feedback-error");
     this.menu.badge = menu.querySelector(".counter");
     this.menu.feedback_list = menu.querySelector(".feedback-list");
     this.menu.close_button = menu.querySelector(".feedback-close");
@@ -814,6 +896,7 @@ class Feedback {
     );
     this.menu.close_button.addEventListener("click", () => this.closeMenu());
     this.menu.cancel_button.addEventListener("click", () => this.cancelEdit());
+    this.menu.feedback_input.addEventListener("input", () => this.showError());
     this.menu.feedback_input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && event.shiftKey) {
         this.sendComment(event);
@@ -896,24 +979,7 @@ class Feedback {
       }
       if (event.key === "Enter") {
         if (document.activeElement && document.activeElement.tagName === "LI") {
-          const controls =
-            document.activeElement.querySelector(".feedback-controls");
-          const buttons = controls.querySelectorAll("button");
-          const focusOutListener = function (event) {
-            if (controls.contains(event.relatedTarget)) {
-              return;
-            }
-            controls.removeEventListener("focusout", focusOutListener);
-            for (const button of buttons) {
-              button.setAttribute("tabindex", "-1");
-            }
-          };
-          controls.addEventListener("focusout", focusOutListener);
-          for (const button of buttons) {
-            button.removeAttribute("tabindex");
-          }
-          if (buttons.length > 0) {
-            buttons[0].focus();
+          if (this.enterControls(document.activeElement)) {
             event.preventDefault();
           }
         }
@@ -1017,6 +1083,7 @@ let plugin = () => {
           "Type answer, ⇧⏎ (Shift-Return) to enter. Use Markdown for formatting.",
         send_comment_label: "Send Message",
         send_comment_html: "Send<br>Message",
+        send_error: "Your message could not be sent. Please try again.",
         interface: {
           open_label: "Open Feedback Menu",
           menu_title: "Questions",
@@ -1056,6 +1123,8 @@ let plugin = () => {
             "Antwort hier eingeben und mit ⇧⏎ (Umschalt-Eingabe) absenden. Markdown kann zur Formatierung genutzt werden.",
           send_comment_label: "Nachricht senden",
           send_comment_html: "Nachricht<br>senden",
+          send_error:
+            "Die Nachricht konnte nicht gesendet werden. Bitte erneut versuchen.",
           interface: {
             open_label: "Fragemenü öffnen",
             menu_title: "Fragen",

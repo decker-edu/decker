@@ -288,6 +288,21 @@ div.feedback-controls-wrapper {
   gap: 0.5rem;
 }
 
+/* Send error above the text area, hidden while empty */
+.feedback-menu div.feedback-error {
+  flex: 0 0 auto;
+  margin: 0.3em 0.3em 0;
+  padding: 0.3em 0.6em;
+  font-size: 0.8em;
+  color: var(--accent0);
+  background-color: var(--accent0-bbg);
+  border-radius: var(--feedback-element-border-radius);
+}
+
+.feedback-menu div.feedback-error:empty {
+  display: none;
+}
+
 /* Textarea with a cancel button in its corner while editing/answering */
 div.feedback-input-wrapper {
   flex: 1 1 0;
