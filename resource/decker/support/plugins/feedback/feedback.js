@@ -69,6 +69,8 @@ class Feedback {
     feedback_list: undefined,
     feedback_input: undefined,
     feedback_send_button: undefined,
+    input_wrapper: undefined,
+    cancel_button: undefined,
     feedback_credentials: {
       container: undefined,
       username_input: undefined,
@@ -196,6 +198,8 @@ class Feedback {
   logout() {
     this.engine.token.admin = null;
     this.setAdminMode(false);
+    // Answers and edits of others' questions need the admin token
+    if (this.isEditing) this.clearTextArea();
     this.requestMenuContent();
   }
 
@@ -273,16 +277,44 @@ class Feedback {
   }
 
   /**
+   * Sets the text area mode: a new question (no comment), editing the
+   * question comment, or answering it.
+   */
+  setInputMode({ comment = null, answer = false, value = "" } = {}) {
+    const input = this.menu.feedback_input;
+    input.value = value;
+    input.commentId = comment?.id ?? null;
+    input.toggleAttribute("answer", answer);
+    input.placeholder = answer
+      ? this.localization.answer_placeholder
+      : this.localization.question_placeholder;
+    input.ariaLabel = answer
+      ? this.localization.answer_container.answer
+      : this.localization.question_container.question;
+    this.menu.input_wrapper.classList.toggle("editing", comment != null);
+  }
+
+  /**
+   * True while editing or answering an existing comment.
+   */
+  get isEditing() {
+    return this.menu.feedback_input.commentId != null;
+  }
+
+  /**
    * Clears the text area and resets its state.
    */
   clearTextArea() {
-    this.menu.feedback_input.value = "";
-    this.menu.feedback_input.placeholder =
-      this.localization.question_placeholder;
-    this.menu.feedback_input.ariaLabel =
-      this.localization.question_container.question;
-    this.menu.feedback_input.commentId = null;
-    this.menu.feedback_input.removeAttribute("answer");
+    this.setInputMode();
+  }
+
+  /**
+   * Cancels editing or answering, if active.
+   */
+  cancelEdit() {
+    if (!this.isEditing) return;
+    this.clearTextArea();
+    this.menu.feedback_input.focus();
   }
 
   /**
@@ -358,11 +390,7 @@ class Feedback {
    * @param {*} comment
    */
   answerQuestion(comment) {
-    this.menu.feedback_input.value = "";
-    this.menu.feedback_input.commentId = comment.id;
-    this.menu.feedback_input.setAttribute("answer", true);
-    this.menu.feedback_input.placeholder = this.localization.answer_placeholder;
-    this.menu.feedback_input.ariaLabel = this.localization.answer_container.answer;
+    this.setInputMode({ comment, answer: true });
     this.menu.feedback_input.focus();
   }
 
@@ -371,13 +399,7 @@ class Feedback {
    * @param {*} comment
    */
   editQuestion(comment) {
-    this.menu.feedback_input.value = comment.markdown;
-    this.menu.feedback_input.commentId = comment.id;
-    this.menu.feedback_input.removeAttribute("answer");
-    this.menu.feedback_input.placeholder =
-      this.localization.question_placeholder;
-    this.menu.feedback_input.ariaLabel =
-      this.localization.question_container.question;
+    this.setInputMode({ comment, value: comment.markdown });
     this.menu.feedback_input.focus();
   }
 
@@ -389,6 +411,9 @@ class Feedback {
     try {
       const token = this.engine.token.admin || this.usertoken;
       await this.engine.api.deleteComment(comment.id, token);
+      if (this.menu.feedback_input.commentId === comment.id) {
+        this.clearTextArea();
+      }
       await this.requestMenuContent();
       await this.requestSlideMenuUpdate();
     } catch (error) {
@@ -505,15 +530,11 @@ class Feedback {
       ${
         isAnswered
           ? `<button class="far fa-check-circle answered feedback-reset-answers-button" title="${
-              isDeletable ? text.reset : text.answered
-            }" aria-label="${isDeletable ? text.reset : text.answered}" ${
-              !isDeletable ? "aria-disabled" : ""
-            }></button>`
+              isAdmin ? text.reset : text.answered
+            }" aria-label="${isAdmin ? text.reset : text.answered}" aria-disabled="${!isAdmin}"></button>`
           : `<button class="far fa-circle notanswered feedback-mark-answered-button" title="${
-              isDeletable ? text.mark : text.notanswered
-            }" aria-label="${isDeletable ? text.mark : text.notanswered}" ${
-              !isDeletable ? "aria-disabled" : ""
-            }></button>`
+              isAdmin ? text.mark : text.notanswered
+            }" aria-label="${isAdmin ? text.mark : text.notanswered}" aria-disabled="${!isAdmin}"></button>`
       }
     </div>
   </div>
@@ -536,24 +557,18 @@ class Feedback {
       deleteButton.addEventListener("click", (event) =>
         this.deleteQuestion(comment)
       );
-      if (isAnswered && isAdmin) {
-        let resetButton = question.querySelector(
-          ".feedback-reset-answers-button"
-        );
-        resetButton.addEventListener("click", (event) =>
-          this.resetAnswers(comment)
-        );
-      }
-      if (!isAnswered && isAdmin) {
-        let answerButton = question.querySelector(
-          ".feedback-mark-answered-button"
-        );
-        answerButton.addEventListener("click", (event) =>
-          this.markQuestion(comment)
-        );
-      }
     }
+    // Marking needs the admin token, for others it only shows the state
     if (isAdmin) {
+      if (isAnswered) {
+        question
+          .querySelector(".feedback-reset-answers-button")
+          .addEventListener("click", () => this.resetAnswers(comment));
+      } else {
+        question
+          .querySelector(".feedback-mark-answered-button")
+          .addEventListener("click", () => this.markQuestion(comment));
+      }
       let addButton = question.querySelector(
         ".feedback-answer-question-button"
       );
@@ -739,7 +754,10 @@ class Feedback {
       </div>
       <ul class="feedback-list"></ul>
       <div class="feedback-question-input">
-        <textarea wrap="hard" placeholder="${this.localization.question_placeholder}" aria-label="${this.localization.question_container.question}"></textarea>
+        <div class="feedback-input-wrapper">
+          <textarea placeholder="${this.localization.question_placeholder}" aria-label="${this.localization.question_container.question}"></textarea>
+          <button class="fa-button fas fa-times feedback-cancel-button" title="${text.cancel_edit}" aria-label="${text.cancel_edit}"></button>
+        </div>
         <button class="feedback-send-button" aria-label="${this.localization.send_comment_label}"><span class="fas fa-paper-plane"></span><span>${this.localization.send_comment_html}</span></button>
       </div>
       <div class="feedback-footer">
@@ -771,6 +789,8 @@ class Feedback {
     this.menu.feedback_send_button = menu.querySelector(
       ".feedback-send-button"
     );
+    this.menu.input_wrapper = menu.querySelector(".feedback-input-wrapper");
+    this.menu.cancel_button = menu.querySelector(".feedback-cancel-button");
     this.menu.badge = menu.querySelector(".counter");
     this.menu.feedback_list = menu.querySelector(".feedback-list");
     this.menu.close_button = menu.querySelector(".feedback-close");
@@ -793,9 +813,16 @@ class Feedback {
       this.sendComment(event)
     );
     this.menu.close_button.addEventListener("click", () => this.closeMenu());
+    this.menu.cancel_button.addEventListener("click", () => this.cancelEdit());
     this.menu.feedback_input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && event.shiftKey) {
         this.sendComment(event);
+      }
+      // Esc cancels editing/answering first, closes the dialog otherwise
+      if (event.key === "Escape" && this.isEditing) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.cancelEdit();
       }
     });
 
@@ -816,6 +843,8 @@ class Feedback {
     );
 
     this.slideChanged = (slide) => {
+      // An edit or answer belongs to a question of the previous slide
+      if (this.isEditing) this.clearTextArea();
       this.requestMenuContent(slide);
       this.requestSlideMenuUpdate();
     };
@@ -997,6 +1026,7 @@ let plugin = () => {
           username_placeholder: "Admin username",
           password_placeholder: "Password",
           question_string: "Question(s)",
+          cancel_edit: "Cancel editing",
         },
         question_container: {
           upvote: "Up-vote question",
@@ -1035,6 +1065,7 @@ let plugin = () => {
             username_placeholder: "Admin-Benutzername",
             password_placeholder: "Passwort",
             question_string: "Frage(n)",
+            cancel_edit: "Bearbeiten abbrechen",
           },
           question_container: {
             upvote: "Frage unterstützen",

@@ -264,6 +264,11 @@ div.feedback-controls-wrapper {
   color: var(--icon-disabled-color);
 }
 
+/* State-only buttons (e.g. answered state for non-admins) */
+.feedback-item button[aria-disabled="true"] {
+  cursor: default;
+}
+
 .feedback-menu button.cantvote:hover {
   color: var(--icon-disabled-color);
 }
@@ -281,6 +286,29 @@ div.feedback-controls-wrapper {
   display: flex;
   flex-direction: row;
   gap: 0.5rem;
+}
+
+/* Textarea with a cancel button in its corner while editing/answering */
+div.feedback-input-wrapper {
+  flex: 1 1 0;
+  display: flex;
+  position: relative;
+  min-width: 0;
+}
+
+div.feedback-input-wrapper:not(.editing) button.feedback-cancel-button {
+  display: none;
+}
+
+div.feedback-input-wrapper button.feedback-cancel-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 0.8em;
+}
+
+div.feedback-input-wrapper.editing textarea {
+  padding-right: 2.5em;
 }
 
 div.feedback-question-input textarea {
