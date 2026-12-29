@@ -241,28 +241,27 @@ class SlideMenu {
       let subslides = slide.querySelectorAll("section");
       if (subslides.length > 0) {
         subslides.forEach((subslide, v) => {
-          let subitem = this.createListItem(subslide, h, v);
-          list.appendChild(subitem);
+          list.appendChild(this.createListItem(subslide, h, v));
         });
-        return;
-      }
-
-      let item = this.createListItem(slide, h, undefined);
-      list.appendChild(item);
-
-      /* if there is only a single h1 element, 
-      or if the slide has class .section, 
-      then this is a separator slide. mark it in the menu */
-      const h1 = slide.querySelector("h1");
-      if (
-        slide.classList.contains("section") ||
-        (h1 && h1.parentElement.children.length == 1)
-      ) {
-        item.classList.add("separator-slide");
+      } else {
+        list.appendChild(this.createListItem(slide, h, undefined));
       }
     });
     this.menu.container.appendChild(list);
     this.menu.slide_list = list;
+  }
+
+  /**
+   * A separator slide has class .section or a single h1 as its only content.
+   * @param {*} slide
+   * @returns
+   */
+  isSectionSlide(slide) {
+    const h1 = slide.querySelector("h1");
+    return (
+      slide.classList.contains("section") ||
+      (!!h1 && h1.parentElement.children.length === 1)
+    );
   }
 
   /**
@@ -279,6 +278,7 @@ class SlideMenu {
     // Build via DOM API: titles are plain text and must not be parsed as HTML.
     let item = document.createElement("li");
     item.className = "slide-list-item";
+    if (this.isSectionSlide(slide)) item.classList.add("separator-slide");
     item.dataset.slideH = h;
     if (v !== undefined) item.dataset.slideV = v;
     item.dataset.slideId = slide.id;
@@ -304,10 +304,8 @@ class SlideMenu {
     if (!title) {
       title = this.getTitleFromSectionContent(section);
     }
-    if (!title) {
-      title = this.localization.no_title;
-    }
-    return title;
+    title = title?.replace(/\s+/g, " ").trim();
+    return title || this.localization.no_title;
   }
 
   /**
@@ -345,19 +343,21 @@ class SlideMenu {
    * @returns
    */
   getTitleFromSectionContent(section) {
-    let title = section.textContent.trim();
-    if (title) {
-      title =
-        title
-          .split("\n")
-          .map(function (t) {
-            return t.trim();
-          })
-          .join(" ")
-          .trim()
-          .replace(/^(.{16}[^\s]*).*/, "$1") + "..."; // limit to 16 chars plus any consecutive non-whitespace chars (to avoid breaking words)
-    }
-    return title;
+    // Collect visible text only: skip speaker notes, scripts and math source.
+    const skip = "aside.notes, script, style, .math, mjx-container";
+    const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) =>
+        node.parentElement?.closest(skip)
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT
+    });
+    const parts = [];
+    while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
+    const text = parts.join(" ").replace(/\s+/g, " ").trim();
+    if (!text) return undefined;
+    // limit to 16 chars plus any consecutive non-whitespace chars (to avoid breaking words)
+    const short = text.replace(/^(.{16}\S*).*/, "$1");
+    return short.length < text.length ? short + "..." : short;
   }
 
   /**
