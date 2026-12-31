@@ -137,15 +137,19 @@ function incrementalItem(item) {
 
   // querySelector returns the first match in document order, and a table
   // always precedes any table nested inside it, so this is the outermost one
-  const table = root.querySelector('g[data-mml-node="mtable"]');
+  let table = root.querySelector('g[data-mml-node="mtable"]');
   if (!table) return;
+  let rows = tableRows(table);
 
-  // only this table's own rows, never rows of nested matrices
-  // (rows of labeled tables are wrapped in svg[data-table], so no :scope >)
-  const rows = ownElements(
-    table,
-    'g[data-mml-node="mtr"], g[data-mml-node="mlabeledtr"]'
-  );
+  // a numbered equation wraps its content in a one-row table: for e.g.
+  // aligned or split inside, reveal the rows of the inner table instead
+  while (rows.length === 1) {
+    const inner = rows[0].querySelector('g[data-mml-node="mtable"]');
+    if (!inner) break;
+    table = inner;
+    rows = tableRows(table);
+  }
+
   const saved = item.deckerRowState ?? [];
   item.deckerRowState = [];
   rows.forEach((row, i) => {
@@ -158,6 +162,15 @@ function incrementalItem(item) {
     (row) => row.dataset.mmlNode === "mlabeledtr"
   );
   addIncrementalLabels(table, labeledRows);
+}
+
+// only the table's own rows, never rows of nested matrices
+// (rows of labeled tables are wrapped in svg[data-table], so no :scope >)
+function tableRows(table) {
+  return ownElements(
+    table,
+    'g[data-mml-node="mtr"], g[data-mml-node="mlabeledtr"]'
+  );
 }
 
 // elements matching selector whose nearest enclosing mtable is table
