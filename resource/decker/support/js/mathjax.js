@@ -187,14 +187,17 @@ export function startMathJax(extraOptions = {}) {
   });
 }
 
-// Switch MathJax's accessibility features at runtime: menu and semantic
-// enrichment. Speech is deliberately not switched on, so equations are only
-// voiced once the user enables speech. Setting the menu's variable keeps the
-// setting and its menu checkbox in sync.
+// Switch MathJax's accessibility features at runtime: menu, semantic
+// enrichment and braille, as with ?a11y at startup. Speech is deliberately
+// not switched on, so equations are only voiced once the user enables speech.
+// Setting the menu's variables keeps settings and menu checkboxes in sync.
 export function setMathA11y(on) {
   const doc = window.MathJax?.startup?.document;
   const menu = doc?.menu;
   if (!menu) return; // MathJax not loaded (yet), or failed
   doc.options.enableMenu = on;
-  menu.menu.pool.lookup("enrich")?.setValue(on);
+  const pool = menu.menu.pool;
+  // set braille without re-rendering, the enrich switch re-renders once
+  menu.noRerender(() => pool.lookup("braille")?.setValue(on));
+  pool.lookup("enrich")?.setValue(on);
 }
