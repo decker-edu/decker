@@ -251,7 +251,7 @@ class LiveCaptioning {
       { text: localization.abort, value: "false" },
     ];
     return window.showDialog(
-      "Untertitelung beenden?",
+      localization.stop_title,
       container,
       options,
       "warning"
@@ -468,6 +468,7 @@ const plugin = () => {
         stop_captioning: "Stop Live Captioning",
         accept: "Accept",
         stop: "Stop Captioning",
+        stop_title: "Stop live captioning?",
         abort: "Cancel",
         qrcode_message: "Live Captioning",
         caption_warning:
@@ -482,6 +483,7 @@ const plugin = () => {
           stop_captioning: "Live-Untertitelung stoppen",
           accept: "Akzeptieren",
           stop: "Untertitelung beenden",
+          stop_title: "Untertitelung beenden?",
           abort: "Abbrechen",
           qrcode_message: "Live-Untertitel",
           caption_warning:
