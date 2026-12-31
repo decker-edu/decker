@@ -63,14 +63,15 @@ export function injectMathJaxCSS() {
 
 export function configureMathJax() {
   // get mathjax config
-  const options = Decker?.meta?.math;
-  if (!options) console.error("MathJax not configured. Should not happen.");
+  const options = Decker?.meta?.math ?? {};
+  if (!Decker?.meta?.math)
+    console.error("MathJax not configured. Should not happen.");
 
   // is initial a11y mode requested?
   const a11y = /a11y/i.test(window.location.search);
 
   // language used for speech
-  const language = Decker.meta.lang || navigator.language;
+  const language = Decker?.meta?.lang || navigator.language;
 
   // user-defined macros + \fragment{...} funtion
   let macros = { fragment: ["\\class{fragment}{#1}", 1] };
@@ -96,15 +97,12 @@ export function configureMathJax() {
     },
     output: {
       font: "mathjax-" + (options.font || "newcm"),
-      scale: window.Decker.meta.math.scale || 1.0, // global scaling factor for all expressions
+      scale: options.scale || 1.0, // global scaling factor for all expressions
       mtextInheritFont: true, // true to make mtext elements use surrounding font
       merrorInheritFont: true, // true to make merror text use surrounding font
       linebreaks: {
         // whether to use linebreaks for inline equations
-        inline:
-          window.Decker.meta.math.linebreaks === undefined
-            ? true
-            : window.Decker.meta.math.linebreaks
+        inline: options.linebreaks ?? true
       }
     },
     tex: {
@@ -114,7 +112,6 @@ export function configureMathJax() {
       inlineMath: { "[+]": [["$", "$"]] }
     },
     options: {
-      skipHtmlTags: { "[+]": ["details"] },
       enableMenu: a11y,
       enableExplorer: a11y,
       menuOptions: {
@@ -137,10 +134,16 @@ export function configureMathJax() {
   };
 }
 
+// Returns a promise that resolves when the MathJax script is loaded
+// and rejects if it fails to load.
 export function loadMathJax() {
   const mathjax = Decker.meta.supportPath + "/vendor/mathjax/";
   const url = mathjax + `tex-svg-nofont.js`;
-  const script = document.createElement("script");
-  script.src = url;
-  document.head.appendChild(script);
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = url;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error(`Failed to load MathJax from ${url}`));
+    document.head.appendChild(script);
+  });
 }

@@ -41,9 +41,12 @@ export function init() {
         window.dispatchEvent(postEvent);
       });
     };
+    // Pages may hide many equations in <details>: skip them at startup and
+    // typeset each one when it is opened (see enableTypesetDetails).
+    // Decks typeset <details> right away.
     window.MathJax.options.skipHtmlTags = { "[+]": ["details"] };
 
-    loadMathJax();
+    loadMathJax().catch(console.error);
   });
 }
 
