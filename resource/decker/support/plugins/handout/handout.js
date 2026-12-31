@@ -157,7 +157,7 @@ function activateHandoutMode() {
       const div = document.createElement("div");
       div.classList.add("handoutBackground");
       const url = section.getAttribute("data-background-image");
-      div.style.backgroundImage = `url("${url}")`;
+      div.style.backgroundImage = `url("${url.replace(/["\\]/g, "\\$&")}")`;
       const size = section.getAttribute("data-background-size");
       if (size) div.style.backgroundSize = size;
       const position = section.getAttribute("data-background-position");
@@ -345,8 +345,11 @@ function disassembleHandoutMode() {
   detachWindowEventListeners();
 
   // delete intersection observers
+  visibleSlideIntersectionObserver?.disconnect();
   visibleSlideIntersectionObserver = undefined;
+  srcIntersectionObserver?.disconnect();
   srcIntersectionObserver = undefined;
+  visibleSlides.clear();
 
   /* Remove the fake container from the DOM */
   handoutContainer.remove();
@@ -360,8 +363,10 @@ function disassembleHandoutMode() {
 
   /* If we could determine a current slide from scrolling, move reveal to it */
   if (centralSlide) {
+    centralSlide.classList.remove("current");
     const indices = Reveal.getIndices(centralSlide);
-    Reveal.slide(indices.h);
+    Reveal.slide(indices.h, indices.v);
+    centralSlide = undefined;
   }
 }
 
@@ -373,16 +378,31 @@ function getCurrentSlide() {
   return centralSlide;
 }
 
+function subSlides(stack) {
+  return Array.from(stack.querySelectorAll(":scope > section"));
+}
+
 function getIndices(slide) {
-  let h = Array.prototype.indexOf.call(handoutSlides.children, slide);
-  let v, f;
-  return { h, v, f };
+  slide = slide ?? centralSlide;
+  const parent = slide?.parentElement;
+  if (parent?.classList.contains("stack")) {
+    const h = Array.prototype.indexOf.call(handoutSlides.children, parent);
+    const v = subSlides(parent).indexOf(slide);
+    return { h, v, f: undefined };
+  }
+  const h = Array.prototype.indexOf.call(handoutSlides.children, slide);
+  return { h, v: 0, f: undefined };
 }
 
 function slide(h, v, f) {
-  // console.log("go to slide ", h, v, f);
-  let slide = handoutSlides.children[h];
-  slide.scrollIntoView({ block: "center" });
+  if (h === undefined) h = getIndices().h;
+  let target = handoutSlides.children[h];
+  if (!target) return;
+  if (target.classList.contains("stack")) {
+    const subs = subSlides(target);
+    target = subs[v ?? 0] ?? subs[0] ?? target;
+  }
+  target.scrollIntoView({ block: "center" });
 }
 
 /* Remove inert, hidden and aria-hidden attributes of slides */
@@ -407,12 +427,12 @@ function storeIndices(slideElementList) {
     if (section.classList.contains("stack")) {
       const subsections = section.querySelectorAll(":scope > section");
       for (const subsection of subsections) {
-        if (indices && indices.h) {
+        if (indices?.h !== undefined) {
           subsection.dataset.hIndex = indices.h;
         }
       }
     }
-    if (indices && indices.h) {
+    if (indices?.h !== undefined) {
       section.dataset.hIndex = indices.h;
     }
   }
@@ -441,7 +461,7 @@ function updateCurrentSlide(event) {
   }
 
   // If the current slide changed
-  if (centralSlide !== minSlide) {
+  if (minSlide && centralSlide !== minSlide) {
     setCurrentSlide(minSlide);
   }
 }
@@ -572,9 +592,9 @@ function onWindowResize(event) {
 function updateScaling() {
   // clamp to (slightly smaller than) one to avoid horizontal scrollbar
   if (userScale > 0.95 && userScale < 1.05) userScale = 0.99;
-  if (localStorage) {
+  try {
     localStorage.setItem("handoutScale", userScale);
-  }
+  } catch {}
   // This is where slideScale is used to make the default "fullscreen"
   const scale = slideScale * userScale;
   handoutSlides.style.setProperty("--scale-factor", scale);
@@ -607,6 +627,14 @@ function scaling() {
  * Do not use smooth scrolling, since it messes with intersection observers
  */
 function onWindowKeydown(event) {
+  // do not interfere with typing in text fields
+  const target = event.target;
+  if (
+    target instanceof Element &&
+    (target.isContentEditable || target.closest("input, textarea, select"))
+  )
+    return;
+
   const viewport = document.getElementsByClassName("reveal-viewport")[0];
   const viewportHeight = viewport.offsetHeight;
   const slideHeight = Reveal.getConfig().height * scaling();
@@ -614,47 +642,52 @@ function onWindowKeydown(event) {
     Math.floor(viewportHeight / slideHeight) * slideHeight,
     slideHeight,
   );
+  // arrow keys scroll by a fraction of a slide
+  const stepHeight = slideHeight * 0.25;
 
   switch (event.key) {
     case "ArrowUp":
     case "ArrowLeft":
-      handoutContainer.scrollBy(0, -slideHeight);
+      viewport.scrollBy(0, -stepHeight);
+      event.preventDefault();
       break;
 
     case "ArrowDown":
     case "ArrowRight":
-      handoutContainer.scrollBy(0, slideHeight);
+      viewport.scrollBy(0, stepHeight);
+      event.preventDefault();
       break;
 
     case "PageUp":
-      document.body.scrollBy({ left: 0, top: -pageHeight, behavior: "smooth" });
+      viewport.scrollBy({ left: 0, top: -pageHeight, behavior: "smooth" });
       event.preventDefault();
       break;
 
     case "PageDown":
-      document.body.scrollBy({ left: 0, top: pageHeight, behavior: "smooth" });
+      viewport.scrollBy({ left: 0, top: pageHeight, behavior: "smooth" });
       event.preventDefault();
       break;
 
-    case "Home":
+    case "Home": {
       const first = handoutSlides.firstElementChild;
       if (first) {
-        first.scrollIntoView({
-          block: "start",
-          inline: "nearest",
-        });
+        first.scrollIntoView({ block: "start", inline: "nearest" });
+        event.preventDefault();
       }
       break;
+    }
 
-    case "End":
-      const last = handoutSlides.lastElementChild;
+    case "End": {
+      let last = handoutSlides.lastElementChild;
       if (last) {
-        if (last.classList.contains("stack")) last = last.lastElementChild;
-        last.scrollIntoView({
-          block: "end",
-          inline: "nearest",
-        });
+        if (last.classList.contains("stack")) {
+          last = subSlides(last).at(-1) ?? last;
+        }
+        last.scrollIntoView({ block: "end", inline: "nearest" });
+        event.preventDefault();
       }
+      break;
+    }
   }
 }
 
@@ -764,12 +797,10 @@ const Plugin = {
     Reveal = reveal;
     createButtons();
 
-    if (localStorage) {
-      const initScale = localStorage.getItem("handoutScale");
-      if (initScale) {
-        userScale = initScale;
-      }
-    }
+    try {
+      const initScale = parseFloat(localStorage.getItem("handoutScale"));
+      if (initScale > 0) userScale = initScale;
+    } catch {}
 
     /* Add triple click H to toggle handout mode to reveal keybindings */
     reveal.addKeyBinding(
