@@ -333,6 +333,8 @@ renderIndex template rawMeta targets out = do
     addTargetInfo targets
       $ setMetaValue "decker-meta-url" (toText metaFile)
       $ setMetaValue "decker-support-dir" (toText relSupportDir)
+      -- client-side scripts (e.g. js/mathjax.js) read Decker.meta.supportPath
+      $ setMetaValue "supportPath" (toText relSupportDir)
       $ computeCssColorVariables
       $ computeCssVariables meta
   let aesonMeta = fromPandocMeta targetMeta
