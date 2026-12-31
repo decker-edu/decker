@@ -123,8 +123,8 @@ $body$
     import * as colorScheme from "./$decker-support-dir$/js/color-scheme.js";
     const colorButton = document.getElementById("page-color-button");
     colorButton.addEventListener("click", colorScheme.toggleColor);
-    colorButton.title = navigator.language === "de" ? "Farbmodus umschalten" : "Switch Colormode";
-    colorButton.ariaLabel = navigator.language === "de" ? "Farbmodus umschalten" : "Switch Colormode";
+    colorButton.title = Decker.uiLanguage() === "de" ? "Farbmodus umschalten" : "Switch Colormode";
+    colorButton.ariaLabel = Decker.uiLanguage() === "de" ? "Farbmodus umschalten" : "Switch Colormode";
   </script>
   <script type="module" src="$decker-support-dir$/js/page-math.js"></script>
 

@@ -213,8 +213,7 @@ window.showChoice = (message, options, severity) => {
     accept: "OK",
     deny: "Cancel",
   };
-  let lang = navigator.language;
-  if (lang === "de") {
+  if (Decker.uiLanguage() === "de") {
     localization = {
       accept: "OK",
       deny: "Abbrechen",
