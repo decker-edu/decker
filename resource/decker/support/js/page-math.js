@@ -1,19 +1,23 @@
 import { startMathJax } from "./mathjax.js";
 
+// Typeset a <details> block the first time it is opened. The class
+// mathjax_process makes MathJax process the block despite skipHtmlTags
+// (nested <details> stay skipped until they are opened themselves).
+// Unlike rebuilding MathJax's components, this keeps equation numbers
+// and labels. Typeset calls are queued, as MathJax requires.
 function enableTypesetDetails() {
-  window.MathJax.config.options.skipHtmlTags = null;
-  window.MathJax.startup.getComponents();
-  const details = document.body.querySelectorAll("details");
-  for (let detail of details) {
-    detail.addEventListener("toggle", async () => {
-      if (detail.open) {
-        try {
-          await window.MathJax.typesetPromise([detail]);
-        } catch (error) {
-          console.error(error);
-        }
-      }
-    });
+  let queue = Promise.resolve();
+  for (const detail of document.body.querySelectorAll("details")) {
+    const typeset = () => {
+      if (!detail.open) return;
+      detail.removeEventListener("toggle", typeset);
+      detail.classList.add("mathjax_process");
+      queue = queue
+        .then(() => window.MathJax.typesetPromise([detail]))
+        .catch(console.error);
+    };
+    detail.addEventListener("toggle", typeset);
+    typeset(); // blocks that are open from the start
   }
 }
 
