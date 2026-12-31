@@ -1,5 +1,96 @@
 # Revision History for Decker
 
+## decker 0.15.0
+
+- Breaking changes:
+    - `chatty.server` is now the URL the Chatty proxy is mounted at; Decker no longer appends `/chatty`. Recompile decks after adjusting the value, e.g. `https://example.org/chatty`.
+    - `decker chatty` and `decker publish` no longer talk to OpenAI directly and no longer need `OPENAI_API_KEY`. Vector store requests go through the Chatty proxy, signed with the key from `chatty-key.json`.
+    - The `--poser` option is gone. Uploaded recordings are only stored; `decker crunch` makes the MP4.
+    - Code includes: fragment names now match exactly, so `#set` no longer selects a `---8<--- setup` marker.
+    - d2 diagrams are no longer drawn in sketch mode by default, since sketch textures make PDFs huge and slow. Add `--sketch` to `external-tools.d2.arguments` to get the old look.
+    - In accessibility mode, formula speech is off by default, also when slides are opened with `?a11y`. Select a formula with **Tab** and press **s** to start speech output.
+    - The CSS variable `--header-color` is now `--heading-color`. The old name still wins if a deck sets it.
+
+- Math:
+    - Upgrade to MathJax 4.1.3.
+    - Incremental equations (`.math-incremental`):
+        - Equation numbers are revealed together with their row.
+        - Rows of `aligned` or `split` inside a numbered `equation` are revealed row by row.
+        - Rows marked with `\notag` inside a numbered `align` are revealed as well (previously they were always visible).
+        - Rows of matrices nested inside an equation are no longer revealed as separate steps.
+        - Toggling accessibility mode no longer hides rows that were already revealed.
+    - Math inside details blocks (`.details`) is now rendered in decks. Pages still render it only when the block is opened, to keep startup fast.
+    - Decks and pages start even if MathJax fails to load or render. The error is reported in the browser console, which also shows how long MathJax took to load and to render.
+    - Formula speech follows the language of the deck (`lang`), or the browser's language if none is set, and supports all languages of MathJax (af, ca, da, de, en, es, fr, hi, it, ko, nb, nn, sv). Previously regional variants like `de-DE` got English.
+    - Switching on accessibility mode during a presentation also enables Braille output, as opening with `?a11y` does.
+
+- Whiteboard:
+    - Reworked tools panel: buttons grouped into tools, edit, page and file; a corner mark shows which pen's settings are selected; clicking the selected pen opens its settings.
+    - One save button that saves immediately and shows the save status (unsaved, failed, unavailable). The auto-save toggle is gone; `whiteboard.autosave` remains.
+    - Redo button and shortcuts (**Ctrl/Cmd+Shift+Z**, **Ctrl/Cmd+Y**). The trash button and the **Delete** key ask whether to delete the annotations on this slide or on all slides.
+    - Drawing modes: **Shift** draws straight lines and polygons (double-click closes), **Alt** draws closed, filled strokes. The eraser with **Alt** erases everything inside a lasso, also hits fills, and no longer skips thin strokes on fast swipes.
+    - Laser strokes are no longer clipped at the slide border. `whiteboard.lasercolor` sets the laser color (default red); `whiteboard.lightsaber: true` replaces the laser cursor with a 3D lightsaber.
+    - Annotations are only loaded and saved for decks; strokes drawn during an upload stay marked as unsaved.
+
+- Quizzes:
+    - Quizzer: balanced grid of choice buttons with letter tabs, tinted answer colors, and solution popovers anchored at the quiz element. Assignment quizzes show their categories as drop zones; free-text answers show the reason of the entered answer.
+    - Fixed quiz answers being marked wrong after reloading a published deck in Firefox.
+    - Fixed audio settings of the quizzer.
+
+- Live code:
+    - The new `result` attribute places the result of a live code block without growing the slide: `split`, `flip`, `overlay`, `float`, `reserve` (with `result-height`) or `below` (the old behavior). The default `auto` splits code boxes of six or more lines and flips smaller ones.
+    - Fixed line breaks in results.
+
+- Slides and pages:
+    - Layout areas (e.g. `{.left}`) declared more than once on a slide are now concatenated instead of only the first being used.
+    - Speaker notes headers (`## Title {.notes}`) are now also recognized after a `. . .` pause and inside fenced divs, and a notes section ends at the next pause.
+    - Videos and iframes on pages are loaded lazily in all resource packs, and iframes unload when scrolled out of view.
+    - Interface labels follow the browser's language (`de-DE`, `de-AT`, … now get German labels) and no longer mix German and English within one deck.
+    - Navigation menu and feedback panel are native modal dialogs: the page behind them is inert, **Esc** closes them and focus returns to where it was. In the slide list, **Home**/**End** jump to the first/last slide.
+    - Feedback: editing or answering can be canceled, deleting questions and answers asks for confirmation, and failed requests show an error.
+
+- PDF export:
+    - Pages can be exported to PDF (`*-page.pdf`, `decker page-pdf`).
+    - Slides whose content is too large are scaled down to fit on one page (`reveal.pdfFitOverflow: false` turns this off).
+    - Links to decks and pages point to their PDF versions; `publish.base-url` sets the URL they resolve against.
+    - Backgrounds cover the whole page; editor links and live-code buttons are hidden; vertical stacks print correctly.
+    - Chrome and the server are started per export on free ports.
+
+- Publishing:
+    - `decker publish [KIND ...]` additionally builds and publishes the given kinds of targets (`pdf`, `page-pdf`, `handouts`). `publish.include` sets them in `decker.yaml`.
+    - In lecture mode (`-l`), the values below `publish.lecture-mode` override other meta values, e.g. to disable Chatty in lecture mode.
+
+- Chatty:
+    - Launcher, bot and user avatars, display names and help texts can be configured below `chatty.identity`.
+    - `chatty.scale-font` scales the dialog with page and slides.
+    - Sources of rendered diagrams and included code are now part of the vector store; content with class `comment` is left out.
+    - Files in `chatty.extra` that OpenAI does not accept (and dotfiles) are skipped instead of aborting the sync.
+    - Decks are rebuilt when `chatty.instructions` or `chatty-key.json` change.
+    - Fixed streaming and rendering of responses; output is sanitized.
+
+- Recordings (explain plugin):
+    - Uploads of large recordings no longer slow down quadratically, and a failed conversion no longer loses the recording.
+    - `decker crunch` no longer joins recordings of decks that share a name prefix.
+    - Microphone, camera and desktop audio are released after recording; slide changes are ignored while a recording is paused.
+
+- Resource packs and theming:
+    - `support/css/pack.css` is loaded after the Decker styles in all templates, as a hook for resource packs.
+    - `--resource-base=URI` replaces the base resource pack, e.g. to test changes to it.
+    - mono: palette-based colors, Noto Sans and JetBrains Mono fonts, exam questions on pages, Chatty in the style of the slides.
+    - tudo: logos on the title page (German/English TU logo, logos can be links), styled dialogs, optional glass look for buttons, and a Star Wars theme (`starwars: true`).
+
+- Development server and build:
+    - The development server shows a "compiling ..." banner during rebuilds (`compiling-banner: false` turns it off).
+    - The index is no longer rebuilt on every source change, only when a title, date, author, etc. actually changes.
+    - Content problems that do not fail the build (e.g. unknown citations) are reported as diagnostics; `--strict` (or `strict: true`) makes them fail the build.
+    - `decker info --json` prints project facts, `decker agent-guide [TOPIC]` prints a guide for coding agents.
+
+- Documentation:
+    - A new users' guide covers getting started, slide layout, media, interactive features, resource packs and theming, publishing, the command line and all YAML keys.
+
+- Installation:
+    - Linux ARM64 binaries (e.g. for Linux containers on Apple Silicon) are built with the "latest" release.
+
 ## decker 0.14.0
 
 - Accessibility Improvements:
