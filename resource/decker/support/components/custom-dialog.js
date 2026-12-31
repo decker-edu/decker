@@ -210,12 +210,12 @@ window.showChoice = (message, options, severity) => {
 
 (function () {
   localization = {
-    accept: "OK",
+    submit: "OK",
     deny: "Cancel",
   };
   if (Decker.uiLanguage() === "de") {
     localization = {
-      accept: "OK",
+      submit: "OK",
       deny: "Abbrechen",
     };
   }
