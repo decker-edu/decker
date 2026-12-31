@@ -19,11 +19,7 @@
  * - define LaTeX macro \fragment{...} to show equations part-by-part
  */
 
-import {
-  injectMathJaxCSS,
-  configureMathJax,
-  loadMathJax
-} from "../../js/mathjax.js";
+import { startMathJax } from "../../js/mathjax.js";
 
 function adjustLinksDocument(doc) {
   for (const item of doc.math) {
@@ -201,38 +197,16 @@ function fixAssistiveMMLItem(item, doc) {
 const Plugin = {
   id: "math",
 
-  init: () => {
-    /* Return a promise to reveal to make it wait until startup.promise resolves.
-     * The promise always resolves, even if MathJax fails, so the deck still starts. */
-    return new Promise((resolve) => {
-      injectMathJaxCSS();
-      configureMathJax();
-
-      window.MathJax.startup.ready = () => {
-        try {
-          MathJax.startup.defaultReady();
-        } catch (error) {
-          console.error("MathJax startup failed:", error);
-          resolve();
-          return;
-        }
-        MathJax.startup.promise
-          .catch((error) => console.error("MathJax typesetting failed:", error))
-          .finally(resolve);
-      };
-
-      window.MathJax.options.renderActions = {
+  /* Reveal waits for the returned promise, i.e. until all math is typeset.
+   * It always resolves, even if MathJax fails, so the deck still starts. */
+  init: () =>
+    startMathJax({
+      renderActions: {
         incremental: [1000, incrementalDocument, incrementalItem, false],
         adjustLinks: [1001, adjustLinksDocument, adjustLinksItem, false],
         fixmml: [1002, fixAssistiveMMLDocument, fixAssistiveMMLItem, false]
-      };
-
-      loadMathJax().catch((error) => {
-        console.error(error);
-        resolve();
-      });
-    });
-  }
+      }
+    })
 };
 
 export default Plugin;

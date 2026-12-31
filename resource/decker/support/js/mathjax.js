@@ -4,7 +4,7 @@
  *  - remove pointer events from the equation parts, such that zoom plugin works on equations,
  *  - adjust colors of the math explorer's highlighting.
  */
-export function injectMathJaxCSS() {
+function injectMathJaxCSS() {
   const style = document.createElement("style");
   style.textContent = String.raw`
     /* fit equation into container (disable for tables) */
@@ -61,7 +61,10 @@ export function injectMathJaxCSS() {
   document.head.append(style);
 }
 
-export function configureMathJax() {
+// languages supported by MathJax's speech rule engine (vendor/mathjax/sre/mathmaps)
+const SPEECH_LOCALES = ["af", "ca", "da", "de", "en", "es", "fr", "hi", "it", "ko", "nb", "nn", "sv"];
+
+function configureMathJax() {
   // get mathjax config
   const options = Decker?.meta?.math ?? {};
   if (!Decker?.meta?.math)
@@ -70,8 +73,9 @@ export function configureMathJax() {
   // is initial a11y mode requested?
   const a11y = /a11y/i.test(window.location.search);
 
-  // language used for speech
-  const language = Decker?.meta?.lang || navigator.language;
+  // Speech reads slide content, so follow the deck's language (also used for
+  // <html lang> and thus the screen reader's voice), else the browser's.
+  const language = (Decker?.meta?.lang || Decker.uiLanguage()).split("-")[0].toLowerCase();
 
   // user-defined macros + \fragment{...} funtion
   let macros = { fragment: ["\\class{fragment}{#1}", 1] };
@@ -128,7 +132,7 @@ export function configureMathJax() {
         braille: a11y // true to enable Braille generation
       },
       sre: {
-        locale: language === "de" ? "de" : "en"
+        locale: SPEECH_LOCALES.includes(language) ? language : "en"
       }
     }
   };
@@ -136,7 +140,7 @@ export function configureMathJax() {
 
 // Returns a promise that resolves when the MathJax script is loaded
 // and rejects if it fails to load.
-export function loadMathJax() {
+function loadMathJax() {
   const mathjax = Decker.meta.supportPath + "/vendor/mathjax/";
   const url = mathjax + `tex-svg-nofont.js`;
   return new Promise((resolve, reject) => {
@@ -145,5 +149,40 @@ export function loadMathJax() {
     script.onload = resolve;
     script.onerror = () => reject(new Error(`Failed to load MathJax from ${url}`));
     document.head.appendChild(script);
+  });
+}
+
+// Start MathJax: inject CSS, configure, load, and typeset the page.
+// extraOptions are merged into MathJax.options (e.g. renderActions,
+// skipHtmlTags). Resolves to true on success, false on failure; never
+// rejects, so callers (e.g. Reveal waiting for plugins) cannot hang.
+export function startMathJax(extraOptions = {}) {
+  const t0 = performance.now();
+  injectMathJaxCSS();
+  configureMathJax();
+  Object.assign(window.MathJax.options, extraOptions);
+
+  return new Promise((resolve) => {
+    const fail = (msg) => (error) => {
+      console.error(msg, error);
+      resolve(false);
+    };
+    window.MathJax.startup.ready = () => {
+      const t1 = performance.now();
+      try {
+        MathJax.startup.defaultReady();
+      } catch (error) {
+        return fail("MathJax startup failed:")(error);
+      }
+      MathJax.startup.promise.then(() => {
+        const t2 = performance.now();
+        console.log(
+          `MathJax: loaded in ${Math.round(t1 - t0)} ms, ` +
+            `typeset in ${Math.round(t2 - t1)} ms`
+        );
+        resolve(true);
+      }, fail("MathJax typesetting failed:"));
+    };
+    loadMathJax().catch(fail("MathJax loading failed:"));
   });
 }
