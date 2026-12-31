@@ -20,6 +20,7 @@
         - Rows of matrices nested inside an equation are no longer revealed as separate steps.
         - Toggling accessibility mode no longer hides rows that were already revealed.
     - Math inside details blocks (`.details`) is now rendered in decks. Pages still render it only when the block is opened, to keep startup fast.
+    - Pages: equation numbers and references inside details blocks continue correctly; blocks that are open from the start are now typeset.
     - Decks and pages start even if MathJax fails to load or render. The error is reported in the browser console, which also shows how long MathJax took to load and to render.
     - Formula speech follows the language of the deck (`lang`), or the browser's language if none is set, and supports all languages of MathJax (af, ca, da, de, en, es, fr, hi, it, ko, nb, nn, sv). Previously regional variants like `de-DE` got English.
     - Switching on accessibility mode during a presentation also enables Braille output, as opening with `?a11y` does.
