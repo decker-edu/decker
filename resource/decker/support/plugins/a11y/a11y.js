@@ -1,4 +1,5 @@
 import { modifyMedia, restoreMedia } from "../../js/media-a11y.js";
+import { setMathA11y } from "../../js/mathjax.js";
 
 let Reveal;
 
@@ -113,11 +114,7 @@ function toggleAccessibility() {
     for (const audio of audios) {
       modifyMedia(audio);
     }
-    if (window.MathJax) {
-      window.MathJax.startup.document.menu.options.settings.enrich = true;
-      window.MathJax.startup.document.menu.setEnrichment(true);
-      window.MathJax.startup.document.options.enableMenu = true;
-    }
+    setMathA11y(true);
     window.Decker.addURLSearchParameter("a11y");
   } else {
     pluginButton.ariaPressed = false;
@@ -131,11 +128,7 @@ function toggleAccessibility() {
     for (const audio of audios) {
       restoreMedia(audio);
     }
-    if (window.MathJax) {
-      window.MathJax.startup.document.menu.options.settings.enrich = false;
-      window.MathJax.startup.document.menu.setEnrichment(false);
-      window.MathJax.startup.document.options.enableMenu = false;
-    }
+    setMathA11y(false);
     window.Decker.removeURLSearchParameter("a11y");
   }
 }

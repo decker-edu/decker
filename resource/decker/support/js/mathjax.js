@@ -122,13 +122,13 @@ function configureMathJax() {
         settings: {
           enrich: a11y, // true to enable semantic-enrichment
           collapsible: false, // true to enable collapsible math
-          speech: a11y, // true to enable speech generation
+          speech: false, // off even with ?a11y: voice equations only once the user enables speech
           braille: a11y, // true to enable Braille generation
           assistiveMml: false // true if hidden assistive MathML should be generated for screen readers
         }
       },
       a11y: {
-        speech: a11y, // true to enable speech generation
+        speech: false, // see menuOptions.settings.speech
         braille: a11y // true to enable Braille generation
       },
       sre: {
@@ -185,4 +185,16 @@ export function startMathJax(extraOptions = {}) {
     };
     loadMathJax().catch(fail("MathJax loading failed:"));
   });
+}
+
+// Switch MathJax's accessibility features at runtime: menu and semantic
+// enrichment. Speech is deliberately not switched on, so equations are only
+// voiced once the user enables speech. Setting the menu's variable keeps the
+// setting and its menu checkbox in sync.
+export function setMathA11y(on) {
+  const doc = window.MathJax?.startup?.document;
+  const menu = doc?.menu;
+  if (!menu) return; // MathJax not loaded (yet), or failed
+  doc.options.enableMenu = on;
+  menu.menu.pool.lookup("enrich")?.setValue(on);
 }
