@@ -8,12 +8,13 @@ function initializeDecker(metaUrl) {
   // module should be imported by every script that needs access. For now, this is a
   // global variable.
 
-  // We need to fetch this asynchronously because code following this function needs
-  // access to the global Decker variable.
-  let req = new XMLHttpRequest();
-  req.open("GET", metaUrl, false /* fetch synchronously */);
-  req.send();
-  let meta = JSON.parse(req.responseText);
+  // We need to fetch this synchronously because code following this function
+  // needs access to the global Decker variable.
+  const meta = loadMeta(metaUrl);
+
+  // Predicates that all must return true for a requested reload to actually be
+  // performed.
+  const reloadInhibitors = [];
 
   window.Decker = {
     // The Decker meta data as passed in from the template.
@@ -42,15 +43,6 @@ function initializeDecker(metaUrl) {
         return true;
       }
 
-      // Main process
-      if (
-        typeof process !== "undefined" &&
-        typeof process.versions === "object" &&
-        !!process.versions.electron
-      ) {
-        return true;
-      }
-
       // Detect the user agent when the `nodeIntegration` option is set to true
       if (
         typeof navigator === "object" &&
@@ -63,8 +55,6 @@ function initializeDecker(metaUrl) {
       return false;
     },
 
-    // List of predicates that all must return true for a requested reload to
-    // actually be performed.
     // Adds a reload inhibitor.
     addReloadInhibitor: (predicate) => {
       reloadInhibitors.push(predicate);
@@ -72,10 +62,8 @@ function initializeDecker(metaUrl) {
 
     // Removes a reload inhibitor.
     removeReloadInhibitor: (predicate) => {
-      reloadInhibitors.splice(
-        reloadInhibitors.find((p) => p === predicate),
-        1
-      );
+      const index = reloadInhibitors.indexOf(predicate);
+      if (index !== -1) reloadInhibitors.splice(index, 1);
     },
 
     tripleClick: (callback) => {
@@ -115,10 +103,9 @@ function initializeDecker(metaUrl) {
 
   // Finally, opens a web socket connection and listens to reload requests from the server.
   // If all of the registered inhibitors return true, the reload is performed.
-  let reloadInhibitors = [];
   window.addEventListener("load", () => {
-    if (location.hostname == "localhost" || location.hostname == "0.0.0.0") {
-      var source = new EventSource("/reload");
+    if (LOCAL_HOSTS.includes(location.hostname)) {
+      const source = new EventSource("/reload");
       // Meta data booleans may arrive as strings.
       const banner = String(meta["compiling-banner"]) !== "false";
       source.onmessage = function (event) {
@@ -127,8 +114,7 @@ function initializeDecker(metaUrl) {
         } else if (event.data.startsWith("reload!")) {
           hideCompilingBanner();
           console.log("Reload requested.");
-          let reload = reloadInhibitors.reduce((a, p) => a && p(), true);
-          if (reload) {
+          if (reloadInhibitors.every((p) => p())) {
             console.log("Reload authorized.");
             window.location.reload();
           } else {
@@ -138,4 +124,23 @@ function initializeDecker(metaUrl) {
       };
     }
   });
+}
+
+// Host names of the local development server, which sends reload requests
+const LOCAL_HOSTS = ["localhost", "0.0.0.0", "127.0.0.1", "[::1]"];
+
+// Loads the meta data synchronously. On failure, logs an error and returns
+// empty meta data, such that the global Decker object still exists.
+function loadMeta(metaUrl) {
+  try {
+    const req = new XMLHttpRequest();
+    req.open("GET", metaUrl, false /* fetch synchronously */);
+    req.send();
+    if (req.status !== 200 && req.status !== 0)
+      throw new Error(`HTTP status ${req.status}`);
+    return JSON.parse(req.responseText);
+  } catch (error) {
+    console.error(`Decker: cannot load meta data from ${metaUrl}:`, error);
+    return {};
+  }
 }
