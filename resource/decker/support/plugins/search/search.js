@@ -19,9 +19,11 @@ const lang_de = {
   close: "Suchdialog schließen",
   searchinputfield:
     "In den Folien suchen. Eingabe drücken, um Suche zu starten.",
+  match: "Treffer",
   of: "von",
-  matches: "Übereinstimmungen",
-  noMatches: "Keine Übereinstimmungen",
+  matches: "Treffer",
+  noMatches: "Keine Treffer",
+  shortcut: "Suche",
 };
 
 const lang_en = {
@@ -31,12 +33,54 @@ const lang_en = {
   nextResult: "Next match",
   close: "Close search dialog",
   searchinputfield: "Search in slides",
+  match: "Match",
   of: "of",
-  matches: "Matches",
-  noMatches: "No Matches",
+  matches: "matches",
+  noMatches: "No matches",
+  shortcut: "Search",
 };
 
 const l10n = Decker.uiLanguage() === "de" ? lang_de : lang_en;
+
+// names of the CSS highlights for all matches and for the current one
+// (styled in deck.css)
+const HIGHLIGHT = "search-plugin-highlight";
+const HIGHLIGHT_CURRENT = "search-plugin-current";
+
+// pause in typing (ms) after which the input is searched
+const SEARCH_DELAY = 300;
+
+// order of slide positions { h, v }
+function compareSlides(a, b) {
+  return a.h - b.h || (a.v ?? 0) - (b.v ?? 0);
+}
+
+// text that is not shown on the slide: not searched
+const HIDDEN_TEXT =
+  "aside.notes, script, style, template, .sr-only, .fa-sr-only, mjx-assistive-mml";
+
+// escape characters with special meaning in regular expressions
+function escapeRegExp(string) {
+  return string.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+// the input as a phrase: case-insensitive, any whitespace between words
+function searchRegExp(input) {
+  const words = input.split(/\s+/).map(escapeRegExp);
+  return new RegExp(words.join("\\s+"), "giu");
+}
+
+// index of the fragment that has to be shown for a node to be visible
+// (the largest one of the fragments it is in), undefined if none
+function fragmentIndex(node, slide) {
+  let index;
+  for (let el = node.parentElement; el && el !== slide; el = el.parentElement) {
+    if (el.classList.contains("fragment") && el.dataset.fragmentIndex) {
+      index = Math.max(index ?? -1, Number(el.dataset.fragmentIndex));
+    }
+  }
+  return index;
+}
 
 const Plugin = () => {
   let deck;
@@ -49,19 +93,24 @@ const Plugin = () => {
   let amountSpan;
   let amountLabel;
 
-  let matchedSlides;
-  let matchIndex;
-  let searchboxDirty;
-  let searchString;
+  // matches in slide order: { h, v, f, range }, f: fragment to show
+  // (undefined: none), range: the matching text
+  let matches = null;
+  // index of the current match (-1: none, e.g. after navigating elsewhere)
+  let current = -1;
+  // input of the current search (null: no search)
+  let searchString = null;
+  // pending search while typing
+  let searchTimer;
 
   function createDialog() {
     searchElement = document.createElement("div");
     searchElement.id = "searchbox";
     searchElement.innerHTML = `<div>
       <label id="searchinputlabel" for="searchinput">${l10n.searchinslides}</label>
-      <div role="search" id="searchrow" style="display:flex; align-items:center; gap:0.5em;">
+      <div role="search" id="searchrow">
         <i class="fa-button fas fa-search"></i>
-        <input type="search" id="searchinput"></input>
+        <input type="search" id="searchinput">
         <span id="searchamount">0 / 0</span>
         <span id="searchlabel" aria-live="polite">${l10n.noMatches}</span>
         <button id="searchprev" class="fas fa-chevron-up" title="${l10n.prevResult}" aria-label="${l10n.prevResult}"></button>
@@ -95,44 +144,37 @@ const Plugin = () => {
       deck.getPlugin("ui-anchors").placeButton(searchElement, "TOP_LEFT");
     }
 
-    searchInput.addEventListener(
-      "keyup",
-      function (event) {
-        const input = searchInput.value.trim().toLowerCase();
-        if (event.key === "Enter") {
-          event.preventDefault();
-          // do new search
-          if (searchboxDirty) {
-            if (input === "") {
-              clearSearch();
-            } else {
-              doSearch(input);
-              matchIndex = -1;
-              searchboxDirty = false;
-              searchString = input;
-              nextResult();
-            }
-          }
-          // enter: next result; shift+enter: previous result
-          else {
-            if (event.shiftKey) previousResult();
-            else nextResult();
-          }
-        } else if (input !== searchString) {
-          searchboxDirty = true;
-          clearSearch();
-        }
-      },
-      false
-    );
+    // any change of the input (typing, pasting, clear button):
+    // search after a pause in typing, clear right away if empty
+    searchInput.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      const input = searchInput.value.trim();
+      if (input === "") clearSearch();
+      else if (input !== searchString) {
+        searchTimer = setTimeout(() => startSearch(input), SEARCH_DELAY);
+      }
+    });
 
-    searchElement.addEventListener(
-      "keyup",
-      function (event) {
-        if (event.key === "Escape") closeSearch();
-      },
-      false
-    );
+    // Enter: search now (if changed), otherwise next result;
+    // Shift+Enter: previous result
+    searchInput.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      const input = searchInput.value.trim();
+      if (input !== searchString) startSearch(input);
+      else if (event.shiftKey) previousResult();
+      else nextResult();
+    });
+
+    // Escape closes the dialog (also with focus on its buttons,
+    // where Reveal would otherwise toggle the overview)
+    searchElement.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeSearch();
+      }
+    });
 
     closeSearch();
   }
@@ -146,6 +188,10 @@ const Plugin = () => {
 
   function closeSearch() {
     if (!searchElement) createDialog();
+    // keep the focus on the page, not on the hidden dialog
+    if (searchElement.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     searchElement.style.display = "none";
     clearSearch();
   }
@@ -169,14 +215,28 @@ const Plugin = () => {
   }
 
   /**
-   * Update text of labels when matches were found and enable next and prev buttons.
+   * Update labels and the highlight of the current match, which is dropped
+   * when navigating to another slide; enable next and prev buttons.
    */
-  function updateLabels(matchIndex) {
+  function updateCurrent() {
+    if (!matches?.length) return;
+    const n = matches.length;
+    if (current >= 0 && compareSlides(matches[current], deck.getIndices())) {
+      current = -1;
+    }
+
+    if (current >= 0) {
+      const highlight = new Highlight(matches[current].range);
+      highlight.priority = 1;
+      CSS.highlights.set(HIGHLIGHT_CURRENT, highlight);
+      amountSpan.innerText = `${current + 1} / ${n}`;
+      amountLabel.innerText = `${l10n.match} ${current + 1} ${l10n.of} ${n}`;
+    } else {
+      CSS.highlights.delete(HIGHLIGHT_CURRENT);
+      amountSpan.innerText = `– / ${n}`;
+      amountLabel.innerText = `${n} ${l10n.matches}`;
+    }
     enableButtons();
-    amountSpan.innerText = `${matchIndex + 1} / ${matchedSlides.length}`;
-    amountLabel.innerText = `${matchIndex + 1}. ${l10n.of} ${
-      matchedSlides.length
-    } ${l10n.matches}`;
   }
 
   function disableButtons() {
@@ -189,84 +249,101 @@ const Plugin = () => {
     searchNext.removeAttribute("aria-disabled");
   }
 
-  function nextResult() {
-    if (matchedSlides && matchedSlides.length > 0) {
-      matchIndex = (matchIndex + 1) % matchedSlides.length;
-      deck.slide(matchedSlides[matchIndex].h, matchedSlides[matchIndex].v);
-      updateLabels(matchIndex);
-    } else {
-      setLabelToNoMatches();
-    }
+  // make match i the current one: go to its slide and show its fragment
+  // (on the same slide, fragments already shown stay visible)
+  function showMatch(i) {
+    current = i;
+    const { h, v, f } = matches[i];
+    const here = deck.getIndices();
+    const fragment =
+      compareSlides(matches[i], here) === 0 && here.f !== undefined
+        ? Math.max(f ?? -1, here.f)
+        : f;
+    deck.slide(h, v, fragment);
+    updateCurrent();
   }
 
+  // next match: after the current one, or the first one from the
+  // current slide on (wraps around)
+  function nextResult() {
+    if (!matches?.length) return setLabelToNoMatches();
+    const here = deck.getIndices();
+    const i =
+      current >= 0
+        ? current + 1
+        : matches.findIndex((m) => compareSlides(m, here) >= 0);
+    showMatch(i < 0 || i >= matches.length ? 0 : i);
+  }
+
+  // previous match: before the current one, or the last one up to the
+  // current slide (wraps around)
   function previousResult() {
-    if (matchedSlides && matchedSlides.length > 0) {
-      matchIndex =
-        (matchIndex - 1 + matchedSlides.length) % matchedSlides.length;
-      deck.slide(matchedSlides[matchIndex].h, matchedSlides[matchIndex].v);
-      updateLabels(matchIndex);
-    } else {
-      setLabelToNoMatches();
-    }
+    if (!matches?.length) return setLabelToNoMatches();
+    const here = deck.getIndices();
+    const i =
+      current >= 0
+        ? current - 1
+        : matches.findLastIndex((m) => compareSlides(m, here) <= 0);
+    showMatch(i < 0 ? matches.length - 1 : i);
+  }
+
+  // search the input, go to the first match from the current slide on
+  function startSearch(input) {
+    clearSearch();
+    if (input === "") return;
+    doSearch(input);
+    searchString = input;
+    nextResult();
   }
 
   function clearSearch() {
-    CSS.highlights.clear();
+    clearTimeout(searchTimer);
+    CSS.highlights.delete(HIGHLIGHT);
+    CSS.highlights.delete(HIGHLIGHT_CURRENT);
     setLabelToNoMatches();
-    disableButtons();
-    matchedSlides = null;
-    matchIndex = -1;
+    matches = null;
+    current = -1;
+    searchString = null;
   }
 
   function doSearch(input) {
     if (!input) return;
 
     // clear previous search results
-    CSS.highlights.clear();
-    matchIndex = -1;
-    matchedSlides = [];
+    CSS.highlights.delete(HIGHLIGHT);
+    CSS.highlights.delete(HIGHLIGHT_CURRENT);
+    matches = [];
+    current = -1;
+    const regex = searchRegExp(input);
 
-    // setup regular expression
-    const regex = new RegExp(
-      "(" +
-        input.replace(/^[^\w]+|[^\w]+$/g, "").replace(/[^\w'-]+/g, "|") +
-        ")",
-      "ig"
-    );
-
-    // traverse all text nodes in slides container
+    // traverse the visible text nodes in slides container
     const highlights = new Highlight();
     const slides = deck.getSlidesElement();
-    const treeWalker = document.createTreeWalker(slides, NodeFilter.SHOW_TEXT);
-    let node = treeWalker.nextNode();
-    while (node) {
-      const text = node.textContent.toLowerCase();
-      if (text) {
-        const matches = [...text.matchAll(regex)];
-        for (const match of matches) {
-          // which slide are we on?
-          const slide = node.parentElement.closest("section");
-          const slideIndex = deck.getIndices(slide);
+    const treeWalker = document.createTreeWalker(slides, NodeFilter.SHOW_TEXT, {
+      acceptNode: (node) =>
+        node.parentElement?.closest(HIDDEN_TEXT)
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+    });
+    for (let node = treeWalker.nextNode(); node; node = treeWalker.nextNode()) {
+      const slide = node.parentElement.closest("section");
+      if (!slide) continue;
 
-          // add slide to matchedSlides array
-          let alreadyAdded = false;
-          for (const idx of matchedSlides)
-            if (idx.h === slideIndex.h && idx.v === slideIndex.v)
-              alreadyAdded = true;
-          if (!alreadyAdded) matchedSlides.push(slideIndex);
-
-          // add matching range to highlights
-          const range = new Range();
-          range.setStart(node, match.index);
-          range.setEnd(node, match.index + match[0].length);
-          highlights.add(range);
-        }
+      const { h, v } = deck.getIndices(slide);
+      const f = fragmentIndex(node, slide);
+      for (const match of node.textContent.matchAll(regex)) {
+        const range = new Range();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        highlights.add(range);
+        matches.push({ h, v, f, range });
       }
-      node = treeWalker.nextNode();
     }
 
-    // highlight the found ranges
-    CSS.highlights.set("search-plugin-highlight", highlights);
+    // highlight the found ranges; matches in slide order, for navigation
+    // (stable sort: on each slide in document order)
+    CSS.highlights.set(HIGHLIGHT, highlights);
+    matches.sort(compareSlides);
   }
 
   return {
@@ -275,19 +352,23 @@ const Plugin = () => {
     init: (reveal) => {
       deck = reveal;
 
-      deck.registerKeyboardShortcut("CTRL + F", "Search");
-      document.addEventListener(
-        "keydown",
-        function (event) {
-          if (event.key == "f" && (event.ctrlKey || event.metaKey)) {
-            // If Handout Mode is active do a normal document search
-            if (deck.getPlugin("handout")?.isActive()) return;
-            event.preventDefault();
-            toggleSearch();
-          }
-        },
-        false
-      );
+      deck.registerKeyboardShortcut("CTRL + F", l10n.shortcut);
+      // keep the labels and the current match up to date
+      deck.on("slidechanged", updateCurrent);
+      // Ctrl/Cmd+F opens the search, or focuses it if already open
+      // (toLowerCase: also with Caps Lock)
+      document.addEventListener("keydown", (event) => {
+        if (
+          event.key.toLowerCase() === "f" &&
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey
+        ) {
+          // If Handout Mode is active do a normal document search
+          if (deck.getPlugin("handout")?.isActive()) return;
+          event.preventDefault();
+          openSearch();
+        }
+      });
     },
 
     open: openSearch,

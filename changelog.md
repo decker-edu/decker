@@ -60,6 +60,7 @@
     - Decks work with browser storage blocked; the last slide and progress are then not kept.
     - Toggling presenter mode no longer fails in print mode or without the navigation menu.
     - Zoom: **Esc** zooms out, and so does resizing the window. Clicks in text fields, buttons, editable code and on the active whiteboard never zoom.
+    - Search: the input is searched as a phrase, also with umlauts and special characters (`größe`, `c++`), and no longer in speaker notes or hidden screen-reader text. **Ctrl/Cmd+F** always opens the search, **Enter** after reopening or pasting searches again. The search runs while typing, starts at the current slide, steps through single matches (also inside fragments, which are then shown) and highlights the current one.
     - Whiteboard: while zoomed in, laser strokes, the eraser lasso and the lightsaber follow the pointer instead of appearing far off.
 
 - Feedback:

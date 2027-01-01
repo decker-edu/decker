@@ -425,3 +425,8 @@ textarea {
   background-color: #ff6;
   color: black;
 }
+/* the current match */
+::highlight(search-plugin-current) {
+  background-color: #ff9632;
+  color: black;
+}
