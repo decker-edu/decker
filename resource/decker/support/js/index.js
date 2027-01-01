@@ -1,260 +1,278 @@
+// Entry point, called by the index templates via <body onload="initIndexPage()">
 function initIndexPage() {
   insertAdditionalLinks();
   loadSources();
 }
 
-async function resourceExists(url) {
-  return fetch(url, { method: "HEAD" })
-    .then((r) => {
-      return r.status === 200;
-    })
-    .catch((_) => {
-      return false;
-    });
+// UI labels of the index page, by language
+const L10N = {
+  en: {
+    slideMode: "open in slide mode",
+    presenterMode: "open in presenter mode",
+    handoutMode: "open in handout mode",
+    a11yMode: "open in accessibility mode",
+    pdfExport: "export as PDF",
+    openDeck: (title) =>
+      `Open slide deck ${title}: Press Enter to choose view mode.`,
+    progressNew: "New slide deck.\n0% watched.\nClick to toggle\nbetween 100% and 0%.",
+    progress: (percent) =>
+      `${percent}% watched.\nClick to toggle\nbetween 100% and 0%.`,
+  },
+  de: {
+    slideMode: "In Folien-Modus öffnen",
+    presenterMode: "Im Präsentationsmodus öffnen",
+    handoutMode: "Im Handout-Modus öffnen",
+    a11yMode: "In barrierearmer Darstellung öffnen",
+    pdfExport: "Als PDF exportieren",
+    openDeck: (title) =>
+      `Foliensatz ${title} öffnen: Drücke Eingabe, um Betrachtungsmodus auszuwählen.`,
+    progressNew:
+      "Neuer Foliensatz.\n0% betrachtet.\nKlicken zum Wechseln\nzwischen 100% und 0%.",
+    progress: (percent) =>
+      `${percent}% betrachtet.\nKlicken zum Wechseln\nzwischen 100% und 0%.`,
+  },
+};
+
+function l10n() {
+  return L10N[Decker.uiLanguage()] || L10N.en;
 }
 
-async function setupModeLinks(container, url) {
-  // find title and subtitle
+// localStorage may be unavailable or throw (e.g., in sandboxed iframes)
+function storageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {}
+}
+
+function hasStorage() {
+  try {
+    return !!window.localStorage;
+  } catch {
+    return false;
+  }
+}
+
+async function resourceExists(url) {
+  try {
+    const response = await fetch(url, { method: "HEAD" });
+    return response.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+// URL without query and fragment, for comparing links
+function bareUrl(url) {
+  return url.origin + url.pathname;
+}
+
+// Finds the deck (from Decker.meta.decks) that the URL points to. Deck URLs are
+// relative to the project root, which is at projectPath relative to this page.
+function findDeck(url) {
+  const decks = Decker.meta.decks?.["by-title"] || [];
+  const root = new URL(
+    (Decker.meta.projectPath || ".").replace(/\/?$/, "/"),
+    location.href
+  );
+  const target = bareUrl(url);
+  return decks.find((deck) => bareUrl(new URL(deck.url, root)) === target);
+}
+
+function addModeLink(container, href, classes, label) {
+  const link = document.createElement("a");
+  link.href = href;
+  link.classList.add(...classes);
+  link.title = link.ariaLabel = label;
+  container.appendChild(link);
+  return link;
+}
+
+// Adds links for the other view modes (presenter, handout, a11y, pdf)
+function setupModeLinks(container, url) {
   const links = Decker.meta.index?.links || [];
-  let title = Decker.uiLanguage() === "de" ? "Unbekannter Title" : "unknown title";
-  let subtitle = undefined;
-  const decks = Decker.meta.decks["by-title"];
-  for (const deck of decks) {
-    if (url.href.endsWith(deck.url)) {
-      title = deck.title;
-      subtitle = deck.subtitle;
-    }
-  }
+  const labels = l10n();
 
-  // presenter mode
-  if (links.includes("presenter")) {
-    const presenterLink = document.createElement("a");
-    presenterLink.href = url.pathname + "?presenter";
-    presenterLink.classList.add("fas", "fa-chalkboard-teacher");
-    presenterLink.title = presenterLink.ariaLabel =
-      Decker.uiLanguage() === "de" ? "Im Präsentationsmodus öffnen" : "open in presenter mode";
-    container.appendChild(presenterLink);
-  }
+  if (links.includes("presenter"))
+    addModeLink(
+      container,
+      url.pathname + "?presenter",
+      ["fas", "fa-chalkboard-teacher"],
+      labels.presenterMode
+    );
 
-  // handout mode
-  if (links.includes("handout")) {
-    const handoutLink = document.createElement("a");
-    handoutLink.href = url.pathname + "?handout";
-    handoutLink.classList.add("handout-link");
-    handoutLink.title = handoutLink.ariaLabel =
-      Decker.uiLanguage() === "de" ? "Im Handout-Modus öffnen" : "open in handout mode";
-    container.appendChild(handoutLink);
-  }
+  if (links.includes("handout"))
+    addModeLink(
+      container,
+      url.pathname + "?handout",
+      ["handout-link"],
+      labels.handoutMode
+    );
 
-  // accessibility mode
-  if (links.includes("a11y")) {
-    const a11yLink = document.createElement("a");
-    a11yLink.href = url.pathname + "?a11y";
-    a11yLink.classList.add("fas", "fa-universal-access");
-    a11yLink.title = a11yLink.ariaLabel =
-      Decker.uiLanguage() === "de"
-        ? "In barrierearmer Darstellung öffnen"
-        : "open in accessibility mode";
-    container.appendChild(a11yLink);
-  }
+  if (links.includes("a11y"))
+    addModeLink(
+      container,
+      url.pathname + "?a11y",
+      ["fas", "fa-universal-access"],
+      labels.a11yMode
+    );
 
-  // pdf export
+  // disabled until the PDF is known to exist
   if (links.includes("pdf")) {
-    const pdf = url.pathname.replace(".html", ".pdf");
-    const pdfLink = document.createElement("a");
-    pdfLink.href = pdf;
-    pdfLink.classList.add("fas", "fa-file-pdf");
-    pdfLink.title = pdfLink.ariaLabel =
-      Decker.uiLanguage() === "de" ? "Als PDF exportieren" : "export as PDF";
-    container.appendChild(pdfLink);
-
+    const pdf = url.pathname.replace(/\.html$/, ".pdf");
+    const pdfLink = addModeLink(
+      container,
+      pdf,
+      ["fas", "fa-file-pdf"],
+      labels.pdfExport
+    );
     pdfLink.setAttribute("aria-disabled", true);
     resourceExists(pdf).then((pdfExists) => {
       pdfLink.setAttribute("aria-disabled", !pdfExists);
     });
-    // const pdfExists = await resourceExists(
-    //   url.pathname.replace(".html", ".pdf")
-    // );
-    // pdfLink.setAttribute("aria-disabled", !pdfExists);
   }
 }
 
-async function insertAdditionalLinks() {
+// Moves focus to the .icons container in the previous/next table row
+function focusIconsInRow(container, direction, event) {
+  const row = container.closest("tr");
+  const otherRow =
+    direction < 0 ? row?.previousElementSibling : row?.nextElementSibling;
+  const icons = otherRow?.querySelector(".icons");
+  if (icons) {
+    event.preventDefault();
+    event.stopPropagation();
+    icons.focus();
+  }
+}
+
+function setupKeyboardNavigation(container) {
+  for (const child of container.children) child.tabIndex = -1;
+  container.tabIndex = 0;
+
+  container.addEventListener("keydown", (event) => {
+    if (container.contains(document.activeElement)) {
+      const sibling =
+        event.code === "ArrowRight"
+          ? document.activeElement.nextElementSibling
+          : event.code === "ArrowLeft"
+          ? document.activeElement.previousElementSibling
+          : null;
+      if (sibling) {
+        event.preventDefault();
+        event.stopPropagation();
+        sibling.focus();
+      }
+    }
+    if (event.code === "ArrowDown") focusIconsInRow(container, 1, event);
+    if (event.code === "ArrowUp") focusIconsInRow(container, -1, event);
+  });
+
+  // Enter on the container makes its links focusable and focuses the first
+  container.addEventListener("keyup", (event) => {
+    if (event.target !== container) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      event.stopPropagation();
+      for (const child of container.children) child.tabIndex = 0;
+      container.removeAttribute("tabindex");
+      container.children[0].focus();
+    }
+  });
+
+  // leaving the container makes it a single tab stop again
+  container.addEventListener("focusout", (event) => {
+    if (container.contains(event.relatedTarget)) return;
+    container.tabIndex = 0;
+    for (const child of container.children) child.tabIndex = -1;
+  });
+}
+
+function insertAdditionalLinks() {
   const selector = Decker.meta.index?.selector || "a[href$='-deck.html']";
   const insert = Decker.meta.index?.progress?.insert || "after";
-  const links = document.querySelectorAll(selector);
+  const labels = l10n();
 
-  for (const link of links) {
-    // setup URL
-    let url = null;
+  for (const link of document.querySelectorAll(selector)) {
+    let url;
     try {
       url = new URL(link.href);
     } catch {
       continue;
     }
 
-    // tooltip for deck link
-    link.title = link.ariaLabel =
-      Decker.uiLanguage() === "de" ? "In Folien-Modus öffnen" : "open in slide mode";
+    // only decks of this project get mode links, progress, and navigation
+    const deck = findDeck(url);
+    if (!deck) continue;
 
-    // get title and subtitle
-    let title = Decker.uiLanguage() === "de" ? "Unbekannter Titel" : "Unknown Title";
-    let subtitle = undefined;
-    const decks = Decker.meta.decks["by-title"];
-    for (const deck of decks) {
-      if (link.href.endsWith(deck.url)) {
-        title = deck.title;
-        subtitle = deck.subtitle;
-      }
-    }
+    // tooltip for deck link
+    link.title = link.ariaLabel = labels.slideMode;
 
     // setup icon container
     let container = link.closest(".icons");
     if (!container) {
-      const container = document.createElement("div");
+      container = document.createElement("div");
       container.classList.add("icons");
-      if (insert === "replace") {
-        link.replaceWith(container);
-      } else if (insert == "before") {
-        link.before(container);
-      } else {
-        link.after(container);
-      }
+      if (insert === "replace") link.replaceWith(container);
+      else if (insert === "before") link.before(container);
+      else link.after(container);
     }
     container.prepend(link);
 
     // tooltip for icon container
-    container.title = container.ariaLabel =
-      Decker.uiLanguage() === "de"
-        ? `Foliensatz ${title}${
-            subtitle ? " - " + subtitle : ""
-          } öffnen: Drücke Eingabe, um Betrachtungsmodus auszuwählen.`
-        : `Open slide deck ${title}${
-            subtitle ? " - " + subtitle : ""
-          }: Press Enter to choose view mode.`;
+    const title = deck.title + (deck.subtitle ? " - " + deck.subtitle : "");
+    container.title = container.ariaLabel = labels.openDeck(title);
 
-    // generate mode links (presenter mode, handout mode, a11y mode, pdf mode)
-    await setupModeLinks(container, url);
-
-    // generate progress indicators
+    setupModeLinks(container, url);
     setupProgressIndicator(container, url);
-
-    // fix tabindex
-    for (const child of container.children) child.tabIndex = -1;
-    container.tabIndex = 0;
-
-    // Internal Navigation
-    container.addEventListener("keydown", (event) => {
-      if (container.contains(document.activeElement)) {
-        if (event.code === "ArrowRight") {
-          const next = document.activeElement.nextElementSibling;
-          if (next) {
-            event.preventDefault();
-            event.stopPropagation();
-            next.focus();
-          }
-        }
-        if (event.code === "ArrowLeft") {
-          const prev = document.activeElement.previousElementSibling;
-          if (prev) {
-            event.preventDefault();
-            event.stopPropagation();
-            prev.focus();
-          }
-        }
-      }
-      if (event.code === "ArrowDown") {
-        const containingRow = container.closest("tr");
-        const nextRow = containingRow.nextElementSibling;
-        if (nextRow) {
-          const nextIcons = nextRow.querySelector(".icons");
-          if (nextIcons) {
-            event.preventDefault();
-            event.stopPropagation();
-            nextIcons.focus();
-          }
-        }
-      }
-      if (event.code === "ArrowUp") {
-        const containingRow = container.closest("tr");
-        const prevRow = containingRow.previousElementSibling;
-        if (prevRow) {
-          const prevIcons = prevRow.querySelector(".icons");
-          if (prevIcons) {
-            event.preventDefault();
-            event.stopPropagation();
-            prevIcons.focus();
-          }
-        }
-      }
-    });
-    container.addEventListener("keyup", (event) => {
-      if (event.target !== container) return;
-      if (event.code === "Enter") {
-        event.preventDefault();
-        event.stopPropagation();
-        for (const child of container.children) {
-          child.setAttribute("tabindex", 0);
-        }
-        container.removeAttribute("tabindex");
-        container.children[0].focus();
-      }
-    });
-    container.addEventListener("focusout", (event) => {
-      if (container.contains(event.relatedTarget)) {
-        return;
-      } else {
-        container.setAttribute("tabindex", 0);
-        for (const child of container.children) {
-          child.setAttribute("tabindex", -1);
-        }
-      }
-    });
+    setupKeyboardNavigation(container);
   }
 }
 
+// Progress indicator, reads the percentage the decker plugin stores
 function setupProgressIndicator(container, url) {
-  if (!localStorage) return;
+  if (!hasStorage()) return;
   if (!Decker.meta.index?.progress) return;
 
   const progress = document.createElement("span");
   progress.classList.add("progress");
+  progress.setAttribute("role", "button");
   progress.key = url.pathname + "-percentage";
 
+  // percent < 0: deck not opened yet
   progress.setValue = function (percent) {
+    const labels = l10n();
     this.dataset.value = percent;
-    this.style = `--progress: ${percent}%`;
-    if (percent < 0)
-      this.title =
-        Decker.uiLanguage() === "de"
-          ? `Neuer Foliensatz.\n0% betrachtet.\nKlicken zum Wechseln\nzwischen 100% und 0%.`
-          : `New slide deck.\n0% watched.\nClick to toggle\nbetween 100% and 0%.`;
-    else
-      this.title =
-        Decker.uiLanguage() === "de"
-          ? `${percent}% betrachtet.\nKlicken zum Wechseln\nzwischen 100% und 0%.`
-          : `${percent}% watched.\nClick to toggle\nbetween 100% and 0%.`;
+    this.style.setProperty("--progress", `${percent}%`);
+    this.title = percent < 0 ? labels.progressNew : labels.progress(percent);
   };
 
   progress.update = function () {
-    let percent = localStorage.getItem(this.key) || -1;
-    percent = Number(percent);
-    if (isNaN(percent) || percent === Infinity || percent > 100) percent = 0;
+    let percent = Number(storageGet(this.key) ?? -1);
+    if (!Number.isFinite(percent) || percent > 100) percent = 0;
     this.setValue(percent);
   };
 
+  // toggles between 100% and 0%; a new deck goes to 0% (no longer "new")
   progress.toggle = function () {
-    const percent =
-      this.dataset.value < 0 ? 0 : this.dataset.value == 100 ? 0 : 100;
+    const value = Number(this.dataset.value);
+    const percent = value < 0 || value === 100 ? 0 : 100;
     this.setValue(percent);
-    localStorage.setItem(this.key, percent);
+    storageSet(this.key, percent);
   };
 
   progress.onclick = function () {
     this.toggle();
   };
   progress.onkeyup = function (event) {
-    if (event.code === "Enter") {
+    if (event.key === "Enter") {
       this.toggle();
       event.preventDefault();
       event.stopPropagation();
@@ -267,12 +285,17 @@ function setupProgressIndicator(container, url) {
 
 function updateProgressIndicators() {
   document.querySelectorAll(".progress").forEach((progress) => {
-    progress.update();
+    progress.update?.();
   });
 }
 
+// update when returning to this tab, and live while a deck is open in another
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) updateProgressIndicators();
+});
+window.addEventListener("storage", (event) => {
+  if (event.key === null || event.key.endsWith("-percentage"))
+    updateProgressIndicators();
 });
 
 /* Index Pages should be small enough that loading all sources at once
