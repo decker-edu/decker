@@ -1,35 +1,10 @@
-/**
- * @typedef { import('./core.controller.js').default } Chart
- * @typedef { import('../types/index.js').ChartEvent } ChartEvent
- * @typedef { import('../plugins/plugin.tooltip.js').default } Tooltip
- */
-/**
- * @callback filterCallback
- * @param {{plugin: object, options: object}} value
- * @param {number} [index]
- * @param {array} [array]
- * @param {object} [thisArg]
- * @return {boolean}
- */
+import type Chart from './core.controller.js';
+export type filterCallback = (value: {
+    plugin: object;
+    options: object;
+}, index?: number, array?: any[], thisArg?: object) => boolean;
 export default class PluginService {
-    _init: any[];
-    /**
-       * Calls enabled plugins for `chart` on the specified hook and with the given args.
-       * This method immediately returns as soon as a plugin explicitly returns false. The
-       * returned value can be used, for instance, to interrupt the current action.
-       * @param {Chart} chart - The chart instance for which plugins should be called.
-       * @param {string} hook - The name of the plugin method to call (e.g. 'beforeUpdate').
-       * @param {object} [args] - Extra arguments to apply to the hook call.
-     * @param {filterCallback} [filter] - Filtering function for limiting which plugins are notified
-       * @returns {boolean} false if any of the plugins return false, else returns true.
-       */
-    notify(chart: Chart, hook: string, args?: object, filter?: filterCallback): boolean;
-    /**
-       * @private
-       */
-    private _notify;
-    invalidate(): void;
-    _oldCache: {
+    _init: {
         plugin: any;
         options: any;
     }[];
@@ -37,25 +12,43 @@ export default class PluginService {
         plugin: any;
         options: any;
     }[];
+    _oldCache: {
+        plugin: any;
+        options: any;
+    }[];
+    constructor();
     /**
-       * @param {Chart} chart
-       * @private
+       * Calls enabled plugins for `chart` on the specified hook and with the given args.
+       * This method immediately returns as soon as a plugin explicitly returns false. The
+       * returned value can be used, for instance, to interrupt the current action.
+       * @param chart - The chart instance for which plugins should be called.
+       * @param hook - The name of the plugin method to call (e.g. 'beforeUpdate').
+       * @param [args] - Extra arguments to apply to the hook call.
+     * @param [filter] - Filtering function for limiting which plugins are notified
+       * @returns false if any of the plugins return false, else returns true.
        */
-    private _descriptors;
-    _createDescriptors(chart: any, all: any): {
+    notify(chart: Chart, hook: string, args?: object, filter?: filterCallback): boolean;
+    /**
+       * @internal
+       */
+    _notify(descriptors: {
+        plugin: any;
+        options: any;
+    }[], chart: Chart, hook: string, args?: any): boolean;
+    invalidate(): void;
+    /**
+       * @internal
+       */
+    _descriptors(chart: Chart): {
+        plugin: any;
+        options: any;
+    }[];
+    _createDescriptors(chart: Chart, all?: boolean): {
         plugin: any;
         options: any;
     }[];
     /**
-       * @param {Chart} chart
-       * @private
+       * @internal
        */
-    private _notifyStateChanges;
+    _notifyStateChanges(chart: Chart): void;
 }
-export type Chart = import('./core.controller.js').default;
-export type ChartEvent = import('../types/index.js').ChartEvent;
-export type Tooltip = any;
-export type filterCallback = (value: {
-    plugin: object;
-    options: object;
-}, index?: number, array?: any[], thisArg?: object) => boolean;

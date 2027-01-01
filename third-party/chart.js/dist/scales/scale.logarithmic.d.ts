@@ -12,13 +12,18 @@ export default class LogarithmicScale extends Scale {
     _startValue: number;
     _valueRange: number;
     parse(raw: any, index: any): number;
-    _zero: boolean;
     handleTickRangeOptions(): void;
     /**
        * @param {number} value
        * @return {string}
        */
     getLabelForValue(value: number): string;
+    /**
+     * A tick value in the space of `_startValue` and `_valueRange`, decades.
+     * @param {number} value
+     * @private
+     */
+    private _valueToAxis;
     getPixelForValue(value: any): number;
     getValueForPixel(pixel: any): number;
 }

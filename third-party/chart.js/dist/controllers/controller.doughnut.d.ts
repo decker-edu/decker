@@ -43,6 +43,11 @@ export default class DoughnutController extends DatasetController {
         label: any;
         value: string;
     };
+    /**
+     * An arc hidden by `chart.toggleDataVisibility` has no circumference.
+     * @protected
+     */
+    protected _isDataVisible(index: any): boolean;
     getMaxBorderWidth(arcs: any): number;
     getMaxOffset(arcs: any): number;
     /**

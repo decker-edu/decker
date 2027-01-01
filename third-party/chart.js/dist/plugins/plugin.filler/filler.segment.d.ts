@@ -12,13 +12,13 @@ export function _segments(line: any, target: any, property: any): ({
         start: number;
         end: number;
         loop: boolean;
-        style?: any;
+        style?: object;
     };
     target: {
         start: number;
         end: number;
         loop: boolean;
-        style?: any;
+        style?: object;
     };
     start: {
         [x: number]: any;

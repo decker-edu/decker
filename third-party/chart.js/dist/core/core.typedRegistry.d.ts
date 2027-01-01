@@ -1,33 +1,21 @@
-/**
- * @typedef {{id: string, defaults: any, overrides?: any, defaultRoutes: any}} IChartComponent
- */
-export default class TypedRegistry {
-    constructor(type: any, scope: any, override: any);
-    type: any;
-    scope: any;
-    override: any;
-    items: any;
-    isForType(type: any): boolean;
-    /**
-       * @param {IChartComponent} item
-       * @returns {string} The scope where items defaults were registered to.
-       */
-    register(item: IChartComponent): string;
-    /**
-       * @param {string} id
-       * @returns {object?}
-       */
-    get(id: string): object | null;
-    /**
-       * @param {IChartComponent} item
-       */
-    unregister(item: IChartComponent): void;
-}
-export type IChartComponent = {
+type IChartComponent = {
     id: string;
     defaults: any;
     overrides?: any;
     defaultRoutes: any;
 };
-import defaults from "./core.defaults.js";
-import { overrides } from "./core.defaults.js";
+export default class TypedRegistry {
+    type: any;
+    scope: any;
+    override: any;
+    items: any;
+    constructor(type: any, scope: string, override?: boolean);
+    isForType(type: any): boolean;
+    /**
+       * @returns The scope where items defaults were registered to.
+       */
+    register(item: IChartComponent): string;
+    get(id: string): object | null;
+    unregister(item: IChartComponent): void;
+}
+export {};

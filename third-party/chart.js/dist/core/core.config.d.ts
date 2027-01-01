@@ -1,10 +1,45 @@
 export function getIndexAxis(type: any, options: any): any;
-export function determineAxis(id: any, ...scaleOptions: any[]): any;
+/**
+ * Decides the axis of the scale `id`: the id when it is exactly `x`, `y` or
+ * `r`, then `axis`, `position`, the axis by which a dataset binds the id, and
+ * what the scale's type gives it (see `axisFromType`).
+ * @param {string} id
+ * @param {object} scaleOptions - the scale's options, its `type` included
+ * @param {string} [boundAxis] - the axis of the first dataset that names the id
+ */
+export function determineAxis(id: string, scaleOptions: object, boundAxis?: string): any;
 export default class Config {
     constructor(config: any);
     _config: any;
+    /**
+     * The record of each stored scale entry, see `splitScaleConfig`.
+     * @type {WeakMap<object, {implied: boolean}>}
+     */
+    _scaleRecords: WeakMap<any, {
+        implied: boolean;
+    }>;
+    /**
+     * The defaults each scale took at the last update, see `splitScaleConfig`.
+     * @type {object}
+     */
+    _scaleSources: object;
+    /**
+     * The derived object once it is read after an update, see `_derivedOptions`.
+     * @type {{scales: object} | undefined}
+     */
+    _derived: {
+        scales: object;
+    };
     _scopeCache: Map<any, any>;
     _resolverCache: Map<any, any>;
+    /**
+     * What the scales take from the defaults, `{scales: {[id]: object}}`: a
+     * clone built from the sources of the last update when it is first read.
+     * @type {{scales: object}}
+     */
+    get _derivedOptions(): {
+        scales: object;
+    };
     get platform(): any;
     set type(arg: any);
     get type(): any;

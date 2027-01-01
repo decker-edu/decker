@@ -25,6 +25,8 @@ export default class TimeScale extends Scale {
         round: any;
         isoWeekday: any;
     };
+    /** @type {number=} The value of a range that determineDataLimits had to pad */
+    _paddedValue: number | undefined;
     init(scaleOpts: any, opts?: {}): void;
     _adapter: DateAdapter;
     /**
@@ -51,6 +53,7 @@ export default class TimeScale extends Scale {
        * `minor` unit using the given scale time `options`.
        * Important: this method can return ticks outside the min and max range, it's the
        * responsibility of the calling code to clamp values if needed.
+       * @return {number[]} the timestamps in ascending order, without duplicates
        * @protected
        */
     protected _generate(): number[];

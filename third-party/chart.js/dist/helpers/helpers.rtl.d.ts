@@ -7,4 +7,4 @@ export interface RTLAdapter {
 }
 export declare function getRtlAdapter(rtl: boolean, rectX: number, width: number): RTLAdapter;
 export declare function overrideTextDirection(ctx: CanvasRenderingContext2D, direction: 'ltr' | 'rtl'): void;
-export declare function restoreTextDirection(ctx: CanvasRenderingContext2D, original?: [string, string]): void;
+export declare function restoreTextDirection(ctx: CanvasRenderingContext2D, _original?: [string, string]): void;

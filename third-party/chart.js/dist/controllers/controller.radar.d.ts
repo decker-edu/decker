@@ -1,19 +1,19 @@
+import DatasetController from '../core/core.datasetController.js';
+import type { AnyObject } from '../types/basic.js';
+import type { ChartMeta, UpdateMode } from '../types/index.js';
+import type PointElement from '../elements/element.point.js';
 export default class RadarController extends DatasetController {
     static id: string;
-    /**
-     * @type {any}
-     */
+    static defaults: any;
     static overrides: any;
-    /**
-       * @protected
-       */
-    protected getLabelAndValue(index: any): {
-        label: any;
+    protected getLabelAndValue(index: number): {
+        label: string;
         value: string;
     };
-    parseObjectData(meta: any, data: any, start: any, count: any): {
+    parseObjectData(meta: ChartMeta<'radar'>, data: AnyObject[], start: number, count: number): {
         r: unknown;
     }[];
-    update(mode: any): void;
+    update(mode: UpdateMode): void;
+    updateElements(points: PointElement[], start: number, count: number, mode: UpdateMode): void;
+    draw(): void;
 }
-import DatasetController from "../core/core.datasetController.js";

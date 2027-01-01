@@ -14,4 +14,4 @@ export declare function splineCurveMonotone(points: SplinePoint[], indexAxis?: '
 /**
  * @private
  */
-export declare function _updateBezierControlPoints(points: SplinePoint[], options: any, area: ChartArea, loop: boolean, indexAxis: 'x' | 'y'): void;
+export declare function _updateBezierControlPoints(points: SplinePoint[], options: any, area: ChartArea, loop: boolean, indexAxis: 'x' | 'y' | 'r'): void;

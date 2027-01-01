@@ -5,6 +5,6 @@ declare namespace _default {
         const enabled: boolean;
     }
     function beforeElementsUpdate(chart: any, args: any, options: any): void;
-    function destroy(chart: any): void;
+    function stop(chart: any): void;
 }
 export default _default;

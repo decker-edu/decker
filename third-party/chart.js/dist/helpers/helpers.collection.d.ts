@@ -21,7 +21,7 @@ export declare function _lookup<T>(table: T[], value: number, cmp: (value: numbe
  * @param last - lookup last index
  * @private
  */
-export declare const _lookupByKey: (table: Record<string, number>[], key: string, value: number, last?: boolean) => {
+export declare function _lookupByKey(table: Record<string, number>[], key: string, value: number, last?: boolean): {
     lo: number;
     hi: number;
 };
@@ -32,7 +32,7 @@ export declare const _lookupByKey: (table: Record<string, number>[], key: string
  * @param value - value to find
  * @private
  */
-export declare const _rlookupByKey: (table: Record<string, number>[], key: string, value: number) => {
+export declare function _rlookupByKey(table: Record<string, number>[], key: string, value: number): {
     lo: number;
     hi: number;
 };
@@ -54,7 +54,8 @@ export interface ArrayListener<T> {
 /**
  * Hooks the array methods that add or remove values ('push', pop', 'shift', 'splice',
  * 'unshift') and notify the listener AFTER the array has been altered. Listeners are
- * called on the '_onData*' callbacks (e.g. _onDataPush, etc.) with same arguments.
+ * called on the '_onData*' callbacks (e.g. _onDataPush). Splice listeners receive
+ * the effective start and delete count.
  */
 export declare function listenArrayEvents<T>(array: T[], listener: ArrayListener<T>): void;
 /**

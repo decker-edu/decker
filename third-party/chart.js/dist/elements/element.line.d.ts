@@ -1,87 +1,98 @@
-export default class LineElement extends Element<import("../types/basic.js").AnyObject, import("../types/basic.js").AnyObject> {
+import Element from '../core/core.element.js';
+import type Chart from '../core/core.controller.js';
+import type PointElementClass from './element.point.js';
+import type { Segment } from '../helpers/helpers.segment.js';
+import type { AnyObject } from '../types/basic.js';
+import type { ChartArea, LineOptions, LineProps } from '../types/index.js';
+export type PointElement = PointElementClass;
+export type PathParams = {
+    /** move to starting point (vs line to it) */
+    move?: boolean;
+    /** path the segment from end to start */
+    reverse?: boolean;
+    /** limit segment to points starting from `start` index */
+    start?: number;
+    /** limit segment to points ending at `start` + `count` index */
+    end?: number;
+};
+export default class LineElement<T extends LineProps = LineProps, O extends LineOptions = LineOptions> extends Element<T, O> {
     static id: string;
-    /**
-     * @type {any}
-     */
     static defaults: any;
+    static defaultRoutes: any;
     static descriptors: {
         _scriptable: boolean;
-        _indexable: (name: any) => boolean;
+        _indexable: (name: string) => boolean;
     };
-    constructor(cfg: any);
+    /** @internal */
     animated: boolean;
-    options: any;
-    _chart: any;
-    _loop: any;
-    _fullLoop: any;
-    _path: any;
-    _points: any;
-    _segments: import("../helpers/helpers.segment.js").Segment[];
+    options: O;
+    /** @internal */
+    _chart: Chart;
+    /** @internal */
+    _loop: boolean;
+    /** @internal */
+    _fullLoop: boolean;
+    /** @internal */
+    _path: Path2D;
+    /** @internal */
+    _points: PointElement[];
+    /** @internal */
+    _segments: Segment[];
+    /** @internal */
     _decimated: boolean;
+    /** @internal */
     _pointsUpdated: boolean;
-    _datasetIndex: any;
-    updateControlPoints(chartArea: any, indexAxis: any): void;
-    set points(arg: any);
-    get points(): any;
-    get segments(): import("../helpers/helpers.segment.js").Segment[];
+    /** @internal */
+    _datasetIndex: number;
+    constructor(cfg?: AnyObject);
+    updateControlPoints(chartArea: ChartArea, indexAxis?: 'x' | 'y' | 'r'): void;
+    set points(points: PointElement[]);
+    get points(): PointElement[];
+    get segments(): Segment[];
     /**
        * First non-skipped point on this line
-       * @returns {PointElement|undefined}
        */
     first(): PointElement | undefined;
     /**
        * Last non-skipped point on this line
-       * @returns {PointElement|undefined}
        */
     last(): PointElement | undefined;
     /**
        * Interpolate a point in this line at the same value on `property` as
        * the reference `point` provided
-       * @param {PointElement} point - the reference point
-       * @param {string} property - the property to match on
-       * @returns {PointElement|undefined}
+       * @param point - the reference point
+       * @param property - the property to match on
        */
-    interpolate(point: PointElement, property: string): PointElement | undefined;
+    interpolate(point: PointElement, property: string): PointElement | PointElement[] | undefined;
     /**
        * Append a segment of this line to current path.
-       * @param {CanvasRenderingContext2D} ctx
-       * @param {object} segment
-       * @param {number} segment.start - start index of the segment, referring the points array
-       * @param {number} segment.end - end index of the segment, referring the points array
-       * @param {boolean} segment.loop - indicates that the segment is a loop
-       * @param {object} params
-       * @param {boolean} params.move - move to starting point (vs line to it)
-       * @param {boolean} params.reverse - path the segment from end to start
-       * @param {number} params.start - limit segment to points starting from `start` index
-       * @param {number} params.end - limit segment to points ending at `start` + `count` index
-       * @returns {undefined|boolean} - true if the segment is a full loop (path should be closed)
+       * @param ctx
+       * @param segment
+       * @param segment.start - start index of the segment, referring the points array
+       * @param segment.end - end index of the segment, referring the points array
+       * @param segment.loop - indicates that the segment is a loop
+       * @param [params]
+       * @returns true if the segment is a full loop (path should be closed)
        */
     pathSegment(ctx: CanvasRenderingContext2D, segment: {
         start: number;
         end: number;
         loop: boolean;
-    }, params: {
-        move: boolean;
-        reverse: boolean;
-        start: number;
-        end: number;
-    }): undefined | boolean;
+    }, params?: PathParams): undefined | boolean;
     /**
        * Append all segments of this line to current path.
-       * @param {CanvasRenderingContext2D|Path2D} ctx
-       * @param {number} [start]
-       * @param {number} [count]
-       * @returns {undefined|boolean} - true if line is a full loop (path should be closed)
+       * @param ctx
+       * @param [start]
+       * @param [count]
+       * @returns true if line is a full loop (path should be closed)
        */
     path(ctx: CanvasRenderingContext2D | Path2D, start?: number, count?: number): undefined | boolean;
     /**
        * Draw
-       * @param {CanvasRenderingContext2D} ctx
-       * @param {object} chartArea
-       * @param {number} [start]
-       * @param {number} [count]
+       * @param ctx
+       * @param chartArea
+       * @param [start]
+       * @param [count]
        */
-    draw(ctx: CanvasRenderingContext2D, chartArea: object, start?: number, count?: number): void;
+    draw(ctx: CanvasRenderingContext2D, _chartArea: object, start?: number, count?: number): void;
 }
-export type PointElement = import('./element.point.js').default;
-import Element from "../core/core.element.js";

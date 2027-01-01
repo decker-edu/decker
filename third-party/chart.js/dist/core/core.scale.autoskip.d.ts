@@ -17,3 +17,9 @@ export type Tick = {
     major?: boolean;
     $context?: any;
 };
+export type ValueRange = {
+    _startValue?: number;
+    _valueRange?: number;
+    _length: number;
+    _valueToAxis?: (value: number | string) => number;
+};

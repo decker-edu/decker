@@ -7,8 +7,10 @@ export default class CategoryScale extends Scale {
     /** @type {number} */
     _startValue: number;
     _valueRange: number;
-    _addedLabels: any[];
+    /** @type {any[]} */
+    _labels: any[];
     init(scaleOptions: any): void;
+    getLabels(): any[];
     parse(raw: any, index: any): number;
     buildTicks(): {
         value: any;

@@ -22,12 +22,14 @@ declare class Chart {
     _aspectRatio: any;
     _layers: any[];
     _metasets: any[];
+    _metasetByDataset: Map<any, any>;
     _stacks: any;
     boxes: any[];
     currentDevicePixelRatio: any;
     chartArea: any;
     _active: any[];
-    _lastEvent: import("../types/index.js").ChartEvent;
+    _activeSetByCode: boolean;
+    _lastEvent: import("./core.interaction.js").ChartEvent;
     _listeners: {};
     /** @type {?{attach?: function, detach?: function, resize?: function}} */
     _responsiveListeners: {
@@ -40,13 +42,18 @@ declare class Chart {
     _plugins: PluginService;
     $proxies: {};
     _hiddenIndices: {};
+    /** @private */
+    private _animationDate;
     attached: boolean;
     _animationsDisabled: boolean;
     $context: {
         chart: Chart;
         type: string;
     };
-    _doResize: (mode?: any) => number;
+    _doResize: {
+        (mode?: any): number;
+        cancel(): void;
+    };
     _dataChanges: any[];
     get aspectRatio(): any;
     set data(arg: any);
@@ -96,6 +103,26 @@ declare class Chart {
     reset(): void;
     update(mode: any): void;
     _minPadding: number;
+    /**
+     * Drops the hidden and removed data from the active elements before the datasets update, so
+     * the update resolves their normal options. Their hover style ends without the
+     * un-hover animation: the update animates them in its own mode, such as 'hide'.
+     * @private
+     */
+    private _deactivateHidden;
+    /**
+     * In hover mode 'dataset', ends the active state of the dataset elements whose
+     * items were all dropped. A dataset with an item still active keeps its hover style.
+     * @param {Set<number>} dropped - indices of the datasets that lost active items
+     * @param {import('../types/index.js').ActiveElement[]} active - the items kept
+     * @private
+     */
+    private _deactivateDatasetElements;
+    /**
+     * Replays the last event from before the update, or sets the hover styles on the active elements.
+     * @private
+     */
+    private _replayActive;
     /**
      * @private
      */
@@ -180,6 +207,11 @@ declare class Chart {
        * @private
        */
     private _destroyDatasetMeta;
+    /**
+     * Adds the chart to the animator. `_stop` removes it, along with these listeners.
+     * @private
+     */
+    private _listenAnimations;
     _stop(): void;
     destroy(): void;
     toBase64Image(...args: any[]): any;
@@ -230,6 +262,21 @@ declare class Chart {
        * @private
        */
     private _updateHoverStyles;
+    /**
+     * Returns a test of whether an active item may stay active: its dataset is visible, and
+     * its data item still exists and is not hidden. The dataset is checked once for each run of its items.
+     * @returns {(item: {datasetIndex: number, index: number}) => boolean}
+     * @private
+     */
+    private _activeFilter;
+    /**
+     * Leaves out the items whose dataset or data item is hidden, or whose data item was removed:
+     * hidden data cannot be active. The tooltip uses it for the elements set by code.
+     * @param {import('../types/index.js').ActiveElement[]} items
+     * @returns {import('../types/index.js').ActiveElement[]}
+     * @private
+     */
+    private _filterActive;
     /**
        * @private
        */

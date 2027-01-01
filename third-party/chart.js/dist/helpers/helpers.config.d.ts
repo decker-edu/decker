@@ -17,11 +17,11 @@ export declare function _createResolver<T extends AnyObject[] = AnyObject[], R e
  * Returns an Proxy for resolving option values with context.
  * @param proxy - The Proxy returned by `_createResolver`
  * @param context - Context object for scriptable/indexable options
- * @param subProxy - The proxy provided for scriptable options
+ * @param subProxy - The proxy, with context, provided for scriptable options
  * @param descriptorDefaults - Defaults for descriptors
  * @private
  */
-export declare function _attachContext<T extends AnyObject[] = AnyObject[], R extends AnyObject[] = T>(proxy: ResolverProxy<T, R>, context: AnyObject, subProxy?: ResolverProxy<T, R>, descriptorDefaults?: DescriptorDefaults): ContextProxy<T, R>;
+export declare function _attachContext<T extends AnyObject[] = AnyObject[], R extends AnyObject[] = T>(proxy: ResolverProxy<T, R>, context: AnyObject, subProxy?: ContextProxy<T, R>, descriptorDefaults?: DescriptorDefaults): ContextProxy<T, R>;
 /**
  * @private
  */

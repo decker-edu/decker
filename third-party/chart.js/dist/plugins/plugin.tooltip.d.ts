@@ -21,6 +21,7 @@ export class Tooltip extends Element<import("../types/basic.js").AnyObject, impo
     constructor(config: any);
     opacity: number;
     _active: any[];
+    _activeSetByCode: boolean;
     _eventPosition: any;
     _size: {
         width: number;
@@ -29,7 +30,7 @@ export class Tooltip extends Element<import("../types/basic.js").AnyObject, impo
     _cachedAnimations: Readonly<Animations>;
     _tooltipItems: any[];
     $animations: any;
-    $context: any;
+    $context: import("../types/basic.js").AnyObject;
     chart: any;
     options: any;
     dataPoints: {
@@ -107,6 +108,12 @@ export class Tooltip extends Element<import("../types/basic.js").AnyObject, impo
     _willRender(): boolean;
     draw(ctx: any): void;
     /**
+     * Drops the active elements whose data is hidden or no longer exists, after the chart
+     * updated its datasets, as the chart does with its own. The tooltip hides when none is left.
+     * @private
+     */
+    private _dropHiddenActive;
+    /**
        * Get active elements in the tooltip
        * @returns {Array} Array of elements that are active in the tooltip
        */
@@ -151,6 +158,7 @@ declare namespace _default {
     export { positioners };
     export function afterInit(chart: any, _args: any, options: any): void;
     export function beforeUpdate(chart: any, _args: any, options: any): void;
+    export function afterUpdate(chart: any): void;
     export function reset(chart: any, _args: any, options: any): void;
     export function afterDraw(chart: any): void;
     export function afterEvent(chart: any, args: any): void;

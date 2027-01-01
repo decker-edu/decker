@@ -141,7 +141,37 @@ export declare const defined: (value: unknown) => boolean;
 export declare const isFunction: (value: unknown) => value is (...args: any[]) => any;
 export declare const setsEqual: <T>(a: Set<T>, b: Set<T>) => boolean;
 /**
+ * Whether the event is a click: `click`, `contextmenu`, or a `mouseup` (also
+ * mapped from `touchend` and `pointerup`). With `events`, a `mouseup` counts
+ * only when `click` is not listened to, so one press is not two clicks.
  * @param e - The event
+ * @param events - The events that are listened to
  * @private
  */
-export declare function _isClickEvent(e: ChartEvent): boolean;
+export declare function _isClickEvent(e: ChartEvent, events?: string[]): boolean;
+/**
+ * Whether an event makes the active elements the pointer's, so they end outside the chart
+ * area: a pointer event in the chart area, or a replayed one that changes them. A replay that
+ * changes nothing, or an event outside the chart area, leaves elements set by code as they are.
+ * The chart and the tooltip both decide by it, so they keep or end the same elements.
+ * @param inChartArea - the event is in the chart area
+ * @param replay - the event is replayed by `update()`
+ * @param changed - the event changed the active elements
+ * @private
+ */
+export declare function _pointerOwnsActive(inChartArea: boolean, replay: boolean, changed: boolean): boolean;
+/**
+ * Whether `key` is an own property of `object`, also for an object without a
+ * prototype.
+ * @private
+ */
+export declare function _hasOwn(object: object, key: PropertyKey): boolean;
+/**
+ * Whether a scale is radial: it has a `getPointPositionForValue` method,
+ * whatever class it extends.
+ * @param scale - A scale, or the prototype of a scale class
+ * @private
+ */
+export declare function _isRadialScale(scale: {
+    getPointPositionForValue?: unknown;
+} | undefined): boolean;

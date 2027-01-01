@@ -1,7 +1,7 @@
 /*!
- * Chart.js v4.5.0
+ * Chart.js v4.6.5
  * https://www.chartjs.org
- * (c) 2025 Chart.js Contributors
+ * (c) 2027 Chart.js Contributors
  * Released under the MIT License
  */
 'use strict';
@@ -41,11 +41,13 @@ exports._factorize = helpers_dataset._factorize;
 exports._filterBetween = helpers_dataset._filterBetween;
 exports._getParentNode = helpers_dataset._getParentNode;
 exports._getStartAndCountOfVisiblePoints = helpers_dataset._getStartAndCountOfVisiblePoints;
+exports._hasOwn = helpers_dataset._hasOwn;
 exports._int16Range = helpers_dataset._int16Range;
 exports._isBetween = helpers_dataset._isBetween;
 exports._isClickEvent = helpers_dataset._isClickEvent;
 exports._isDomSupported = helpers_dataset._isDomSupported;
 exports._isPointInArea = helpers_dataset._isPointInArea;
+exports._isRadialScale = helpers_dataset._isRadialScale;
 exports._limitValue = helpers_dataset._limitValue;
 exports._longestText = helpers_dataset._longestText;
 exports._lookup = helpers_dataset._lookup;
@@ -56,6 +58,7 @@ exports._mergerIf = helpers_dataset._mergerIf;
 exports._normalizeAngle = helpers_dataset._normalizeAngle;
 exports._parseObjectDataRadialScale = helpers_dataset._parseObjectDataRadialScale;
 exports._pointInLine = helpers_dataset._pointInLine;
+exports._pointerOwnsActive = helpers_dataset._pointerOwnsActive;
 exports._readValueToProps = helpers_dataset._readValueToProps;
 exports._rlookupByKey = helpers_dataset._rlookupByKey;
 exports._scaleRangesChanged = helpers_dataset._scaleRangesChanged;

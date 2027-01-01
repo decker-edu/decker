@@ -9,6 +9,7 @@ export default class Element<T = AnyObject, O = AnyObject> {
     active: boolean;
     options: O;
     $animations: Record<keyof T, Animation>;
+    $context?: AnyObject;
     tooltipPosition(useFinalPosition: boolean): Point;
     hasValue(): boolean;
     /**

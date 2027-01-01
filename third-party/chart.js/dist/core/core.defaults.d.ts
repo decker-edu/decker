@@ -1,11 +1,22 @@
-export const overrides: any;
-export const descriptors: any;
+export declare const overrides: any;
+export declare const descriptors: any;
+export type DefaultsRoute = {
+    scope: string;
+    name: string;
+    targetScope: string;
+    targetName: string;
+};
+/**
+ * The getter `route` defines, tagged with its route
+ */
+export type RoutedGetter = (() => any) & {
+    route?: DefaultsRoute;
+};
 /**
  * Please use the module's default export which provides a singleton instance
  * Note: class is exported for typedoc
  */
-export class Defaults {
-    constructor(_descriptors: any, _appliers: any);
+export declare class Defaults {
     animation: any;
     backgroundColor: string;
     borderColor: string;
@@ -41,21 +52,11 @@ export class Defaults {
     scales: {};
     showLine: boolean;
     drawActiveElementsOnTop: boolean;
-    /**
-       * @param {string|object} scope
-       * @param {object} [values]
-       */
+    constructor(_descriptors: object, _appliers: Array<(defaults: Defaults) => void>);
     set(scope: string | object, values?: object): any;
-    /**
-       * @param {string} scope
-       */
     get(scope: string): any;
-    /**
-       * @param {string|object} scope
-       * @param {object} [values]
-       */
     describe(scope: string | object, values?: object): any;
-    override(scope: any, values: any): any;
+    override(scope: string | object, values?: object): any;
     /**
        * Routes the named defaults to fallback to another scope/name.
        * This routing is useful when those target values, like defaults.color, are changed runtime.
@@ -67,14 +68,24 @@ export class Defaults {
        * 	defaults.route('elements.arc', 'backgroundColor', '', 'color')
        *   - reads the backgroundColor from defaults.color when undefined locally
        *
-       * @param {string} scope Scope this route applies to.
-       * @param {string} name Property name that should be routed to different namespace when not defined here.
-       * @param {string} targetScope The namespace where those properties should be routed to.
+       * @param scope Scope this route applies to.
+       * @param name Property name that should be routed to different namespace when not defined here.
+       * @param targetScope The namespace where those properties should be routed to.
        * Empty string ('') is the root of defaults.
-       * @param {string} targetName The target name in the target scope the property should be routed to.
+       * @param targetName The target name in the target scope the property should be routed to.
        */
     route(scope: string, name: string, targetScope: string, targetName: string): void;
-    apply(appliers: any): void;
+    apply(appliers: Array<(defaults: Defaults) => void>): void;
 }
-declare const _default: Defaults;
-export default _default;
+declare const defaults: Defaults;
+export default defaults;
+/**
+ * The routes `route` defined on a scope of the defaults, read from the live
+ * scope object, so a scope that was removed or replaced has none. `local`
+ * returns the value set for the routed option itself, without its target: the
+ * stored value, not a copy.
+ * @private
+ */
+export declare function getRoutes(scope: string): Array<DefaultsRoute & {
+    local: () => any;
+}>;

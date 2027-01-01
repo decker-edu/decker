@@ -1,3 +1,4 @@
+export function getPixelLimit(endPixel: any): any;
 export default class Scale extends Element<import("../types/basic.js").AnyObject, import("../types/basic.js").AnyObject> {
     constructor(cfg: any);
     /** @type {string} */
@@ -47,11 +48,18 @@ export default class Scale extends Element<import("../types/basic.js").AnyObject
     min: any;
     max: any;
     _range: {
-        min: number;
-        max: number;
+        min: any;
+        max: any;
     };
     /** @type {Tick[]} */
     ticks: Tick[];
+    /** @type {Tick[]|null} @private */
+    private _generatedTicks;
+    /**
+     * Every generated tick stands for a slot of the data, so offset grid lines stay between the slots.
+     * @type {boolean} @protected
+     */
+    protected _ticksAreSlots: boolean;
     /** @type {object[]|null} */
     _gridLineItems: object[] | null;
     /** @type {object[]|null} */
@@ -74,7 +82,7 @@ export default class Scale extends Element<import("../types/basic.js").AnyObject
     _borderValue: number;
     _cache: {};
     _dataLimitsCached: boolean;
-    $context: any;
+    $context: import("../types/basic.js").AnyObject;
     /**
        * @param {any} options
        * @since 3.0
@@ -197,14 +205,14 @@ export default class Scale extends Element<import("../types/basic.js").AnyObject
        */
     private _convertTicksToLabels;
     /**
-       * @return {{ first: object, last: object, widest: object, highest: object, widths: Array, heights: array }}
+       * @return {{ first: object, last: object, widest: object, highest: object }}
        * @private
        */
     private _getLabelSizes;
     /**
        * Returns {width, height, offset} objects for the first, last, widest, highest tick
        * labels where offset indicates the anchor point offset from the top in pixels.
-       * @return {{ first: object, last: object, widest: object, highest: object, widths: Array, heights: array }}
+       * @return {{ first: object, last: object, widest: object, highest: object }}
        * @private
        */
     private _computeLabelSizes;

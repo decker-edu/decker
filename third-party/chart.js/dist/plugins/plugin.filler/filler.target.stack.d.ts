@@ -1,9 +1,10 @@
 /**
- * @param {{ chart: Chart; scale: Scale; index: number; line: LineElement; }} source
+ * @param {{ chart: Chart; axis: string; scale: Scale; index: number; line: LineElement; }} source
  * @return {LineElement}
  */
 export function _buildStackLine(source: {
     chart: Chart;
+    axis: string;
     scale: Scale;
     index: number;
     line: LineElement;

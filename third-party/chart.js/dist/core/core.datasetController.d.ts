@@ -1,3 +1,9 @@
+/**
+ * @param {DatasetController} controller - Controller owning the data elements
+ * @param {number} index - Element index, not necessarily an object key
+ * @return The original value before parsing.
+ */
+export function getRaw(controller: DatasetController, index: number): any;
 export default class DatasetController {
     /**
      * @type {any}
@@ -30,6 +36,7 @@ export default class DatasetController {
     _sharedOptions: any;
     _drawStart: any;
     _drawCount: any;
+    _drawHidden: boolean;
     enableOptionSharing: boolean;
     supportsDecimation: boolean;
     $context: any;
@@ -40,6 +47,12 @@ export default class DatasetController {
     updateIndex(datasetIndex: any): void;
     linkScales(): void;
     getDataset(): any;
+    /**
+     * The current index of the dataset, also when it moved since the last update.
+     * When it is gone, its old index, where another dataset or none can be now.
+     * @private
+     */
+    private _getDatasetIndex;
     getMeta(): any;
     /**
        * @param {string} scaleID
@@ -130,6 +143,11 @@ export default class DatasetController {
         min: number;
         max: number;
     };
+    /**
+     * `LogarithmicScale` parses a zero to `undefined`, so `getMinMax` skips it.
+     * @private
+     */
+    private _hasParsedZero;
     getAllParsedValues(scale: any): number[];
     /**
        * @return {number|boolean}
@@ -152,6 +170,14 @@ export default class DatasetController {
        */
     update(mode: string): void;
     draw(): void;
+    /**
+     * Whether the data item at `index` is shown. A hidden data item cannot be active.
+     * Controllers that hide data by `chart.toggleDataVisibility` also check that.
+     * @param {number} index - data index
+     * @returns {boolean}
+     * @protected
+     */
+    protected _isDataVisible(index: number): boolean;
     /**
        * Returns a set of predefined style properties that should be used to represent the dataset
        * or the data if the index is specified
@@ -214,6 +240,16 @@ export default class DatasetController {
        * @private
        */
     private _setStyle;
+    /**
+     * Ends the hover style of a data element without animating it, before an update
+     * that animates the element in its own mode (for example 'hide'). An element of a
+     * controller that shares its options gets the shared options back, because the
+     * update animates those and leaves the element's own options alone.
+     * @param {import('./core.element.js').default} element - the data element
+     * @param {number} index - data index
+     * @private
+     */
+    private _clearHoverStyle;
     removeHoverStyle(element: any, datasetIndex: any, index: any): void;
     setHoverStyle(element: any, datasetIndex: any, index: any): void;
     /**
@@ -228,6 +264,12 @@ export default class DatasetController {
        * @private
        */
     private _resyncElements;
+    _newElements: any[];
+    /**
+       * Resets the given elements that are still in the dataset, in contiguous runs.
+       * @private
+       */
+    private _resetElements;
     /**
        * @private
        */

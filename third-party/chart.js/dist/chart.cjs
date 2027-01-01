@@ -1,7 +1,7 @@
 /*!
- * Chart.js v4.5.0
+ * Chart.js v4.6.5
  * https://www.chartjs.org
- * (c) 2025 Chart.js Contributors
+ * (c) 2027 Chart.js Contributors
  * Released under the MIT License
  */
 'use strict';
@@ -31,7 +31,7 @@ class Animator {
             return;
         }
         this._running = true;
-        this._request = helpers_dataset.requestAnimFrame.call(window, ()=>{
+        this._request = helpers_dataset.requestAnimFrame(()=>{
             this._update();
             this._request = null;
             if (this._running) {
@@ -58,6 +58,7 @@ class Animator {
                     item.tick(date);
                     draw = true;
                 } else {
+                    draw = draw || item._cancelled;
                     items[i] = items[items.length - 1];
                     items.pop();
                 }
@@ -70,8 +71,15 @@ class Animator {
                 anims.running = false;
                 this._notify(chart, anims, date, 'complete');
                 anims.initial = false;
+                const size = chart._resizeBeforeDraw;
+                if (size && chart.ctx) {
+                    chart._resizeBeforeDraw = null;
+                    chart.resize(size.width, size.height);
+                }
             }
-            remaining += items.length;
+        });
+        this._charts.forEach(({ running, items })=>{
+            remaining += running ? items.length : 0;
         });
         this._lastDate = date;
         if (remaining === 0) {
@@ -113,7 +121,7 @@ class Animator {
             return;
         }
         anims.running = true;
-        anims.start = Date.now();
+        anims.start = anims.items.reduce((acc, cur)=>cur._active ? Math.min(acc, cur._start) : acc, Date.now());
         anims.duration = anims.items.reduce((acc, cur)=>Math.max(acc, cur._duration), 0);
         this._refresh();
     }
@@ -151,7 +159,7 @@ const interpolators = {
     boolean (from, to, factor) {
         return factor > 0.5 ? to : from;
     },
- color (from, to, factor) {
+    color (from, to, factor) {
         const c0 = helpers_dataset.color(from || transparent);
         const c1 = c0.valid && helpers_dataset.color(to || transparent);
         return c1 && c1.valid ? c1.mix(c0, factor).hexString() : to;
@@ -161,7 +169,7 @@ const interpolators = {
     }
 };
 class Animation {
-    constructor(cfg, target, prop, to){
+    constructor(cfg, target, prop, to, date = Date.now()){
         const currentValue = target[prop];
         to = helpers_dataset.resolve([
             cfg.to,
@@ -175,9 +183,10 @@ class Animation {
             to
         ]);
         this._active = true;
+        this._cancelled = false;
         this._fn = cfg.fn || interpolators[cfg.type || typeof from];
         this._easing = helpers_dataset.effects[cfg.easing] || helpers_dataset.effects.linear;
-        this._start = Math.floor(Date.now() + (cfg.delay || 0));
+        this._start = Math.floor(date + (cfg.delay || 0));
         this._duration = this._total = Math.floor(cfg.duration);
         this._loop = !!cfg.loop;
         this._target = target;
@@ -216,6 +225,7 @@ class Animation {
         if (this._active) {
             this.tick(Date.now());
             this._active = false;
+            this._cancelled = true;
             this._notify(false);
         }
     }
@@ -251,15 +261,26 @@ class Animation {
             });
         });
     }
-    _notify(resolved) {
+     _notify(resolved) {
         const method = resolved ? 'res' : 'rej';
         const promises = this._promises || [];
+        this._promises = undefined;
         for(let i = 0; i < promises.length; i++){
             promises[i][method]();
         }
     }
 }
 
+const animationOptions = ()=>helpers_dataset.isObject(helpers_dataset.defaults.animation) ? [
+        'delay',
+        'duration',
+        'easing',
+        'fn',
+        'from',
+        'loop',
+        'to',
+        'type'
+    ] : [];
 class Animations {
     constructor(chart, config){
         this._chart = chart;
@@ -270,7 +291,7 @@ class Animations {
         if (!helpers_dataset.isObject(config)) {
             return;
         }
-        const animationOptions = Object.keys(helpers_dataset.defaults.animation);
+        const options = animationOptions();
         const animatedProps = this._properties;
         Object.getOwnPropertyNames(config).forEach((key)=>{
             const cfg = config[key];
@@ -278,7 +299,7 @@ class Animations {
                 return;
             }
             const resolved = {};
-            for (const option of animationOptions){
+            for (const option of options){
                 resolved[option] = cfg[option];
             }
             (helpers_dataset.isArray(cfg.properties) && cfg.properties || [
@@ -298,8 +319,10 @@ class Animations {
         }
         const animations = this._createAnimations(options, newOptions);
         if (newOptions.$shared) {
-            awaitAll(target.options.$animations, newOptions).then(()=>{
-                target.options = newOptions;
+            awaitAll(options.$animations, newOptions).then(()=>{
+                if (target.options === options) {
+                    target.options = newOptions;
+                }
             }, ()=>{
             });
         }
@@ -310,7 +333,7 @@ class Animations {
         const animations = [];
         const running = target.$animations || (target.$animations = {});
         const props = Object.keys(values);
-        const date = Date.now();
+        const date = this._chart._animationDate || Date.now();
         let i;
         for(i = props.length - 1; i >= 0; --i){
             const prop = props[i];
@@ -336,7 +359,7 @@ class Animations {
                 target[prop] = value;
                 continue;
             }
-            running[prop] = animation = new Animation(cfg, target, prop, value);
+            running[prop] = animation = new Animation(cfg, target, prop, value, date);
             animations.push(animation);
         }
         return animations;
@@ -352,6 +375,40 @@ class Animations {
             return true;
         }
     }
+}
+ function readsContext(descriptors, prop, value) {
+    return descriptors.isScriptable(prop) && helpers_dataset.isFunction(value) || descriptors.isIndexable(prop) && helpers_dataset.isArray(value);
+}
+ function _animationsNeedContext(resolver) {
+    const descriptors = helpers_dataset._descriptors(resolver);
+    const config = resolver.animations;
+    if (readsContext(descriptors, 'animations', config)) {
+        return true;
+    }
+    if (!helpers_dataset.isObject(config)) {
+        return false;
+    }
+    const configDescriptors = helpers_dataset._descriptors( config, descriptors);
+    const options = [
+        ...animationOptions(),
+        'properties'
+    ];
+    for (const key of Object.getOwnPropertyNames(config)){
+        const cfg = config[key];
+        if (readsContext(configDescriptors, key, cfg)) {
+            return true;
+        }
+        if (!helpers_dataset.isObject(cfg)) {
+            continue;
+        }
+        const cfgDescriptors = helpers_dataset._descriptors( cfg, configDescriptors);
+        for (const option of options){
+            if (readsContext(cfgDescriptors, option, cfg[option])) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 function awaitAll(animations, properties) {
     const running = [];
@@ -459,10 +516,24 @@ function applyStack(stack, value, dsIndex, options = {}) {
     }
     return value;
 }
+ function getRaw(controller, index) {
+    const data = controller.getDataset().data;
+    if (data === controller._data || !helpers_dataset.isObject(data)) {
+        return data[index];
+    }
+    const point = controller._data[index];
+    const meta = controller._cachedMeta;
+    return meta.iScale === meta.vScale ? point : point && point[valueAxisKey(meta)];
+}
+ function valueAxisKey(meta) {
+    return meta.vScale.axis === 'x' ? 'x' : 'y';
+}
 function convertObjectDataToArray(data, meta) {
-    const { iScale , vScale  } = meta;
-    const iAxisKey = iScale.axis === 'x' ? 'x' : 'y';
-    const vAxisKey = vScale.axis === 'x' ? 'x' : 'y';
+    if (meta.iScale === meta.vScale) {
+        return Object.values(data);
+    }
+    const iAxisKey = meta.iScale.axis === 'x' ? 'x' : 'y';
+    const vAxisKey = valueAxisKey(meta);
     const keys = Object.keys(data);
     const adata = new Array(keys.length);
     let i, ilen, key;
@@ -483,7 +554,7 @@ function getStackKey(indexScale, valueScale, meta) {
     return `${indexScale.id}.${valueScale.id}.${meta.stack || meta.type}`;
 }
 function getUserBounds(scale) {
-    const { min , max , minDefined , maxDefined  } = scale.getUserBounds();
+    const { min, max, minDefined, maxDefined } = scale.getUserBounds();
     return {
         min: minDefined ? min : Number.NEGATIVE_INFINITY,
         max: maxDefined ? max : Number.POSITIVE_INFINITY
@@ -493,8 +564,9 @@ function getOrCreateStack(stacks, stackKey, indexValue) {
     const subStack = stacks[stackKey] || (stacks[stackKey] = {});
     return subStack[indexValue] || (subStack[indexValue] = {});
 }
-function getLastIndexInStack(stack, vScale, positive, type) {
-    for (const meta of vScale.getMatchingVisibleMetas(type).reverse()){
+function getLastIndexInStack(stack, metas, positive) {
+    for(let i = metas.length - 1; i >= 0; --i){
+        const meta = metas[i];
         const value = stack[meta.index];
         if (positive && value > 0 || !positive && value < 0) {
             return meta.index;
@@ -503,22 +575,26 @@ function getLastIndexInStack(stack, vScale, positive, type) {
     return null;
 }
 function updateStacks(controller, parsed) {
-    const { chart , _cachedMeta: meta  } = controller;
+    const { chart, _cachedMeta: meta } = controller;
+    const { iScale, vScale, index: datasetIndex } = meta;
+    if (!parsed.length || !vScale) {
+        return;
+    }
     const stacks = chart._stacks || (chart._stacks = {});
-    const { iScale , vScale , index: datasetIndex  } = meta;
     const iAxis = iScale.axis;
     const vAxis = vScale.axis;
     const key = getStackKey(iScale, vScale, meta);
+    const visibleMetas = vScale.getMatchingVisibleMetas(meta.type);
     const ilen = parsed.length;
     let stack;
     for(let i = 0; i < ilen; ++i){
         const item = parsed[i];
-        const { [iAxis]: index , [vAxis]: value  } = item;
+        const { [iAxis]: index, [vAxis]: value } = item;
         const itemStacks = item._stacks || (item._stacks = {});
         stack = itemStacks[vAxis] = getOrCreateStack(stacks, key, index);
         stack[datasetIndex] = value;
-        stack._top = getLastIndexInStack(stack, vScale, true, meta.type);
-        stack._bottom = getLastIndexInStack(stack, vScale, false, meta.type);
+        stack._top = getLastIndexInStack(stack, visibleMetas, true);
+        stack._bottom = getLastIndexInStack(stack, visibleMetas, false);
         const visualValues = stack._visualValues || (stack._visualValues = {});
         visualValues[datasetIndex] = value;
     }
@@ -556,16 +632,24 @@ function clearStacks(meta, items) {
         return;
     }
     items = items || meta._parsed;
-    for (const parsed of items){
-        const stacks = parsed._stacks;
-        if (!stacks || stacks[axis] === undefined || stacks[axis][datasetIndex] === undefined) {
-            return;
-        }
-        delete stacks[axis][datasetIndex];
-        if (stacks[axis]._visualValues !== undefined && stacks[axis]._visualValues[datasetIndex] !== undefined) {
-            delete stacks[axis]._visualValues[datasetIndex];
+    for(let i = 0, ilen = items.length; i < ilen; ++i){
+        const parsed = items[i];
+        if (parsed) {
+            clearItemStack(parsed._stacks, axis, datasetIndex);
         }
     }
+}
+function clearItemStack(stacks, axis, datasetIndex) {
+    if (!stacks || stacks[axis] === undefined || stacks[axis][datasetIndex] === undefined) {
+        return;
+    }
+    delete stacks[axis][datasetIndex];
+    if (stacks[axis]._visualValues !== undefined && stacks[axis]._visualValues[datasetIndex] !== undefined) {
+        delete stacks[axis]._visualValues[datasetIndex];
+    }
+}
+function isNotInOrder(cur, prev, iAxis) {
+    return cur[iAxis] === null || prev && cur[iAxis] < prev[iAxis];
 }
 const isDirectUpdateMode = (mode)=>mode === 'reset' || mode === 'none';
 const cloneIfNotShared = (cached, shared)=>shared ? cached : Object.assign({}, cached);
@@ -573,6 +657,16 @@ const createStack = (canStack, meta, chart)=>canStack && !meta.hidden && meta._s
         keys: getSortedDatasetIndices(chart, true),
         values: null
     };
+function cancelAnimations(target) {
+    const animations = target.$animations;
+    if (animations) {
+        Object.keys(animations).forEach((key)=>{
+            if (!animations[key]._loop) {
+                animations[key].cancel();
+            }
+        });
+    }
+}
 class DatasetController {
  static defaults = {};
  static datasetElementType = null;
@@ -591,6 +685,7 @@ class DatasetController {
         this._sharedOptions = undefined;
         this._drawStart = undefined;
         this._drawCount = undefined;
+        this._drawHidden = false;
         this.enableOptionSharing = false;
         this.supportsDecimation = false;
         this.$context = undefined;
@@ -633,7 +728,13 @@ class DatasetController {
         meta.vScale = this.getScaleForId(vid);
     }
     getDataset() {
-        return this.chart.data.datasets[this.index];
+        return this.chart.data.datasets[this._getDatasetIndex()];
+    }
+ _getDatasetIndex() {
+        const { datasets } = this.chart.data;
+        const dataset = this._cachedMeta._dataset;
+        const moved = datasets[this.index] !== dataset && datasets.includes(dataset);
+        return moved ? datasets.indexOf(dataset) : this.index;
     }
     getMeta() {
         return this.chart.getDatasetMeta(this.index);
@@ -712,29 +813,33 @@ class DatasetController {
         this._cachedDataOpts = {};
     }
  parse(start, count) {
-        const { _cachedMeta: meta , _data: data  } = this;
-        const { iScale , _stacked  } = meta;
+        const { _cachedMeta: meta, _data: data } = this;
+        const { iScale, vScale, _stacked } = meta;
         const iAxis = iScale.axis;
         let sorted = start === 0 && count === data.length ? true : meta._sorted;
         let prev = start > 0 && meta._parsed[start - 1];
         let i, cur, parsed;
         if (this._parsing === false) {
             meta._parsed = data;
-            meta._sorted = true;
+            meta._sorted = iScale !== vScale;
             parsed = data;
         } else {
-            if (helpers_dataset.isArray(data[start])) {
+            const sample = helpers_dataset.isNullOrUndef(data[start]) ? data.find((value)=>!helpers_dataset.isNullOrUndef(value)) : data[start];
+            if (helpers_dataset.isArray(sample)) {
                 parsed = this.parseArrayData(meta, data, start, count);
-            } else if (helpers_dataset.isObject(data[start])) {
+            } else if (helpers_dataset.isObject(sample)) {
                 parsed = this.parseObjectData(meta, data, start, count);
             } else {
                 parsed = this.parsePrimitiveData(meta, data, start, count);
             }
-            const isNotInOrderComparedToPrev = ()=>cur[iAxis] === null || prev && cur[iAxis] < prev[iAxis];
+            const _parsed = meta._parsed;
+            if (_parsed.length < start + count) {
+                _parsed.length = start + count;
+            }
             for(i = 0; i < count; ++i){
-                meta._parsed[i + start] = cur = parsed[i];
+                _parsed[i + start] = cur = parsed[i];
                 if (sorted) {
-                    if (isNotInOrderComparedToPrev()) {
+                    if (isNotInOrder(cur, prev, iAxis)) {
                         sorted = false;
                     }
                     prev = cur;
@@ -747,7 +852,7 @@ class DatasetController {
         }
     }
  parsePrimitiveData(meta, data, start, count) {
-        const { iScale , vScale  } = meta;
+        const { iScale, vScale } = meta;
         const iAxis = iScale.axis;
         const vAxis = vScale.axis;
         const labels = iScale.getLabels();
@@ -764,12 +869,12 @@ class DatasetController {
         return parsed;
     }
  parseArrayData(meta, data, start, count) {
-        const { xScale , yScale  } = meta;
+        const { xScale, yScale } = meta;
         const parsed = new Array(count);
         let i, ilen, index, item;
         for(i = 0, ilen = count; i < ilen; ++i){
             index = i + start;
-            item = data[index];
+            item = data[index] || [];
             parsed[i] = {
                 x: xScale.parse(item[0], index),
                 y: yScale.parse(item[1], index)
@@ -778,8 +883,8 @@ class DatasetController {
         return parsed;
     }
  parseObjectData(meta, data, start, count) {
-        const { xScale , yScale  } = meta;
-        const { xAxisKey ='x' , yAxisKey ='y'  } = this._parsing;
+        const { xScale, yScale } = meta;
+        const { xAxisKey = 'x', yAxisKey = 'y' } = this._parsing;
         const parsed = new Array(count);
         let i, ilen, index, item;
         for(i = 0, ilen = count; i < ilen; ++i){
@@ -832,7 +937,7 @@ class DatasetController {
             min: Number.POSITIVE_INFINITY,
             max: Number.NEGATIVE_INFINITY
         };
-        const { min: otherMin , max: otherMax  } = getUserBounds(otherScale);
+        const { min: otherMin, max: otherMax } = getUserBounds(otherScale);
         let i, parsed;
         function _skip() {
             parsed = _parsed[i];
@@ -858,6 +963,23 @@ class DatasetController {
             }
         }
         return range;
+    }
+ _hasParsedZero(scale) {
+        if (this._parsing === false) {
+            return false;
+        }
+        const { _parsed } = this._cachedMeta;
+        const axis = scale.axis;
+        const otherScale = this._getOtherScale(scale);
+        const { min: otherMin, max: otherMax } = getUserBounds(otherScale);
+        for(let i = 0, ilen = _parsed.length; i < ilen; ++i){
+            const parsed = _parsed[i];
+            const otherValue = parsed[otherScale.axis];
+            if (parsed[axis] === undefined && helpers_dataset._hasOwn(parsed, axis) && !(otherMin > otherValue || otherMax < otherValue)) {
+                return true;
+            }
+        }
+        return false;
     }
     getAllParsedValues(scale) {
         const parsed = this._cachedMeta._parsed;
@@ -886,6 +1008,9 @@ class DatasetController {
     }
  _update(mode) {
         const meta = this._cachedMeta;
+        if (mode === 'none' && animator.has(this.chart)) {
+            meta.data.forEach(cancelAnimations);
+        }
         this.update(mode || 'default');
         meta._clip = toClip(helpers_dataset.valueOrDefault(this.options.clip, defaultClip(meta.xScale, meta.yScale, this.getMaxOverflow())));
     }
@@ -906,7 +1031,7 @@ class DatasetController {
         }
         for(i = start; i < start + count; ++i){
             const element = elements[i];
-            if (element.hidden) {
+            if (element.hidden && !this._drawHidden) {
                 continue;
             }
             if (element.active && drawActiveElementsOnTop) {
@@ -919,6 +1044,10 @@ class DatasetController {
             active[i].draw(ctx, area);
         }
     }
+ _isDataVisible(index) {
+        const element = this._cachedMeta.data[index];
+        return !(element && element.hidden);
+    }
  getStyle(index, active) {
         const mode = active ? 'active' : 'default';
         return index === undefined && this._cachedMeta.dataset ? this.resolveDatasetElementOptions(mode) : this.resolveDataElementOptions(index || 0, mode);
@@ -930,13 +1059,14 @@ class DatasetController {
             const element = this._cachedMeta.data[index];
             context = element.$context || (element.$context = createDataContext(this.getContext(), index, element));
             context.parsed = this.getParsed(index);
-            context.raw = dataset.data[index];
+            context.raw = getRaw(this, index);
             context.index = context.dataIndex = index;
         } else {
             context = this.$context || (this.$context = createDatasetContext(this.chart.getContext(), this.index));
             context.dataset = dataset;
-            context.index = context.datasetIndex = this.index;
         }
+        const datasetContext = this.$context;
+        datasetContext.index = datasetContext.datasetIndex = this._getDatasetIndex();
         context.active = !!active;
         context.mode = mode;
         return context;
@@ -986,14 +1116,20 @@ class DatasetController {
             return cached;
         }
         let options;
+        let cacheable = true;
         if (chart.options.animation !== false) {
             const config = this.chart.config;
             const scopeKeys = config.datasetAnimationScopeKeys(this._type, transition);
             const scopes = config.getOptionScopes(this.getDataset(), scopeKeys);
-            options = config.createResolver(scopes, this.getContext(index, active, transition));
+            options = config.createResolver(scopes);
+            if (cached === false || _animationsNeedContext(options)) {
+                cacheable = false;
+                cache[cacheKey] = false;
+                options = config.createResolver(scopes, this.getContext(index, active, transition));
+            }
         }
         const animations = new Animations(chart, options && options.animations);
-        if (options && options._cacheable) {
+        if (cacheable) {
             cache[cacheKey] = Object.freeze(animations);
         }
         return animations;
@@ -1026,16 +1162,35 @@ class DatasetController {
         }
     }
  updateSharedOptions(sharedOptions, mode, newOptions) {
-        if (sharedOptions && !isDirectUpdateMode(mode)) {
+        if (!sharedOptions) {
+            return;
+        }
+        if (mode === 'none') {
+            cancelAnimations(sharedOptions);
+            Object.assign(sharedOptions, newOptions);
+        } else if (mode !== 'reset') {
             this._resolveAnimations(undefined, mode).update(sharedOptions, newOptions);
         }
     }
  _setStyle(element, index, mode, active) {
         element.active = active;
+        if (!active && !this.chart.data.datasets.includes(this._cachedMeta._dataset)) {
+            return;
+        }
         const options = this.getStyle(index, active);
         this._resolveAnimations(index, mode, active).update(element, {
             options: !active && this.getSharedOptions(options) || options
         });
+    }
+ _clearHoverStyle(element, index) {
+        element.active = false;
+        if (index >= this._cachedMeta.data.length) {
+            return;
+        }
+        const sharedOptions = this.getSharedOptions(this.getStyle(index, false));
+        if (sharedOptions) {
+            element.options = sharedOptions;
+        }
     }
     removeHoverStyle(element, datasetIndex, index) {
         this._setStyle(element, index, 'active', false);
@@ -1058,10 +1213,12 @@ class DatasetController {
  _resyncElements(resetNewElements) {
         const data = this._data;
         const elements = this._cachedMeta.data;
+        const newElements = this._newElements = [];
         for (const [method, arg1, arg2] of this._syncList){
             this[method](arg1, arg2);
         }
         this._syncList = [];
+        this._newElements = undefined;
         const numMeta = elements.length;
         const numData = data.length;
         const count = Math.min(numData, numMeta);
@@ -1072,6 +1229,24 @@ class DatasetController {
             this._insertElements(numMeta, numData - numMeta, resetNewElements);
         } else if (numData < numMeta) {
             this._removeElements(numData, numMeta - numData);
+        }
+        this._resetElements(newElements);
+    }
+ _resetElements(elements) {
+        if (!elements.length) {
+            return;
+        }
+        const data = this._cachedMeta.data;
+        const items = new Set(elements);
+        let start = -1;
+        for(let i = 0; i <= data.length; i++){
+            const isNew = i < data.length && items.has(data[i]);
+            if (isNew && start < 0) {
+                start = i;
+            } else if (!isNew && start >= 0) {
+                this.updateElements(data, start, i - start, 'reset');
+                start = -1;
+            }
         }
     }
  _insertElements(start, count, resetNewElements = true) {
@@ -1091,6 +1266,10 @@ class DatasetController {
         }
         if (this._parsing) {
             move(meta._parsed);
+        }
+        if (this._newElements) {
+            this._newElements.push(...data.slice(start, end));
+            return;
         }
         this.parse(start, count);
         if (resetNewElements) {
@@ -1124,14 +1303,14 @@ class DatasetController {
         const count = arguments.length;
         this._sync([
             '_insertElements',
-            this.getDataset().data.length - count,
+            this._data.length - count,
             count
         ]);
     }
     _onDataPop() {
         this._sync([
             '_removeElements',
-            this._cachedMeta.data.length - 1,
+            this._data.length,
             1
         ]);
     }
@@ -1151,7 +1330,7 @@ class DatasetController {
             ]);
         }
         const newCount = arguments.length - 2;
-        if (newCount) {
+        if (newCount > 0) {
             this._sync([
                 '_insertElements',
                 start,
@@ -1168,2344 +1347,6 @@ class DatasetController {
     }
 }
 
-function getAllScaleValues(scale, type) {
-    if (!scale._cache.$bar) {
-        const visibleMetas = scale.getMatchingVisibleMetas(type);
-        let values = [];
-        for(let i = 0, ilen = visibleMetas.length; i < ilen; i++){
-            values = values.concat(visibleMetas[i].controller.getAllParsedValues(scale));
-        }
-        scale._cache.$bar = helpers_dataset._arrayUnique(values.sort((a, b)=>a - b));
-    }
-    return scale._cache.$bar;
-}
- function computeMinSampleSize(meta) {
-    const scale = meta.iScale;
-    const values = getAllScaleValues(scale, meta.type);
-    let min = scale._length;
-    let i, ilen, curr, prev;
-    const updateMinAndPrev = ()=>{
-        if (curr === 32767 || curr === -32768) {
-            return;
-        }
-        if (helpers_dataset.defined(prev)) {
-            min = Math.min(min, Math.abs(curr - prev) || min);
-        }
-        prev = curr;
-    };
-    for(i = 0, ilen = values.length; i < ilen; ++i){
-        curr = scale.getPixelForValue(values[i]);
-        updateMinAndPrev();
-    }
-    prev = undefined;
-    for(i = 0, ilen = scale.ticks.length; i < ilen; ++i){
-        curr = scale.getPixelForTick(i);
-        updateMinAndPrev();
-    }
-    return min;
-}
- function computeFitCategoryTraits(index, ruler, options, stackCount) {
-    const thickness = options.barThickness;
-    let size, ratio;
-    if (helpers_dataset.isNullOrUndef(thickness)) {
-        size = ruler.min * options.categoryPercentage;
-        ratio = options.barPercentage;
-    } else {
-        size = thickness * stackCount;
-        ratio = 1;
-    }
-    return {
-        chunk: size / stackCount,
-        ratio,
-        start: ruler.pixels[index] - size / 2
-    };
-}
- function computeFlexCategoryTraits(index, ruler, options, stackCount) {
-    const pixels = ruler.pixels;
-    const curr = pixels[index];
-    let prev = index > 0 ? pixels[index - 1] : null;
-    let next = index < pixels.length - 1 ? pixels[index + 1] : null;
-    const percent = options.categoryPercentage;
-    if (prev === null) {
-        prev = curr - (next === null ? ruler.end - ruler.start : next - curr);
-    }
-    if (next === null) {
-        next = curr + curr - prev;
-    }
-    const start = curr - (curr - Math.min(prev, next)) / 2 * percent;
-    const size = Math.abs(next - prev) / 2 * percent;
-    return {
-        chunk: size / stackCount,
-        ratio: options.barPercentage,
-        start
-    };
-}
-function parseFloatBar(entry, item, vScale, i) {
-    const startValue = vScale.parse(entry[0], i);
-    const endValue = vScale.parse(entry[1], i);
-    const min = Math.min(startValue, endValue);
-    const max = Math.max(startValue, endValue);
-    let barStart = min;
-    let barEnd = max;
-    if (Math.abs(min) > Math.abs(max)) {
-        barStart = max;
-        barEnd = min;
-    }
-    item[vScale.axis] = barEnd;
-    item._custom = {
-        barStart,
-        barEnd,
-        start: startValue,
-        end: endValue,
-        min,
-        max
-    };
-}
-function parseValue(entry, item, vScale, i) {
-    if (helpers_dataset.isArray(entry)) {
-        parseFloatBar(entry, item, vScale, i);
-    } else {
-        item[vScale.axis] = vScale.parse(entry, i);
-    }
-    return item;
-}
-function parseArrayOrPrimitive(meta, data, start, count) {
-    const iScale = meta.iScale;
-    const vScale = meta.vScale;
-    const labels = iScale.getLabels();
-    const singleScale = iScale === vScale;
-    const parsed = [];
-    let i, ilen, item, entry;
-    for(i = start, ilen = start + count; i < ilen; ++i){
-        entry = data[i];
-        item = {};
-        item[iScale.axis] = singleScale || iScale.parse(labels[i], i);
-        parsed.push(parseValue(entry, item, vScale, i));
-    }
-    return parsed;
-}
-function isFloatBar(custom) {
-    return custom && custom.barStart !== undefined && custom.barEnd !== undefined;
-}
-function barSign(size, vScale, actualBase) {
-    if (size !== 0) {
-        return helpers_dataset.sign(size);
-    }
-    return (vScale.isHorizontal() ? 1 : -1) * (vScale.min >= actualBase ? 1 : -1);
-}
-function borderProps(properties) {
-    let reverse, start, end, top, bottom;
-    if (properties.horizontal) {
-        reverse = properties.base > properties.x;
-        start = 'left';
-        end = 'right';
-    } else {
-        reverse = properties.base < properties.y;
-        start = 'bottom';
-        end = 'top';
-    }
-    if (reverse) {
-        top = 'end';
-        bottom = 'start';
-    } else {
-        top = 'start';
-        bottom = 'end';
-    }
-    return {
-        start,
-        end,
-        reverse,
-        top,
-        bottom
-    };
-}
-function setBorderSkipped(properties, options, stack, index) {
-    let edge = options.borderSkipped;
-    const res = {};
-    if (!edge) {
-        properties.borderSkipped = res;
-        return;
-    }
-    if (edge === true) {
-        properties.borderSkipped = {
-            top: true,
-            right: true,
-            bottom: true,
-            left: true
-        };
-        return;
-    }
-    const { start , end , reverse , top , bottom  } = borderProps(properties);
-    if (edge === 'middle' && stack) {
-        properties.enableBorderRadius = true;
-        if ((stack._top || 0) === index) {
-            edge = top;
-        } else if ((stack._bottom || 0) === index) {
-            edge = bottom;
-        } else {
-            res[parseEdge(bottom, start, end, reverse)] = true;
-            edge = top;
-        }
-    }
-    res[parseEdge(edge, start, end, reverse)] = true;
-    properties.borderSkipped = res;
-}
-function parseEdge(edge, a, b, reverse) {
-    if (reverse) {
-        edge = swap(edge, a, b);
-        edge = startEnd(edge, b, a);
-    } else {
-        edge = startEnd(edge, a, b);
-    }
-    return edge;
-}
-function swap(orig, v1, v2) {
-    return orig === v1 ? v2 : orig === v2 ? v1 : orig;
-}
-function startEnd(v, start, end) {
-    return v === 'start' ? start : v === 'end' ? end : v;
-}
-function setInflateAmount(properties, { inflateAmount  }, ratio) {
-    properties.inflateAmount = inflateAmount === 'auto' ? ratio === 1 ? 0.33 : 0 : inflateAmount;
-}
-class BarController extends DatasetController {
-    static id = 'bar';
- static defaults = {
-        datasetElementType: false,
-        dataElementType: 'bar',
-        categoryPercentage: 0.8,
-        barPercentage: 0.9,
-        grouped: true,
-        animations: {
-            numbers: {
-                type: 'number',
-                properties: [
-                    'x',
-                    'y',
-                    'base',
-                    'width',
-                    'height'
-                ]
-            }
-        }
-    };
- static overrides = {
-        scales: {
-            _index_: {
-                type: 'category',
-                offset: true,
-                grid: {
-                    offset: true
-                }
-            },
-            _value_: {
-                type: 'linear',
-                beginAtZero: true
-            }
-        }
-    };
- parsePrimitiveData(meta, data, start, count) {
-        return parseArrayOrPrimitive(meta, data, start, count);
-    }
- parseArrayData(meta, data, start, count) {
-        return parseArrayOrPrimitive(meta, data, start, count);
-    }
- parseObjectData(meta, data, start, count) {
-        const { iScale , vScale  } = meta;
-        const { xAxisKey ='x' , yAxisKey ='y'  } = this._parsing;
-        const iAxisKey = iScale.axis === 'x' ? xAxisKey : yAxisKey;
-        const vAxisKey = vScale.axis === 'x' ? xAxisKey : yAxisKey;
-        const parsed = [];
-        let i, ilen, item, obj;
-        for(i = start, ilen = start + count; i < ilen; ++i){
-            obj = data[i];
-            item = {};
-            item[iScale.axis] = iScale.parse(helpers_dataset.resolveObjectKey(obj, iAxisKey), i);
-            parsed.push(parseValue(helpers_dataset.resolveObjectKey(obj, vAxisKey), item, vScale, i));
-        }
-        return parsed;
-    }
- updateRangeFromParsed(range, scale, parsed, stack) {
-        super.updateRangeFromParsed(range, scale, parsed, stack);
-        const custom = parsed._custom;
-        if (custom && scale === this._cachedMeta.vScale) {
-            range.min = Math.min(range.min, custom.min);
-            range.max = Math.max(range.max, custom.max);
-        }
-    }
- getMaxOverflow() {
-        return 0;
-    }
- getLabelAndValue(index) {
-        const meta = this._cachedMeta;
-        const { iScale , vScale  } = meta;
-        const parsed = this.getParsed(index);
-        const custom = parsed._custom;
-        const value = isFloatBar(custom) ? '[' + custom.start + ', ' + custom.end + ']' : '' + vScale.getLabelForValue(parsed[vScale.axis]);
-        return {
-            label: '' + iScale.getLabelForValue(parsed[iScale.axis]),
-            value
-        };
-    }
-    initialize() {
-        this.enableOptionSharing = true;
-        super.initialize();
-        const meta = this._cachedMeta;
-        meta.stack = this.getDataset().stack;
-    }
-    update(mode) {
-        const meta = this._cachedMeta;
-        this.updateElements(meta.data, 0, meta.data.length, mode);
-    }
-    updateElements(bars, start, count, mode) {
-        const reset = mode === 'reset';
-        const { index , _cachedMeta: { vScale  }  } = this;
-        const base = vScale.getBasePixel();
-        const horizontal = vScale.isHorizontal();
-        const ruler = this._getRuler();
-        const { sharedOptions , includeOptions  } = this._getSharedOptions(start, mode);
-        for(let i = start; i < start + count; i++){
-            const parsed = this.getParsed(i);
-            const vpixels = reset || helpers_dataset.isNullOrUndef(parsed[vScale.axis]) ? {
-                base,
-                head: base
-            } : this._calculateBarValuePixels(i);
-            const ipixels = this._calculateBarIndexPixels(i, ruler);
-            const stack = (parsed._stacks || {})[vScale.axis];
-            const properties = {
-                horizontal,
-                base: vpixels.base,
-                enableBorderRadius: !stack || isFloatBar(parsed._custom) || index === stack._top || index === stack._bottom,
-                x: horizontal ? vpixels.head : ipixels.center,
-                y: horizontal ? ipixels.center : vpixels.head,
-                height: horizontal ? ipixels.size : Math.abs(vpixels.size),
-                width: horizontal ? Math.abs(vpixels.size) : ipixels.size
-            };
-            if (includeOptions) {
-                properties.options = sharedOptions || this.resolveDataElementOptions(i, bars[i].active ? 'active' : mode);
-            }
-            const options = properties.options || bars[i].options;
-            setBorderSkipped(properties, options, stack, index);
-            setInflateAmount(properties, options, ruler.ratio);
-            this.updateElement(bars[i], i, properties, mode);
-        }
-    }
- _getStacks(last, dataIndex) {
-        const { iScale  } = this._cachedMeta;
-        const metasets = iScale.getMatchingVisibleMetas(this._type).filter((meta)=>meta.controller.options.grouped);
-        const stacked = iScale.options.stacked;
-        const stacks = [];
-        const currentParsed = this._cachedMeta.controller.getParsed(dataIndex);
-        const iScaleValue = currentParsed && currentParsed[iScale.axis];
-        const skipNull = (meta)=>{
-            const parsed = meta._parsed.find((item)=>item[iScale.axis] === iScaleValue);
-            const val = parsed && parsed[meta.vScale.axis];
-            if (helpers_dataset.isNullOrUndef(val) || isNaN(val)) {
-                return true;
-            }
-        };
-        for (const meta of metasets){
-            if (dataIndex !== undefined && skipNull(meta)) {
-                continue;
-            }
-            if (stacked === false || stacks.indexOf(meta.stack) === -1 || stacked === undefined && meta.stack === undefined) {
-                stacks.push(meta.stack);
-            }
-            if (meta.index === last) {
-                break;
-            }
-        }
-        if (!stacks.length) {
-            stacks.push(undefined);
-        }
-        return stacks;
-    }
- _getStackCount(index) {
-        return this._getStacks(undefined, index).length;
-    }
-    _getAxisCount() {
-        return this._getAxis().length;
-    }
-    getFirstScaleIdForIndexAxis() {
-        const scales = this.chart.scales;
-        const indexScaleId = this.chart.options.indexAxis;
-        return Object.keys(scales).filter((key)=>scales[key].axis === indexScaleId).shift();
-    }
-    _getAxis() {
-        const axis = {};
-        const firstScaleAxisId = this.getFirstScaleIdForIndexAxis();
-        for (const dataset of this.chart.data.datasets){
-            axis[helpers_dataset.valueOrDefault(this.chart.options.indexAxis === 'x' ? dataset.xAxisID : dataset.yAxisID, firstScaleAxisId)] = true;
-        }
-        return Object.keys(axis);
-    }
- _getStackIndex(datasetIndex, name, dataIndex) {
-        const stacks = this._getStacks(datasetIndex, dataIndex);
-        const index = name !== undefined ? stacks.indexOf(name) : -1;
-        return index === -1 ? stacks.length - 1 : index;
-    }
- _getRuler() {
-        const opts = this.options;
-        const meta = this._cachedMeta;
-        const iScale = meta.iScale;
-        const pixels = [];
-        let i, ilen;
-        for(i = 0, ilen = meta.data.length; i < ilen; ++i){
-            pixels.push(iScale.getPixelForValue(this.getParsed(i)[iScale.axis], i));
-        }
-        const barThickness = opts.barThickness;
-        const min = barThickness || computeMinSampleSize(meta);
-        return {
-            min,
-            pixels,
-            start: iScale._startPixel,
-            end: iScale._endPixel,
-            stackCount: this._getStackCount(),
-            scale: iScale,
-            grouped: opts.grouped,
-            ratio: barThickness ? 1 : opts.categoryPercentage * opts.barPercentage
-        };
-    }
- _calculateBarValuePixels(index) {
-        const { _cachedMeta: { vScale , _stacked , index: datasetIndex  } , options: { base: baseValue , minBarLength  }  } = this;
-        const actualBase = baseValue || 0;
-        const parsed = this.getParsed(index);
-        const custom = parsed._custom;
-        const floating = isFloatBar(custom);
-        let value = parsed[vScale.axis];
-        let start = 0;
-        let length = _stacked ? this.applyStack(vScale, parsed, _stacked) : value;
-        let head, size;
-        if (length !== value) {
-            start = length - value;
-            length = value;
-        }
-        if (floating) {
-            value = custom.barStart;
-            length = custom.barEnd - custom.barStart;
-            if (value !== 0 && helpers_dataset.sign(value) !== helpers_dataset.sign(custom.barEnd)) {
-                start = 0;
-            }
-            start += value;
-        }
-        const startValue = !helpers_dataset.isNullOrUndef(baseValue) && !floating ? baseValue : start;
-        let base = vScale.getPixelForValue(startValue);
-        if (this.chart.getDataVisibility(index)) {
-            head = vScale.getPixelForValue(start + length);
-        } else {
-            head = base;
-        }
-        size = head - base;
-        if (Math.abs(size) < minBarLength) {
-            size = barSign(size, vScale, actualBase) * minBarLength;
-            if (value === actualBase) {
-                base -= size / 2;
-            }
-            const startPixel = vScale.getPixelForDecimal(0);
-            const endPixel = vScale.getPixelForDecimal(1);
-            const min = Math.min(startPixel, endPixel);
-            const max = Math.max(startPixel, endPixel);
-            base = Math.max(Math.min(base, max), min);
-            head = base + size;
-            if (_stacked && !floating) {
-                parsed._stacks[vScale.axis]._visualValues[datasetIndex] = vScale.getValueForPixel(head) - vScale.getValueForPixel(base);
-            }
-        }
-        if (base === vScale.getPixelForValue(actualBase)) {
-            const halfGrid = helpers_dataset.sign(size) * vScale.getLineWidthForValue(actualBase) / 2;
-            base += halfGrid;
-            size -= halfGrid;
-        }
-        return {
-            size,
-            base,
-            head,
-            center: head + size / 2
-        };
-    }
- _calculateBarIndexPixels(index, ruler) {
-        const scale = ruler.scale;
-        const options = this.options;
-        const skipNull = options.skipNull;
-        const maxBarThickness = helpers_dataset.valueOrDefault(options.maxBarThickness, Infinity);
-        let center, size;
-        const axisCount = this._getAxisCount();
-        if (ruler.grouped) {
-            const stackCount = skipNull ? this._getStackCount(index) : ruler.stackCount;
-            const range = options.barThickness === 'flex' ? computeFlexCategoryTraits(index, ruler, options, stackCount * axisCount) : computeFitCategoryTraits(index, ruler, options, stackCount * axisCount);
-            const axisID = this.chart.options.indexAxis === 'x' ? this.getDataset().xAxisID : this.getDataset().yAxisID;
-            const axisNumber = this._getAxis().indexOf(helpers_dataset.valueOrDefault(axisID, this.getFirstScaleIdForIndexAxis()));
-            const stackIndex = this._getStackIndex(this.index, this._cachedMeta.stack, skipNull ? index : undefined) + axisNumber;
-            center = range.start + range.chunk * stackIndex + range.chunk / 2;
-            size = Math.min(maxBarThickness, range.chunk * range.ratio);
-        } else {
-            center = scale.getPixelForValue(this.getParsed(index)[scale.axis], index);
-            size = Math.min(maxBarThickness, ruler.min * ruler.ratio);
-        }
-        return {
-            base: center - size / 2,
-            head: center + size / 2,
-            center,
-            size
-        };
-    }
-    draw() {
-        const meta = this._cachedMeta;
-        const vScale = meta.vScale;
-        const rects = meta.data;
-        const ilen = rects.length;
-        let i = 0;
-        for(; i < ilen; ++i){
-            if (this.getParsed(i)[vScale.axis] !== null && !rects[i].hidden) {
-                rects[i].draw(this._ctx);
-            }
-        }
-    }
-}
-
-class BubbleController extends DatasetController {
-    static id = 'bubble';
- static defaults = {
-        datasetElementType: false,
-        dataElementType: 'point',
-        animations: {
-            numbers: {
-                type: 'number',
-                properties: [
-                    'x',
-                    'y',
-                    'borderWidth',
-                    'radius'
-                ]
-            }
-        }
-    };
- static overrides = {
-        scales: {
-            x: {
-                type: 'linear'
-            },
-            y: {
-                type: 'linear'
-            }
-        }
-    };
-    initialize() {
-        this.enableOptionSharing = true;
-        super.initialize();
-    }
- parsePrimitiveData(meta, data, start, count) {
-        const parsed = super.parsePrimitiveData(meta, data, start, count);
-        for(let i = 0; i < parsed.length; i++){
-            parsed[i]._custom = this.resolveDataElementOptions(i + start).radius;
-        }
-        return parsed;
-    }
- parseArrayData(meta, data, start, count) {
-        const parsed = super.parseArrayData(meta, data, start, count);
-        for(let i = 0; i < parsed.length; i++){
-            const item = data[start + i];
-            parsed[i]._custom = helpers_dataset.valueOrDefault(item[2], this.resolveDataElementOptions(i + start).radius);
-        }
-        return parsed;
-    }
- parseObjectData(meta, data, start, count) {
-        const parsed = super.parseObjectData(meta, data, start, count);
-        for(let i = 0; i < parsed.length; i++){
-            const item = data[start + i];
-            parsed[i]._custom = helpers_dataset.valueOrDefault(item && item.r && +item.r, this.resolveDataElementOptions(i + start).radius);
-        }
-        return parsed;
-    }
- getMaxOverflow() {
-        const data = this._cachedMeta.data;
-        let max = 0;
-        for(let i = data.length - 1; i >= 0; --i){
-            max = Math.max(max, data[i].size(this.resolveDataElementOptions(i)) / 2);
-        }
-        return max > 0 && max;
-    }
- getLabelAndValue(index) {
-        const meta = this._cachedMeta;
-        const labels = this.chart.data.labels || [];
-        const { xScale , yScale  } = meta;
-        const parsed = this.getParsed(index);
-        const x = xScale.getLabelForValue(parsed.x);
-        const y = yScale.getLabelForValue(parsed.y);
-        const r = parsed._custom;
-        return {
-            label: labels[index] || '',
-            value: '(' + x + ', ' + y + (r ? ', ' + r : '') + ')'
-        };
-    }
-    update(mode) {
-        const points = this._cachedMeta.data;
-        this.updateElements(points, 0, points.length, mode);
-    }
-    updateElements(points, start, count, mode) {
-        const reset = mode === 'reset';
-        const { iScale , vScale  } = this._cachedMeta;
-        const { sharedOptions , includeOptions  } = this._getSharedOptions(start, mode);
-        const iAxis = iScale.axis;
-        const vAxis = vScale.axis;
-        for(let i = start; i < start + count; i++){
-            const point = points[i];
-            const parsed = !reset && this.getParsed(i);
-            const properties = {};
-            const iPixel = properties[iAxis] = reset ? iScale.getPixelForDecimal(0.5) : iScale.getPixelForValue(parsed[iAxis]);
-            const vPixel = properties[vAxis] = reset ? vScale.getBasePixel() : vScale.getPixelForValue(parsed[vAxis]);
-            properties.skip = isNaN(iPixel) || isNaN(vPixel);
-            if (includeOptions) {
-                properties.options = sharedOptions || this.resolveDataElementOptions(i, point.active ? 'active' : mode);
-                if (reset) {
-                    properties.options.radius = 0;
-                }
-            }
-            this.updateElement(point, i, properties, mode);
-        }
-    }
- resolveDataElementOptions(index, mode) {
-        const parsed = this.getParsed(index);
-        let values = super.resolveDataElementOptions(index, mode);
-        if (values.$shared) {
-            values = Object.assign({}, values, {
-                $shared: false
-            });
-        }
-        const radius = values.radius;
-        if (mode !== 'active') {
-            values.radius = 0;
-        }
-        values.radius += helpers_dataset.valueOrDefault(parsed && parsed._custom, radius);
-        return values;
-    }
-}
-
-function getRatioAndOffset(rotation, circumference, cutout) {
-    let ratioX = 1;
-    let ratioY = 1;
-    let offsetX = 0;
-    let offsetY = 0;
-    if (circumference < helpers_dataset.TAU) {
-        const startAngle = rotation;
-        const endAngle = startAngle + circumference;
-        const startX = Math.cos(startAngle);
-        const startY = Math.sin(startAngle);
-        const endX = Math.cos(endAngle);
-        const endY = Math.sin(endAngle);
-        const calcMax = (angle, a, b)=>helpers_dataset._angleBetween(angle, startAngle, endAngle, true) ? 1 : Math.max(a, a * cutout, b, b * cutout);
-        const calcMin = (angle, a, b)=>helpers_dataset._angleBetween(angle, startAngle, endAngle, true) ? -1 : Math.min(a, a * cutout, b, b * cutout);
-        const maxX = calcMax(0, startX, endX);
-        const maxY = calcMax(helpers_dataset.HALF_PI, startY, endY);
-        const minX = calcMin(helpers_dataset.PI, startX, endX);
-        const minY = calcMin(helpers_dataset.PI + helpers_dataset.HALF_PI, startY, endY);
-        ratioX = (maxX - minX) / 2;
-        ratioY = (maxY - minY) / 2;
-        offsetX = -(maxX + minX) / 2;
-        offsetY = -(maxY + minY) / 2;
-    }
-    return {
-        ratioX,
-        ratioY,
-        offsetX,
-        offsetY
-    };
-}
-class DoughnutController extends DatasetController {
-    static id = 'doughnut';
- static defaults = {
-        datasetElementType: false,
-        dataElementType: 'arc',
-        animation: {
-            animateRotate: true,
-            animateScale: false
-        },
-        animations: {
-            numbers: {
-                type: 'number',
-                properties: [
-                    'circumference',
-                    'endAngle',
-                    'innerRadius',
-                    'outerRadius',
-                    'startAngle',
-                    'x',
-                    'y',
-                    'offset',
-                    'borderWidth',
-                    'spacing'
-                ]
-            }
-        },
-        cutout: '50%',
-        rotation: 0,
-        circumference: 360,
-        radius: '100%',
-        spacing: 0,
-        indexAxis: 'r'
-    };
-    static descriptors = {
-        _scriptable: (name)=>name !== 'spacing',
-        _indexable: (name)=>name !== 'spacing' && !name.startsWith('borderDash') && !name.startsWith('hoverBorderDash')
-    };
- static overrides = {
-        aspectRatio: 1,
-        plugins: {
-            legend: {
-                labels: {
-                    generateLabels (chart) {
-                        const data = chart.data;
-                        if (data.labels.length && data.datasets.length) {
-                            const { labels: { pointStyle , color  }  } = chart.legend.options;
-                            return data.labels.map((label, i)=>{
-                                const meta = chart.getDatasetMeta(0);
-                                const style = meta.controller.getStyle(i);
-                                return {
-                                    text: label,
-                                    fillStyle: style.backgroundColor,
-                                    strokeStyle: style.borderColor,
-                                    fontColor: color,
-                                    lineWidth: style.borderWidth,
-                                    pointStyle: pointStyle,
-                                    hidden: !chart.getDataVisibility(i),
-                                    index: i
-                                };
-                            });
-                        }
-                        return [];
-                    }
-                },
-                onClick (e, legendItem, legend) {
-                    legend.chart.toggleDataVisibility(legendItem.index);
-                    legend.chart.update();
-                }
-            }
-        }
-    };
-    constructor(chart, datasetIndex){
-        super(chart, datasetIndex);
-        this.enableOptionSharing = true;
-        this.innerRadius = undefined;
-        this.outerRadius = undefined;
-        this.offsetX = undefined;
-        this.offsetY = undefined;
-    }
-    linkScales() {}
- parse(start, count) {
-        const data = this.getDataset().data;
-        const meta = this._cachedMeta;
-        if (this._parsing === false) {
-            meta._parsed = data;
-        } else {
-            let getter = (i)=>+data[i];
-            if (helpers_dataset.isObject(data[start])) {
-                const { key ='value'  } = this._parsing;
-                getter = (i)=>+helpers_dataset.resolveObjectKey(data[i], key);
-            }
-            let i, ilen;
-            for(i = start, ilen = start + count; i < ilen; ++i){
-                meta._parsed[i] = getter(i);
-            }
-        }
-    }
- _getRotation() {
-        return helpers_dataset.toRadians(this.options.rotation - 90);
-    }
- _getCircumference() {
-        return helpers_dataset.toRadians(this.options.circumference);
-    }
- _getRotationExtents() {
-        let min = helpers_dataset.TAU;
-        let max = -helpers_dataset.TAU;
-        for(let i = 0; i < this.chart.data.datasets.length; ++i){
-            if (this.chart.isDatasetVisible(i) && this.chart.getDatasetMeta(i).type === this._type) {
-                const controller = this.chart.getDatasetMeta(i).controller;
-                const rotation = controller._getRotation();
-                const circumference = controller._getCircumference();
-                min = Math.min(min, rotation);
-                max = Math.max(max, rotation + circumference);
-            }
-        }
-        return {
-            rotation: min,
-            circumference: max - min
-        };
-    }
- update(mode) {
-        const chart = this.chart;
-        const { chartArea  } = chart;
-        const meta = this._cachedMeta;
-        const arcs = meta.data;
-        const spacing = this.getMaxBorderWidth() + this.getMaxOffset(arcs) + this.options.spacing;
-        const maxSize = Math.max((Math.min(chartArea.width, chartArea.height) - spacing) / 2, 0);
-        const cutout = Math.min(helpers_dataset.toPercentage(this.options.cutout, maxSize), 1);
-        const chartWeight = this._getRingWeight(this.index);
-        const { circumference , rotation  } = this._getRotationExtents();
-        const { ratioX , ratioY , offsetX , offsetY  } = getRatioAndOffset(rotation, circumference, cutout);
-        const maxWidth = (chartArea.width - spacing) / ratioX;
-        const maxHeight = (chartArea.height - spacing) / ratioY;
-        const maxRadius = Math.max(Math.min(maxWidth, maxHeight) / 2, 0);
-        const outerRadius = helpers_dataset.toDimension(this.options.radius, maxRadius);
-        const innerRadius = Math.max(outerRadius * cutout, 0);
-        const radiusLength = (outerRadius - innerRadius) / this._getVisibleDatasetWeightTotal();
-        this.offsetX = offsetX * outerRadius;
-        this.offsetY = offsetY * outerRadius;
-        meta.total = this.calculateTotal();
-        this.outerRadius = outerRadius - radiusLength * this._getRingWeightOffset(this.index);
-        this.innerRadius = Math.max(this.outerRadius - radiusLength * chartWeight, 0);
-        this.updateElements(arcs, 0, arcs.length, mode);
-    }
- _circumference(i, reset) {
-        const opts = this.options;
-        const meta = this._cachedMeta;
-        const circumference = this._getCircumference();
-        if (reset && opts.animation.animateRotate || !this.chart.getDataVisibility(i) || meta._parsed[i] === null || meta.data[i].hidden) {
-            return 0;
-        }
-        return this.calculateCircumference(meta._parsed[i] * circumference / helpers_dataset.TAU);
-    }
-    updateElements(arcs, start, count, mode) {
-        const reset = mode === 'reset';
-        const chart = this.chart;
-        const chartArea = chart.chartArea;
-        const opts = chart.options;
-        const animationOpts = opts.animation;
-        const centerX = (chartArea.left + chartArea.right) / 2;
-        const centerY = (chartArea.top + chartArea.bottom) / 2;
-        const animateScale = reset && animationOpts.animateScale;
-        const innerRadius = animateScale ? 0 : this.innerRadius;
-        const outerRadius = animateScale ? 0 : this.outerRadius;
-        const { sharedOptions , includeOptions  } = this._getSharedOptions(start, mode);
-        let startAngle = this._getRotation();
-        let i;
-        for(i = 0; i < start; ++i){
-            startAngle += this._circumference(i, reset);
-        }
-        for(i = start; i < start + count; ++i){
-            const circumference = this._circumference(i, reset);
-            const arc = arcs[i];
-            const properties = {
-                x: centerX + this.offsetX,
-                y: centerY + this.offsetY,
-                startAngle,
-                endAngle: startAngle + circumference,
-                circumference,
-                outerRadius,
-                innerRadius
-            };
-            if (includeOptions) {
-                properties.options = sharedOptions || this.resolveDataElementOptions(i, arc.active ? 'active' : mode);
-            }
-            startAngle += circumference;
-            this.updateElement(arc, i, properties, mode);
-        }
-    }
-    calculateTotal() {
-        const meta = this._cachedMeta;
-        const metaData = meta.data;
-        let total = 0;
-        let i;
-        for(i = 0; i < metaData.length; i++){
-            const value = meta._parsed[i];
-            if (value !== null && !isNaN(value) && this.chart.getDataVisibility(i) && !metaData[i].hidden) {
-                total += Math.abs(value);
-            }
-        }
-        return total;
-    }
-    calculateCircumference(value) {
-        const total = this._cachedMeta.total;
-        if (total > 0 && !isNaN(value)) {
-            return helpers_dataset.TAU * (Math.abs(value) / total);
-        }
-        return 0;
-    }
-    getLabelAndValue(index) {
-        const meta = this._cachedMeta;
-        const chart = this.chart;
-        const labels = chart.data.labels || [];
-        const value = helpers_dataset.formatNumber(meta._parsed[index], chart.options.locale);
-        return {
-            label: labels[index] || '',
-            value
-        };
-    }
-    getMaxBorderWidth(arcs) {
-        let max = 0;
-        const chart = this.chart;
-        let i, ilen, meta, controller, options;
-        if (!arcs) {
-            for(i = 0, ilen = chart.data.datasets.length; i < ilen; ++i){
-                if (chart.isDatasetVisible(i)) {
-                    meta = chart.getDatasetMeta(i);
-                    arcs = meta.data;
-                    controller = meta.controller;
-                    break;
-                }
-            }
-        }
-        if (!arcs) {
-            return 0;
-        }
-        for(i = 0, ilen = arcs.length; i < ilen; ++i){
-            options = controller.resolveDataElementOptions(i);
-            if (options.borderAlign !== 'inner') {
-                max = Math.max(max, options.borderWidth || 0, options.hoverBorderWidth || 0);
-            }
-        }
-        return max;
-    }
-    getMaxOffset(arcs) {
-        let max = 0;
-        for(let i = 0, ilen = arcs.length; i < ilen; ++i){
-            const options = this.resolveDataElementOptions(i);
-            max = Math.max(max, options.offset || 0, options.hoverOffset || 0);
-        }
-        return max;
-    }
- _getRingWeightOffset(datasetIndex) {
-        let ringWeightOffset = 0;
-        for(let i = 0; i < datasetIndex; ++i){
-            if (this.chart.isDatasetVisible(i)) {
-                ringWeightOffset += this._getRingWeight(i);
-            }
-        }
-        return ringWeightOffset;
-    }
- _getRingWeight(datasetIndex) {
-        return Math.max(helpers_dataset.valueOrDefault(this.chart.data.datasets[datasetIndex].weight, 1), 0);
-    }
- _getVisibleDatasetWeightTotal() {
-        return this._getRingWeightOffset(this.chart.data.datasets.length) || 1;
-    }
-}
-
-class LineController extends DatasetController {
-    static id = 'line';
- static defaults = {
-        datasetElementType: 'line',
-        dataElementType: 'point',
-        showLine: true,
-        spanGaps: false
-    };
- static overrides = {
-        scales: {
-            _index_: {
-                type: 'category'
-            },
-            _value_: {
-                type: 'linear'
-            }
-        }
-    };
-    initialize() {
-        this.enableOptionSharing = true;
-        this.supportsDecimation = true;
-        super.initialize();
-    }
-    update(mode) {
-        const meta = this._cachedMeta;
-        const { dataset: line , data: points = [] , _dataset  } = meta;
-        const animationsDisabled = this.chart._animationsDisabled;
-        let { start , count  } = helpers_dataset._getStartAndCountOfVisiblePoints(meta, points, animationsDisabled);
-        this._drawStart = start;
-        this._drawCount = count;
-        if (helpers_dataset._scaleRangesChanged(meta)) {
-            start = 0;
-            count = points.length;
-        }
-        line._chart = this.chart;
-        line._datasetIndex = this.index;
-        line._decimated = !!_dataset._decimated;
-        line.points = points;
-        const options = this.resolveDatasetElementOptions(mode);
-        if (!this.options.showLine) {
-            options.borderWidth = 0;
-        }
-        options.segment = this.options.segment;
-        this.updateElement(line, undefined, {
-            animated: !animationsDisabled,
-            options
-        }, mode);
-        this.updateElements(points, start, count, mode);
-    }
-    updateElements(points, start, count, mode) {
-        const reset = mode === 'reset';
-        const { iScale , vScale , _stacked , _dataset  } = this._cachedMeta;
-        const { sharedOptions , includeOptions  } = this._getSharedOptions(start, mode);
-        const iAxis = iScale.axis;
-        const vAxis = vScale.axis;
-        const { spanGaps , segment  } = this.options;
-        const maxGapLength = helpers_dataset.isNumber(spanGaps) ? spanGaps : Number.POSITIVE_INFINITY;
-        const directUpdate = this.chart._animationsDisabled || reset || mode === 'none';
-        const end = start + count;
-        const pointsCount = points.length;
-        let prevParsed = start > 0 && this.getParsed(start - 1);
-        for(let i = 0; i < pointsCount; ++i){
-            const point = points[i];
-            const properties = directUpdate ? point : {};
-            if (i < start || i >= end) {
-                properties.skip = true;
-                continue;
-            }
-            const parsed = this.getParsed(i);
-            const nullData = helpers_dataset.isNullOrUndef(parsed[vAxis]);
-            const iPixel = properties[iAxis] = iScale.getPixelForValue(parsed[iAxis], i);
-            const vPixel = properties[vAxis] = reset || nullData ? vScale.getBasePixel() : vScale.getPixelForValue(_stacked ? this.applyStack(vScale, parsed, _stacked) : parsed[vAxis], i);
-            properties.skip = isNaN(iPixel) || isNaN(vPixel) || nullData;
-            properties.stop = i > 0 && Math.abs(parsed[iAxis] - prevParsed[iAxis]) > maxGapLength;
-            if (segment) {
-                properties.parsed = parsed;
-                properties.raw = _dataset.data[i];
-            }
-            if (includeOptions) {
-                properties.options = sharedOptions || this.resolveDataElementOptions(i, point.active ? 'active' : mode);
-            }
-            if (!directUpdate) {
-                this.updateElement(point, i, properties, mode);
-            }
-            prevParsed = parsed;
-        }
-    }
- getMaxOverflow() {
-        const meta = this._cachedMeta;
-        const dataset = meta.dataset;
-        const border = dataset.options && dataset.options.borderWidth || 0;
-        const data = meta.data || [];
-        if (!data.length) {
-            return border;
-        }
-        const firstPoint = data[0].size(this.resolveDataElementOptions(0));
-        const lastPoint = data[data.length - 1].size(this.resolveDataElementOptions(data.length - 1));
-        return Math.max(border, firstPoint, lastPoint) / 2;
-    }
-    draw() {
-        const meta = this._cachedMeta;
-        meta.dataset.updateControlPoints(this.chart.chartArea, meta.iScale.axis);
-        super.draw();
-    }
-}
-
-class PolarAreaController extends DatasetController {
-    static id = 'polarArea';
- static defaults = {
-        dataElementType: 'arc',
-        animation: {
-            animateRotate: true,
-            animateScale: true
-        },
-        animations: {
-            numbers: {
-                type: 'number',
-                properties: [
-                    'x',
-                    'y',
-                    'startAngle',
-                    'endAngle',
-                    'innerRadius',
-                    'outerRadius'
-                ]
-            }
-        },
-        indexAxis: 'r',
-        startAngle: 0
-    };
- static overrides = {
-        aspectRatio: 1,
-        plugins: {
-            legend: {
-                labels: {
-                    generateLabels (chart) {
-                        const data = chart.data;
-                        if (data.labels.length && data.datasets.length) {
-                            const { labels: { pointStyle , color  }  } = chart.legend.options;
-                            return data.labels.map((label, i)=>{
-                                const meta = chart.getDatasetMeta(0);
-                                const style = meta.controller.getStyle(i);
-                                return {
-                                    text: label,
-                                    fillStyle: style.backgroundColor,
-                                    strokeStyle: style.borderColor,
-                                    fontColor: color,
-                                    lineWidth: style.borderWidth,
-                                    pointStyle: pointStyle,
-                                    hidden: !chart.getDataVisibility(i),
-                                    index: i
-                                };
-                            });
-                        }
-                        return [];
-                    }
-                },
-                onClick (e, legendItem, legend) {
-                    legend.chart.toggleDataVisibility(legendItem.index);
-                    legend.chart.update();
-                }
-            }
-        },
-        scales: {
-            r: {
-                type: 'radialLinear',
-                angleLines: {
-                    display: false
-                },
-                beginAtZero: true,
-                grid: {
-                    circular: true
-                },
-                pointLabels: {
-                    display: false
-                },
-                startAngle: 0
-            }
-        }
-    };
-    constructor(chart, datasetIndex){
-        super(chart, datasetIndex);
-        this.innerRadius = undefined;
-        this.outerRadius = undefined;
-    }
-    getLabelAndValue(index) {
-        const meta = this._cachedMeta;
-        const chart = this.chart;
-        const labels = chart.data.labels || [];
-        const value = helpers_dataset.formatNumber(meta._parsed[index].r, chart.options.locale);
-        return {
-            label: labels[index] || '',
-            value
-        };
-    }
-    parseObjectData(meta, data, start, count) {
-        return helpers_dataset._parseObjectDataRadialScale.bind(this)(meta, data, start, count);
-    }
-    update(mode) {
-        const arcs = this._cachedMeta.data;
-        this._updateRadius();
-        this.updateElements(arcs, 0, arcs.length, mode);
-    }
- getMinMax() {
-        const meta = this._cachedMeta;
-        const range = {
-            min: Number.POSITIVE_INFINITY,
-            max: Number.NEGATIVE_INFINITY
-        };
-        meta.data.forEach((element, index)=>{
-            const parsed = this.getParsed(index).r;
-            if (!isNaN(parsed) && this.chart.getDataVisibility(index)) {
-                if (parsed < range.min) {
-                    range.min = parsed;
-                }
-                if (parsed > range.max) {
-                    range.max = parsed;
-                }
-            }
-        });
-        return range;
-    }
- _updateRadius() {
-        const chart = this.chart;
-        const chartArea = chart.chartArea;
-        const opts = chart.options;
-        const minSize = Math.min(chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
-        const outerRadius = Math.max(minSize / 2, 0);
-        const innerRadius = Math.max(opts.cutoutPercentage ? outerRadius / 100 * opts.cutoutPercentage : 1, 0);
-        const radiusLength = (outerRadius - innerRadius) / chart.getVisibleDatasetCount();
-        this.outerRadius = outerRadius - radiusLength * this.index;
-        this.innerRadius = this.outerRadius - radiusLength;
-    }
-    updateElements(arcs, start, count, mode) {
-        const reset = mode === 'reset';
-        const chart = this.chart;
-        const opts = chart.options;
-        const animationOpts = opts.animation;
-        const scale = this._cachedMeta.rScale;
-        const centerX = scale.xCenter;
-        const centerY = scale.yCenter;
-        const datasetStartAngle = scale.getIndexAngle(0) - 0.5 * helpers_dataset.PI;
-        let angle = datasetStartAngle;
-        let i;
-        const defaultAngle = 360 / this.countVisibleElements();
-        for(i = 0; i < start; ++i){
-            angle += this._computeAngle(i, mode, defaultAngle);
-        }
-        for(i = start; i < start + count; i++){
-            const arc = arcs[i];
-            let startAngle = angle;
-            let endAngle = angle + this._computeAngle(i, mode, defaultAngle);
-            let outerRadius = chart.getDataVisibility(i) ? scale.getDistanceFromCenterForValue(this.getParsed(i).r) : 0;
-            angle = endAngle;
-            if (reset) {
-                if (animationOpts.animateScale) {
-                    outerRadius = 0;
-                }
-                if (animationOpts.animateRotate) {
-                    startAngle = endAngle = datasetStartAngle;
-                }
-            }
-            const properties = {
-                x: centerX,
-                y: centerY,
-                innerRadius: 0,
-                outerRadius,
-                startAngle,
-                endAngle,
-                options: this.resolveDataElementOptions(i, arc.active ? 'active' : mode)
-            };
-            this.updateElement(arc, i, properties, mode);
-        }
-    }
-    countVisibleElements() {
-        const meta = this._cachedMeta;
-        let count = 0;
-        meta.data.forEach((element, index)=>{
-            if (!isNaN(this.getParsed(index).r) && this.chart.getDataVisibility(index)) {
-                count++;
-            }
-        });
-        return count;
-    }
- _computeAngle(index, mode, defaultAngle) {
-        return this.chart.getDataVisibility(index) ? helpers_dataset.toRadians(this.resolveDataElementOptions(index, mode).angle || defaultAngle) : 0;
-    }
-}
-
-class PieController extends DoughnutController {
-    static id = 'pie';
- static defaults = {
-        cutout: 0,
-        rotation: 0,
-        circumference: 360,
-        radius: '100%'
-    };
-}
-
-class RadarController extends DatasetController {
-    static id = 'radar';
- static defaults = {
-        datasetElementType: 'line',
-        dataElementType: 'point',
-        indexAxis: 'r',
-        showLine: true,
-        elements: {
-            line: {
-                fill: 'start'
-            }
-        }
-    };
- static overrides = {
-        aspectRatio: 1,
-        scales: {
-            r: {
-                type: 'radialLinear'
-            }
-        }
-    };
- getLabelAndValue(index) {
-        const vScale = this._cachedMeta.vScale;
-        const parsed = this.getParsed(index);
-        return {
-            label: vScale.getLabels()[index],
-            value: '' + vScale.getLabelForValue(parsed[vScale.axis])
-        };
-    }
-    parseObjectData(meta, data, start, count) {
-        return helpers_dataset._parseObjectDataRadialScale.bind(this)(meta, data, start, count);
-    }
-    update(mode) {
-        const meta = this._cachedMeta;
-        const line = meta.dataset;
-        const points = meta.data || [];
-        const labels = meta.iScale.getLabels();
-        line.points = points;
-        if (mode !== 'resize') {
-            const options = this.resolveDatasetElementOptions(mode);
-            if (!this.options.showLine) {
-                options.borderWidth = 0;
-            }
-            const properties = {
-                _loop: true,
-                _fullLoop: labels.length === points.length,
-                options
-            };
-            this.updateElement(line, undefined, properties, mode);
-        }
-        this.updateElements(points, 0, points.length, mode);
-    }
-    updateElements(points, start, count, mode) {
-        const scale = this._cachedMeta.rScale;
-        const reset = mode === 'reset';
-        for(let i = start; i < start + count; i++){
-            const point = points[i];
-            const options = this.resolveDataElementOptions(i, point.active ? 'active' : mode);
-            const pointPosition = scale.getPointPositionForValue(i, this.getParsed(i).r);
-            const x = reset ? scale.xCenter : pointPosition.x;
-            const y = reset ? scale.yCenter : pointPosition.y;
-            const properties = {
-                x,
-                y,
-                angle: pointPosition.angle,
-                skip: isNaN(x) || isNaN(y),
-                options
-            };
-            this.updateElement(point, i, properties, mode);
-        }
-    }
-}
-
-class ScatterController extends DatasetController {
-    static id = 'scatter';
- static defaults = {
-        datasetElementType: false,
-        dataElementType: 'point',
-        showLine: false,
-        fill: false
-    };
- static overrides = {
-        interaction: {
-            mode: 'point'
-        },
-        scales: {
-            x: {
-                type: 'linear'
-            },
-            y: {
-                type: 'linear'
-            }
-        }
-    };
- getLabelAndValue(index) {
-        const meta = this._cachedMeta;
-        const labels = this.chart.data.labels || [];
-        const { xScale , yScale  } = meta;
-        const parsed = this.getParsed(index);
-        const x = xScale.getLabelForValue(parsed.x);
-        const y = yScale.getLabelForValue(parsed.y);
-        return {
-            label: labels[index] || '',
-            value: '(' + x + ', ' + y + ')'
-        };
-    }
-    update(mode) {
-        const meta = this._cachedMeta;
-        const { data: points = []  } = meta;
-        const animationsDisabled = this.chart._animationsDisabled;
-        let { start , count  } = helpers_dataset._getStartAndCountOfVisiblePoints(meta, points, animationsDisabled);
-        this._drawStart = start;
-        this._drawCount = count;
-        if (helpers_dataset._scaleRangesChanged(meta)) {
-            start = 0;
-            count = points.length;
-        }
-        if (this.options.showLine) {
-            if (!this.datasetElementType) {
-                this.addElements();
-            }
-            const { dataset: line , _dataset  } = meta;
-            line._chart = this.chart;
-            line._datasetIndex = this.index;
-            line._decimated = !!_dataset._decimated;
-            line.points = points;
-            const options = this.resolveDatasetElementOptions(mode);
-            options.segment = this.options.segment;
-            this.updateElement(line, undefined, {
-                animated: !animationsDisabled,
-                options
-            }, mode);
-        } else if (this.datasetElementType) {
-            delete meta.dataset;
-            this.datasetElementType = false;
-        }
-        this.updateElements(points, start, count, mode);
-    }
-    addElements() {
-        const { showLine  } = this.options;
-        if (!this.datasetElementType && showLine) {
-            this.datasetElementType = this.chart.registry.getElement('line');
-        }
-        super.addElements();
-    }
-    updateElements(points, start, count, mode) {
-        const reset = mode === 'reset';
-        const { iScale , vScale , _stacked , _dataset  } = this._cachedMeta;
-        const firstOpts = this.resolveDataElementOptions(start, mode);
-        const sharedOptions = this.getSharedOptions(firstOpts);
-        const includeOptions = this.includeOptions(mode, sharedOptions);
-        const iAxis = iScale.axis;
-        const vAxis = vScale.axis;
-        const { spanGaps , segment  } = this.options;
-        const maxGapLength = helpers_dataset.isNumber(spanGaps) ? spanGaps : Number.POSITIVE_INFINITY;
-        const directUpdate = this.chart._animationsDisabled || reset || mode === 'none';
-        let prevParsed = start > 0 && this.getParsed(start - 1);
-        for(let i = start; i < start + count; ++i){
-            const point = points[i];
-            const parsed = this.getParsed(i);
-            const properties = directUpdate ? point : {};
-            const nullData = helpers_dataset.isNullOrUndef(parsed[vAxis]);
-            const iPixel = properties[iAxis] = iScale.getPixelForValue(parsed[iAxis], i);
-            const vPixel = properties[vAxis] = reset || nullData ? vScale.getBasePixel() : vScale.getPixelForValue(_stacked ? this.applyStack(vScale, parsed, _stacked) : parsed[vAxis], i);
-            properties.skip = isNaN(iPixel) || isNaN(vPixel) || nullData;
-            properties.stop = i > 0 && Math.abs(parsed[iAxis] - prevParsed[iAxis]) > maxGapLength;
-            if (segment) {
-                properties.parsed = parsed;
-                properties.raw = _dataset.data[i];
-            }
-            if (includeOptions) {
-                properties.options = sharedOptions || this.resolveDataElementOptions(i, point.active ? 'active' : mode);
-            }
-            if (!directUpdate) {
-                this.updateElement(point, i, properties, mode);
-            }
-            prevParsed = parsed;
-        }
-        this.updateSharedOptions(sharedOptions, mode, firstOpts);
-    }
- getMaxOverflow() {
-        const meta = this._cachedMeta;
-        const data = meta.data || [];
-        if (!this.options.showLine) {
-            let max = 0;
-            for(let i = data.length - 1; i >= 0; --i){
-                max = Math.max(max, data[i].size(this.resolveDataElementOptions(i)) / 2);
-            }
-            return max > 0 && max;
-        }
-        const dataset = meta.dataset;
-        const border = dataset.options && dataset.options.borderWidth || 0;
-        if (!data.length) {
-            return border;
-        }
-        const firstPoint = data[0].size(this.resolveDataElementOptions(0));
-        const lastPoint = data[data.length - 1].size(this.resolveDataElementOptions(data.length - 1));
-        return Math.max(border, firstPoint, lastPoint) / 2;
-    }
-}
-
-var controllers = /*#__PURE__*/Object.freeze({
-__proto__: null,
-BarController: BarController,
-BubbleController: BubbleController,
-DoughnutController: DoughnutController,
-LineController: LineController,
-PieController: PieController,
-PolarAreaController: PolarAreaController,
-RadarController: RadarController,
-ScatterController: ScatterController
-});
-
-/**
- * @namespace Chart._adapters
- * @since 2.8.0
- * @private
- */ function abstract() {
-    throw new Error('This method is not implemented: Check that a complete date adapter is provided.');
-}
-/**
- * Date adapter (current used by the time scale)
- * @namespace Chart._adapters._date
- * @memberof Chart._adapters
- * @private
- */ class DateAdapterBase {
-    /**
-   * Override default date adapter methods.
-   * Accepts type parameter to define options type.
-   * @example
-   * Chart._adapters._date.override<{myAdapterOption: string}>({
-   *   init() {
-   *     console.log(this.options.myAdapterOption);
-   *   }
-   * })
-   */ static override(members) {
-        Object.assign(DateAdapterBase.prototype, members);
-    }
-    options;
-    constructor(options){
-        this.options = options || {};
-    }
-    // eslint-disable-next-line @typescript-eslint/no-empty-function
-    init() {}
-    formats() {
-        return abstract();
-    }
-    parse() {
-        return abstract();
-    }
-    format() {
-        return abstract();
-    }
-    add() {
-        return abstract();
-    }
-    diff() {
-        return abstract();
-    }
-    startOf() {
-        return abstract();
-    }
-    endOf() {
-        return abstract();
-    }
-}
-var adapters = {
-    _date: DateAdapterBase
-};
-
-function binarySearch(metaset, axis, value, intersect) {
-    const { controller , data , _sorted  } = metaset;
-    const iScale = controller._cachedMeta.iScale;
-    const spanGaps = metaset.dataset ? metaset.dataset.options ? metaset.dataset.options.spanGaps : null : null;
-    if (iScale && axis === iScale.axis && axis !== 'r' && _sorted && data.length) {
-        const lookupMethod = iScale._reversePixels ? helpers_dataset._rlookupByKey : helpers_dataset._lookupByKey;
-        if (!intersect) {
-            const result = lookupMethod(data, axis, value);
-            if (spanGaps) {
-                const { vScale  } = controller._cachedMeta;
-                const { _parsed  } = metaset;
-                const distanceToDefinedLo = _parsed.slice(0, result.lo + 1).reverse().findIndex((point)=>!helpers_dataset.isNullOrUndef(point[vScale.axis]));
-                result.lo -= Math.max(0, distanceToDefinedLo);
-                const distanceToDefinedHi = _parsed.slice(result.hi).findIndex((point)=>!helpers_dataset.isNullOrUndef(point[vScale.axis]));
-                result.hi += Math.max(0, distanceToDefinedHi);
-            }
-            return result;
-        } else if (controller._sharedOptions) {
-            const el = data[0];
-            const range = typeof el.getRange === 'function' && el.getRange(axis);
-            if (range) {
-                const start = lookupMethod(data, axis, value - range);
-                const end = lookupMethod(data, axis, value + range);
-                return {
-                    lo: start.lo,
-                    hi: end.hi
-                };
-            }
-        }
-    }
-    return {
-        lo: 0,
-        hi: data.length - 1
-    };
-}
- function evaluateInteractionItems(chart, axis, position, handler, intersect) {
-    const metasets = chart.getSortedVisibleDatasetMetas();
-    const value = position[axis];
-    for(let i = 0, ilen = metasets.length; i < ilen; ++i){
-        const { index , data  } = metasets[i];
-        const { lo , hi  } = binarySearch(metasets[i], axis, value, intersect);
-        for(let j = lo; j <= hi; ++j){
-            const element = data[j];
-            if (!element.skip) {
-                handler(element, index, j);
-            }
-        }
-    }
-}
- function getDistanceMetricForAxis(axis) {
-    const useX = axis.indexOf('x') !== -1;
-    const useY = axis.indexOf('y') !== -1;
-    return function(pt1, pt2) {
-        const deltaX = useX ? Math.abs(pt1.x - pt2.x) : 0;
-        const deltaY = useY ? Math.abs(pt1.y - pt2.y) : 0;
-        return Math.sqrt(Math.pow(deltaX, 2) + Math.pow(deltaY, 2));
-    };
-}
- function getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible) {
-    const items = [];
-    if (!includeInvisible && !chart.isPointInArea(position)) {
-        return items;
-    }
-    const evaluationFunc = function(element, datasetIndex, index) {
-        if (!includeInvisible && !helpers_dataset._isPointInArea(element, chart.chartArea, 0)) {
-            return;
-        }
-        if (element.inRange(position.x, position.y, useFinalPosition)) {
-            items.push({
-                element,
-                datasetIndex,
-                index
-            });
-        }
-    };
-    evaluateInteractionItems(chart, axis, position, evaluationFunc, true);
-    return items;
-}
- function getNearestRadialItems(chart, position, axis, useFinalPosition) {
-    let items = [];
-    function evaluationFunc(element, datasetIndex, index) {
-        const { startAngle , endAngle  } = element.getProps([
-            'startAngle',
-            'endAngle'
-        ], useFinalPosition);
-        const { angle  } = helpers_dataset.getAngleFromPoint(element, {
-            x: position.x,
-            y: position.y
-        });
-        if (helpers_dataset._angleBetween(angle, startAngle, endAngle)) {
-            items.push({
-                element,
-                datasetIndex,
-                index
-            });
-        }
-    }
-    evaluateInteractionItems(chart, axis, position, evaluationFunc);
-    return items;
-}
- function getNearestCartesianItems(chart, position, axis, intersect, useFinalPosition, includeInvisible) {
-    let items = [];
-    const distanceMetric = getDistanceMetricForAxis(axis);
-    let minDistance = Number.POSITIVE_INFINITY;
-    function evaluationFunc(element, datasetIndex, index) {
-        const inRange = element.inRange(position.x, position.y, useFinalPosition);
-        if (intersect && !inRange) {
-            return;
-        }
-        const center = element.getCenterPoint(useFinalPosition);
-        const pointInArea = !!includeInvisible || chart.isPointInArea(center);
-        if (!pointInArea && !inRange) {
-            return;
-        }
-        const distance = distanceMetric(position, center);
-        if (distance < minDistance) {
-            items = [
-                {
-                    element,
-                    datasetIndex,
-                    index
-                }
-            ];
-            minDistance = distance;
-        } else if (distance === minDistance) {
-            items.push({
-                element,
-                datasetIndex,
-                index
-            });
-        }
-    }
-    evaluateInteractionItems(chart, axis, position, evaluationFunc);
-    return items;
-}
- function getNearestItems(chart, position, axis, intersect, useFinalPosition, includeInvisible) {
-    if (!includeInvisible && !chart.isPointInArea(position)) {
-        return [];
-    }
-    return axis === 'r' && !intersect ? getNearestRadialItems(chart, position, axis, useFinalPosition) : getNearestCartesianItems(chart, position, axis, intersect, useFinalPosition, includeInvisible);
-}
- function getAxisItems(chart, position, axis, intersect, useFinalPosition) {
-    const items = [];
-    const rangeMethod = axis === 'x' ? 'inXRange' : 'inYRange';
-    let intersectsItem = false;
-    evaluateInteractionItems(chart, axis, position, (element, datasetIndex, index)=>{
-        if (element[rangeMethod] && element[rangeMethod](position[axis], useFinalPosition)) {
-            items.push({
-                element,
-                datasetIndex,
-                index
-            });
-            intersectsItem = intersectsItem || element.inRange(position.x, position.y, useFinalPosition);
-        }
-    });
-    if (intersect && !intersectsItem) {
-        return [];
-    }
-    return items;
-}
- var Interaction = {
-    evaluateInteractionItems,
-    modes: {
- index (chart, e, options, useFinalPosition) {
-            const position = helpers_dataset.getRelativePosition(e, chart);
-            const axis = options.axis || 'x';
-            const includeInvisible = options.includeInvisible || false;
-            const items = options.intersect ? getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible) : getNearestItems(chart, position, axis, false, useFinalPosition, includeInvisible);
-            const elements = [];
-            if (!items.length) {
-                return [];
-            }
-            chart.getSortedVisibleDatasetMetas().forEach((meta)=>{
-                const index = items[0].index;
-                const element = meta.data[index];
-                if (element && !element.skip) {
-                    elements.push({
-                        element,
-                        datasetIndex: meta.index,
-                        index
-                    });
-                }
-            });
-            return elements;
-        },
- dataset (chart, e, options, useFinalPosition) {
-            const position = helpers_dataset.getRelativePosition(e, chart);
-            const axis = options.axis || 'xy';
-            const includeInvisible = options.includeInvisible || false;
-            let items = options.intersect ? getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible) : getNearestItems(chart, position, axis, false, useFinalPosition, includeInvisible);
-            if (items.length > 0) {
-                const datasetIndex = items[0].datasetIndex;
-                const data = chart.getDatasetMeta(datasetIndex).data;
-                items = [];
-                for(let i = 0; i < data.length; ++i){
-                    items.push({
-                        element: data[i],
-                        datasetIndex,
-                        index: i
-                    });
-                }
-            }
-            return items;
-        },
- point (chart, e, options, useFinalPosition) {
-            const position = helpers_dataset.getRelativePosition(e, chart);
-            const axis = options.axis || 'xy';
-            const includeInvisible = options.includeInvisible || false;
-            return getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible);
-        },
- nearest (chart, e, options, useFinalPosition) {
-            const position = helpers_dataset.getRelativePosition(e, chart);
-            const axis = options.axis || 'xy';
-            const includeInvisible = options.includeInvisible || false;
-            return getNearestItems(chart, position, axis, options.intersect, useFinalPosition, includeInvisible);
-        },
- x (chart, e, options, useFinalPosition) {
-            const position = helpers_dataset.getRelativePosition(e, chart);
-            return getAxisItems(chart, position, 'x', options.intersect, useFinalPosition);
-        },
- y (chart, e, options, useFinalPosition) {
-            const position = helpers_dataset.getRelativePosition(e, chart);
-            return getAxisItems(chart, position, 'y', options.intersect, useFinalPosition);
-        }
-    }
-};
-
-const STATIC_POSITIONS = [
-    'left',
-    'top',
-    'right',
-    'bottom'
-];
-function filterByPosition(array, position) {
-    return array.filter((v)=>v.pos === position);
-}
-function filterDynamicPositionByAxis(array, axis) {
-    return array.filter((v)=>STATIC_POSITIONS.indexOf(v.pos) === -1 && v.box.axis === axis);
-}
-function sortByWeight(array, reverse) {
-    return array.sort((a, b)=>{
-        const v0 = reverse ? b : a;
-        const v1 = reverse ? a : b;
-        return v0.weight === v1.weight ? v0.index - v1.index : v0.weight - v1.weight;
-    });
-}
-function wrapBoxes(boxes) {
-    const layoutBoxes = [];
-    let i, ilen, box, pos, stack, stackWeight;
-    for(i = 0, ilen = (boxes || []).length; i < ilen; ++i){
-        box = boxes[i];
-        ({ position: pos , options: { stack , stackWeight =1  }  } = box);
-        layoutBoxes.push({
-            index: i,
-            box,
-            pos,
-            horizontal: box.isHorizontal(),
-            weight: box.weight,
-            stack: stack && pos + stack,
-            stackWeight
-        });
-    }
-    return layoutBoxes;
-}
-function buildStacks(layouts) {
-    const stacks = {};
-    for (const wrap of layouts){
-        const { stack , pos , stackWeight  } = wrap;
-        if (!stack || !STATIC_POSITIONS.includes(pos)) {
-            continue;
-        }
-        const _stack = stacks[stack] || (stacks[stack] = {
-            count: 0,
-            placed: 0,
-            weight: 0,
-            size: 0
-        });
-        _stack.count++;
-        _stack.weight += stackWeight;
-    }
-    return stacks;
-}
- function setLayoutDims(layouts, params) {
-    const stacks = buildStacks(layouts);
-    const { vBoxMaxWidth , hBoxMaxHeight  } = params;
-    let i, ilen, layout;
-    for(i = 0, ilen = layouts.length; i < ilen; ++i){
-        layout = layouts[i];
-        const { fullSize  } = layout.box;
-        const stack = stacks[layout.stack];
-        const factor = stack && layout.stackWeight / stack.weight;
-        if (layout.horizontal) {
-            layout.width = factor ? factor * vBoxMaxWidth : fullSize && params.availableWidth;
-            layout.height = hBoxMaxHeight;
-        } else {
-            layout.width = vBoxMaxWidth;
-            layout.height = factor ? factor * hBoxMaxHeight : fullSize && params.availableHeight;
-        }
-    }
-    return stacks;
-}
-function buildLayoutBoxes(boxes) {
-    const layoutBoxes = wrapBoxes(boxes);
-    const fullSize = sortByWeight(layoutBoxes.filter((wrap)=>wrap.box.fullSize), true);
-    const left = sortByWeight(filterByPosition(layoutBoxes, 'left'), true);
-    const right = sortByWeight(filterByPosition(layoutBoxes, 'right'));
-    const top = sortByWeight(filterByPosition(layoutBoxes, 'top'), true);
-    const bottom = sortByWeight(filterByPosition(layoutBoxes, 'bottom'));
-    const centerHorizontal = filterDynamicPositionByAxis(layoutBoxes, 'x');
-    const centerVertical = filterDynamicPositionByAxis(layoutBoxes, 'y');
-    return {
-        fullSize,
-        leftAndTop: left.concat(top),
-        rightAndBottom: right.concat(centerVertical).concat(bottom).concat(centerHorizontal),
-        chartArea: filterByPosition(layoutBoxes, 'chartArea'),
-        vertical: left.concat(right).concat(centerVertical),
-        horizontal: top.concat(bottom).concat(centerHorizontal)
-    };
-}
-function getCombinedMax(maxPadding, chartArea, a, b) {
-    return Math.max(maxPadding[a], chartArea[a]) + Math.max(maxPadding[b], chartArea[b]);
-}
-function updateMaxPadding(maxPadding, boxPadding) {
-    maxPadding.top = Math.max(maxPadding.top, boxPadding.top);
-    maxPadding.left = Math.max(maxPadding.left, boxPadding.left);
-    maxPadding.bottom = Math.max(maxPadding.bottom, boxPadding.bottom);
-    maxPadding.right = Math.max(maxPadding.right, boxPadding.right);
-}
-function updateDims(chartArea, params, layout, stacks) {
-    const { pos , box  } = layout;
-    const maxPadding = chartArea.maxPadding;
-    if (!helpers_dataset.isObject(pos)) {
-        if (layout.size) {
-            chartArea[pos] -= layout.size;
-        }
-        const stack = stacks[layout.stack] || {
-            size: 0,
-            count: 1
-        };
-        stack.size = Math.max(stack.size, layout.horizontal ? box.height : box.width);
-        layout.size = stack.size / stack.count;
-        chartArea[pos] += layout.size;
-    }
-    if (box.getPadding) {
-        updateMaxPadding(maxPadding, box.getPadding());
-    }
-    const newWidth = Math.max(0, params.outerWidth - getCombinedMax(maxPadding, chartArea, 'left', 'right'));
-    const newHeight = Math.max(0, params.outerHeight - getCombinedMax(maxPadding, chartArea, 'top', 'bottom'));
-    const widthChanged = newWidth !== chartArea.w;
-    const heightChanged = newHeight !== chartArea.h;
-    chartArea.w = newWidth;
-    chartArea.h = newHeight;
-    return layout.horizontal ? {
-        same: widthChanged,
-        other: heightChanged
-    } : {
-        same: heightChanged,
-        other: widthChanged
-    };
-}
-function handleMaxPadding(chartArea) {
-    const maxPadding = chartArea.maxPadding;
-    function updatePos(pos) {
-        const change = Math.max(maxPadding[pos] - chartArea[pos], 0);
-        chartArea[pos] += change;
-        return change;
-    }
-    chartArea.y += updatePos('top');
-    chartArea.x += updatePos('left');
-    updatePos('right');
-    updatePos('bottom');
-}
-function getMargins(horizontal, chartArea) {
-    const maxPadding = chartArea.maxPadding;
-    function marginForPositions(positions) {
-        const margin = {
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0
-        };
-        positions.forEach((pos)=>{
-            margin[pos] = Math.max(chartArea[pos], maxPadding[pos]);
-        });
-        return margin;
-    }
-    return horizontal ? marginForPositions([
-        'left',
-        'right'
-    ]) : marginForPositions([
-        'top',
-        'bottom'
-    ]);
-}
-function fitBoxes(boxes, chartArea, params, stacks) {
-    const refitBoxes = [];
-    let i, ilen, layout, box, refit, changed;
-    for(i = 0, ilen = boxes.length, refit = 0; i < ilen; ++i){
-        layout = boxes[i];
-        box = layout.box;
-        box.update(layout.width || chartArea.w, layout.height || chartArea.h, getMargins(layout.horizontal, chartArea));
-        const { same , other  } = updateDims(chartArea, params, layout, stacks);
-        refit |= same && refitBoxes.length;
-        changed = changed || other;
-        if (!box.fullSize) {
-            refitBoxes.push(layout);
-        }
-    }
-    return refit && fitBoxes(refitBoxes, chartArea, params, stacks) || changed;
-}
-function setBoxDims(box, left, top, width, height) {
-    box.top = top;
-    box.left = left;
-    box.right = left + width;
-    box.bottom = top + height;
-    box.width = width;
-    box.height = height;
-}
-function placeBoxes(boxes, chartArea, params, stacks) {
-    const userPadding = params.padding;
-    let { x , y  } = chartArea;
-    for (const layout of boxes){
-        const box = layout.box;
-        const stack = stacks[layout.stack] || {
-            count: 1,
-            placed: 0,
-            weight: 1
-        };
-        const weight = layout.stackWeight / stack.weight || 1;
-        if (layout.horizontal) {
-            const width = chartArea.w * weight;
-            const height = stack.size || box.height;
-            if (helpers_dataset.defined(stack.start)) {
-                y = stack.start;
-            }
-            if (box.fullSize) {
-                setBoxDims(box, userPadding.left, y, params.outerWidth - userPadding.right - userPadding.left, height);
-            } else {
-                setBoxDims(box, chartArea.left + stack.placed, y, width, height);
-            }
-            stack.start = y;
-            stack.placed += width;
-            y = box.bottom;
-        } else {
-            const height = chartArea.h * weight;
-            const width = stack.size || box.width;
-            if (helpers_dataset.defined(stack.start)) {
-                x = stack.start;
-            }
-            if (box.fullSize) {
-                setBoxDims(box, x, userPadding.top, width, params.outerHeight - userPadding.bottom - userPadding.top);
-            } else {
-                setBoxDims(box, x, chartArea.top + stack.placed, width, height);
-            }
-            stack.start = x;
-            stack.placed += height;
-            x = box.right;
-        }
-    }
-    chartArea.x = x;
-    chartArea.y = y;
-}
-var layouts = {
- addBox (chart, item) {
-        if (!chart.boxes) {
-            chart.boxes = [];
-        }
-        item.fullSize = item.fullSize || false;
-        item.position = item.position || 'top';
-        item.weight = item.weight || 0;
-        item._layers = item._layers || function() {
-            return [
-                {
-                    z: 0,
-                    draw (chartArea) {
-                        item.draw(chartArea);
-                    }
-                }
-            ];
-        };
-        chart.boxes.push(item);
-    },
- removeBox (chart, layoutItem) {
-        const index = chart.boxes ? chart.boxes.indexOf(layoutItem) : -1;
-        if (index !== -1) {
-            chart.boxes.splice(index, 1);
-        }
-    },
- configure (chart, item, options) {
-        item.fullSize = options.fullSize;
-        item.position = options.position;
-        item.weight = options.weight;
-    },
- update (chart, width, height, minPadding) {
-        if (!chart) {
-            return;
-        }
-        const padding = helpers_dataset.toPadding(chart.options.layout.padding);
-        const availableWidth = Math.max(width - padding.width, 0);
-        const availableHeight = Math.max(height - padding.height, 0);
-        const boxes = buildLayoutBoxes(chart.boxes);
-        const verticalBoxes = boxes.vertical;
-        const horizontalBoxes = boxes.horizontal;
-        helpers_dataset.each(chart.boxes, (box)=>{
-            if (typeof box.beforeLayout === 'function') {
-                box.beforeLayout();
-            }
-        });
-        const visibleVerticalBoxCount = verticalBoxes.reduce((total, wrap)=>wrap.box.options && wrap.box.options.display === false ? total : total + 1, 0) || 1;
-        const params = Object.freeze({
-            outerWidth: width,
-            outerHeight: height,
-            padding,
-            availableWidth,
-            availableHeight,
-            vBoxMaxWidth: availableWidth / 2 / visibleVerticalBoxCount,
-            hBoxMaxHeight: availableHeight / 2
-        });
-        const maxPadding = Object.assign({}, padding);
-        updateMaxPadding(maxPadding, helpers_dataset.toPadding(minPadding));
-        const chartArea = Object.assign({
-            maxPadding,
-            w: availableWidth,
-            h: availableHeight,
-            x: padding.left,
-            y: padding.top
-        }, padding);
-        const stacks = setLayoutDims(verticalBoxes.concat(horizontalBoxes), params);
-        fitBoxes(boxes.fullSize, chartArea, params, stacks);
-        fitBoxes(verticalBoxes, chartArea, params, stacks);
-        if (fitBoxes(horizontalBoxes, chartArea, params, stacks)) {
-            fitBoxes(verticalBoxes, chartArea, params, stacks);
-        }
-        handleMaxPadding(chartArea);
-        placeBoxes(boxes.leftAndTop, chartArea, params, stacks);
-        chartArea.x += chartArea.w;
-        chartArea.y += chartArea.h;
-        placeBoxes(boxes.rightAndBottom, chartArea, params, stacks);
-        chart.chartArea = {
-            left: chartArea.left,
-            top: chartArea.top,
-            right: chartArea.left + chartArea.w,
-            bottom: chartArea.top + chartArea.h,
-            height: chartArea.h,
-            width: chartArea.w
-        };
-        helpers_dataset.each(boxes.chartArea, (layout)=>{
-            const box = layout.box;
-            Object.assign(box, chart.chartArea);
-            box.update(chartArea.w, chartArea.h, {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0
-            });
-        });
-    }
-};
-
-class BasePlatform {
- acquireContext(canvas, aspectRatio) {}
- releaseContext(context) {
-        return false;
-    }
- addEventListener(chart, type, listener) {}
- removeEventListener(chart, type, listener) {}
- getDevicePixelRatio() {
-        return 1;
-    }
- getMaximumSize(element, width, height, aspectRatio) {
-        width = Math.max(0, width || element.width);
-        height = height || element.height;
-        return {
-            width,
-            height: Math.max(0, aspectRatio ? Math.floor(width / aspectRatio) : height)
-        };
-    }
- isAttached(canvas) {
-        return true;
-    }
- updateConfig(config) {
-    }
-}
-
-class BasicPlatform extends BasePlatform {
-    acquireContext(item) {
-        return item && item.getContext && item.getContext('2d') || null;
-    }
-    updateConfig(config) {
-        config.options.animation = false;
-    }
-}
-
-const EXPANDO_KEY = '$chartjs';
- const EVENT_TYPES = {
-    touchstart: 'mousedown',
-    touchmove: 'mousemove',
-    touchend: 'mouseup',
-    pointerenter: 'mouseenter',
-    pointerdown: 'mousedown',
-    pointermove: 'mousemove',
-    pointerup: 'mouseup',
-    pointerleave: 'mouseout',
-    pointerout: 'mouseout'
-};
-const isNullOrEmpty = (value)=>value === null || value === '';
- function initCanvas(canvas, aspectRatio) {
-    const style = canvas.style;
-    const renderHeight = canvas.getAttribute('height');
-    const renderWidth = canvas.getAttribute('width');
-    canvas[EXPANDO_KEY] = {
-        initial: {
-            height: renderHeight,
-            width: renderWidth,
-            style: {
-                display: style.display,
-                height: style.height,
-                width: style.width
-            }
-        }
-    };
-    style.display = style.display || 'block';
-    style.boxSizing = style.boxSizing || 'border-box';
-    if (isNullOrEmpty(renderWidth)) {
-        const displayWidth = helpers_dataset.readUsedSize(canvas, 'width');
-        if (displayWidth !== undefined) {
-            canvas.width = displayWidth;
-        }
-    }
-    if (isNullOrEmpty(renderHeight)) {
-        if (canvas.style.height === '') {
-            canvas.height = canvas.width / (aspectRatio || 2);
-        } else {
-            const displayHeight = helpers_dataset.readUsedSize(canvas, 'height');
-            if (displayHeight !== undefined) {
-                canvas.height = displayHeight;
-            }
-        }
-    }
-    return canvas;
-}
-const eventListenerOptions = helpers_dataset.supportsEventListenerOptions ? {
-    passive: true
-} : false;
-function addListener(node, type, listener) {
-    if (node) {
-        node.addEventListener(type, listener, eventListenerOptions);
-    }
-}
-function removeListener(chart, type, listener) {
-    if (chart && chart.canvas) {
-        chart.canvas.removeEventListener(type, listener, eventListenerOptions);
-    }
-}
-function fromNativeEvent(event, chart) {
-    const type = EVENT_TYPES[event.type] || event.type;
-    const { x , y  } = helpers_dataset.getRelativePosition(event, chart);
-    return {
-        type,
-        chart,
-        native: event,
-        x: x !== undefined ? x : null,
-        y: y !== undefined ? y : null
-    };
-}
-function nodeListContains(nodeList, canvas) {
-    for (const node of nodeList){
-        if (node === canvas || node.contains(canvas)) {
-            return true;
-        }
-    }
-}
-function createAttachObserver(chart, type, listener) {
-    const canvas = chart.canvas;
-    const observer = new MutationObserver((entries)=>{
-        let trigger = false;
-        for (const entry of entries){
-            trigger = trigger || nodeListContains(entry.addedNodes, canvas);
-            trigger = trigger && !nodeListContains(entry.removedNodes, canvas);
-        }
-        if (trigger) {
-            listener();
-        }
-    });
-    observer.observe(document, {
-        childList: true,
-        subtree: true
-    });
-    return observer;
-}
-function createDetachObserver(chart, type, listener) {
-    const canvas = chart.canvas;
-    const observer = new MutationObserver((entries)=>{
-        let trigger = false;
-        for (const entry of entries){
-            trigger = trigger || nodeListContains(entry.removedNodes, canvas);
-            trigger = trigger && !nodeListContains(entry.addedNodes, canvas);
-        }
-        if (trigger) {
-            listener();
-        }
-    });
-    observer.observe(document, {
-        childList: true,
-        subtree: true
-    });
-    return observer;
-}
-const drpListeningCharts = new Map();
-let oldDevicePixelRatio = 0;
-function onWindowResize() {
-    const dpr = window.devicePixelRatio;
-    if (dpr === oldDevicePixelRatio) {
-        return;
-    }
-    oldDevicePixelRatio = dpr;
-    drpListeningCharts.forEach((resize, chart)=>{
-        if (chart.currentDevicePixelRatio !== dpr) {
-            resize();
-        }
-    });
-}
-function listenDevicePixelRatioChanges(chart, resize) {
-    if (!drpListeningCharts.size) {
-        window.addEventListener('resize', onWindowResize);
-    }
-    drpListeningCharts.set(chart, resize);
-}
-function unlistenDevicePixelRatioChanges(chart) {
-    drpListeningCharts.delete(chart);
-    if (!drpListeningCharts.size) {
-        window.removeEventListener('resize', onWindowResize);
-    }
-}
-function createResizeObserver(chart, type, listener) {
-    const canvas = chart.canvas;
-    const container = canvas && helpers_dataset._getParentNode(canvas);
-    if (!container) {
-        return;
-    }
-    const resize = helpers_dataset.throttled((width, height)=>{
-        const w = container.clientWidth;
-        listener(width, height);
-        if (w < container.clientWidth) {
-            listener();
-        }
-    }, window);
-    const observer = new ResizeObserver((entries)=>{
-        const entry = entries[0];
-        const width = entry.contentRect.width;
-        const height = entry.contentRect.height;
-        if (width === 0 && height === 0) {
-            return;
-        }
-        resize(width, height);
-    });
-    observer.observe(container);
-    listenDevicePixelRatioChanges(chart, resize);
-    return observer;
-}
-function releaseObserver(chart, type, observer) {
-    if (observer) {
-        observer.disconnect();
-    }
-    if (type === 'resize') {
-        unlistenDevicePixelRatioChanges(chart);
-    }
-}
-function createProxyAndListen(chart, type, listener) {
-    const canvas = chart.canvas;
-    const proxy = helpers_dataset.throttled((event)=>{
-        if (chart.ctx !== null) {
-            listener(fromNativeEvent(event, chart));
-        }
-    }, chart);
-    addListener(canvas, type, proxy);
-    return proxy;
-}
- class DomPlatform extends BasePlatform {
- acquireContext(canvas, aspectRatio) {
-        const context = canvas && canvas.getContext && canvas.getContext('2d');
-        if (context && context.canvas === canvas) {
-            initCanvas(canvas, aspectRatio);
-            return context;
-        }
-        return null;
-    }
- releaseContext(context) {
-        const canvas = context.canvas;
-        if (!canvas[EXPANDO_KEY]) {
-            return false;
-        }
-        const initial = canvas[EXPANDO_KEY].initial;
-        [
-            'height',
-            'width'
-        ].forEach((prop)=>{
-            const value = initial[prop];
-            if (helpers_dataset.isNullOrUndef(value)) {
-                canvas.removeAttribute(prop);
-            } else {
-                canvas.setAttribute(prop, value);
-            }
-        });
-        const style = initial.style || {};
-        Object.keys(style).forEach((key)=>{
-            canvas.style[key] = style[key];
-        });
-        canvas.width = canvas.width;
-        delete canvas[EXPANDO_KEY];
-        return true;
-    }
- addEventListener(chart, type, listener) {
-        this.removeEventListener(chart, type);
-        const proxies = chart.$proxies || (chart.$proxies = {});
-        const handlers = {
-            attach: createAttachObserver,
-            detach: createDetachObserver,
-            resize: createResizeObserver
-        };
-        const handler = handlers[type] || createProxyAndListen;
-        proxies[type] = handler(chart, type, listener);
-    }
- removeEventListener(chart, type) {
-        const proxies = chart.$proxies || (chart.$proxies = {});
-        const proxy = proxies[type];
-        if (!proxy) {
-            return;
-        }
-        const handlers = {
-            attach: releaseObserver,
-            detach: releaseObserver,
-            resize: releaseObserver
-        };
-        const handler = handlers[type] || removeListener;
-        handler(chart, type, proxy);
-        proxies[type] = undefined;
-    }
-    getDevicePixelRatio() {
-        return window.devicePixelRatio;
-    }
- getMaximumSize(canvas, width, height, aspectRatio) {
-        return helpers_dataset.getMaximumSize(canvas, width, height, aspectRatio);
-    }
- isAttached(canvas) {
-        const container = canvas && helpers_dataset._getParentNode(canvas);
-        return !!(container && container.isConnected);
-    }
-}
-
-function _detectPlatform(canvas) {
-    if (!helpers_dataset._isDomSupported() || typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
-        return BasicPlatform;
-    }
-    return DomPlatform;
-}
-
 class Element {
     static defaults = {};
     static defaultRoutes = undefined;
@@ -3515,7 +1356,7 @@ class Element {
     options;
     $animations;
     tooltipPosition(useFinalPosition) {
-        const { x , y  } = this.getProps([
+        const { x, y } = this.getProps([
             'x',
             'y'
         ], useFinalPosition);
@@ -3530,7 +1371,6 @@ class Element {
     getProps(props, final) {
         const anims = this.$animations;
         if (!final || !anims) {
-            // let's not create an object, if not needed
             return this;
         }
         const ret = {};
@@ -3543,37 +1383,73 @@ class Element {
 
 function autoSkip(scale, ticks) {
     const tickOpts = scale.options.ticks;
-    const determinedMaxTicks = determineMaxTicks(scale);
+    const determinedMaxTicks = determineMaxTicks(scale, ticks);
     const ticksLimit = Math.min(tickOpts.maxTicksLimit || determinedMaxTicks, determinedMaxTicks);
     const majorIndices = tickOpts.major.enabled ? getMajorIndices(ticks) : [];
     const numMajorIndices = majorIndices.length;
-    const first = majorIndices[0];
-    const last = majorIndices[numMajorIndices - 1];
     const newTicks = [];
     if (numMajorIndices > ticksLimit) {
         skipMajors(ticks, newTicks, majorIndices, numMajorIndices / ticksLimit);
         return newTicks;
     }
-    const spacing = calculateSpacing(majorIndices, ticks, ticksLimit);
-    if (numMajorIndices > 0) {
-        let i, ilen;
-        const avgMajorSpacing = numMajorIndices > 1 ? Math.round((last - first) / (numMajorIndices - 1)) : null;
-        skip(ticks, newTicks, spacing, helpers_dataset.isNullOrUndef(avgMajorSpacing) ? 0 : first - avgMajorSpacing, first);
-        for(i = 0, ilen = numMajorIndices - 1; i < ilen; i++){
-            skip(ticks, newTicks, spacing, majorIndices[i], majorIndices[i + 1]);
-        }
-        skip(ticks, newTicks, spacing, last, helpers_dataset.isNullOrUndef(avgMajorSpacing) ? ticks.length : last + avgMajorSpacing);
+    const step = Math.ceil(calculateSpacing(majorIndices, ticks, ticksLimit));
+    if (numMajorIndices === 0) {
+        skip((i)=>newTicks.push(ticks[i]), step, 0, ticks.length - 1);
         return newTicks;
     }
-    skip(ticks, newTicks, spacing);
+    if (isDescending(ticks)) {
+        const lastIndex = ticks.length - 1;
+        mirror(majorIndices, ticks.length);
+        keepFromMajors(ticks.length, majorIndices, step, (i)=>newTicks.push(ticks[lastIndex - i]));
+        return newTicks.reverse();
+    }
+    keepFromMajors(ticks.length, majorIndices, step, (i)=>newTicks.push(ticks[i]));
     return newTicks;
 }
-function determineMaxTicks(scale) {
+ function keepFromMajors(count, majorIndices, step, keep) {
+    const numMajorIndices = majorIndices.length;
+    const first = majorIndices[0];
+    const last = majorIndices[numMajorIndices - 1];
+    const avgMajorSpacing = numMajorIndices > 1 ? Math.round((last - first) / (numMajorIndices - 1)) : null;
+    const headStart = avgMajorSpacing === null ? 0 : Math.max(first - avgMajorSpacing, 0);
+    const tailEnd = avgMajorSpacing === null ? count - 1 : last + avgMajorSpacing - step;
+    skip(keep, step, first - Math.floor((first - headStart) / step) * step, first - step);
+    for(let i = 0; i < numMajorIndices; i++){
+        const end = i < numMajorIndices - 1 ? majorIndices[i + 1] - step : tailEnd;
+        skip(keep, step, majorIndices[i], Math.min(Math.max(end, majorIndices[i]), count - 1));
+    }
+}
+ function mirror(indices, length) {
+    indices.reverse();
+    for(let i = 0; i < indices.length; i++){
+        indices[i] = length - 1 - indices[i];
+    }
+}
+ function isDescending(ticks) {
+    const first = ticks[0].value;
+    const last = ticks[ticks.length - 1].value;
+    return typeof first === 'number' && typeof last === 'number' && first > last;
+}
+ function determineMaxTicks(scale, ticks) {
     const offset = scale.options.offset;
     const tickLength = scale._tickSize();
     const maxScale = scale._length / tickLength + (offset ? 0 : 1);
     const maxChart = scale._maxLength / tickLength;
-    return Math.floor(Math.min(maxScale, maxChart));
+    const maxTicks = Math.floor(Math.min(maxScale, maxChart));
+    const fromValues = countFromValues(scale, ticks, tickLength);
+    return Number.isFinite(fromValues) ? Math.min(maxTicks, fromValues) : maxTicks;
+}
+ function countFromValues(scale, ticks, tickLength) {
+    if (!ticks.length) {
+        return NaN;
+    }
+    const first = toAxis(scale, ticks[0].value);
+    const last = toAxis(scale, ticks[ticks.length - 1].value);
+    const room = Math.abs(last - first) / scale._valueRange * scale._length / tickLength;
+    return Math.floor(room * (1 + 1e-9)) + 1;
+}
+ function toAxis(scale, value) {
+    return scale._valueToAxis ? scale._valueToAxis(value) : +value;
 }
  function calculateSpacing(majorIndices, ticks, ticksLimit) {
     const evenMajorSpacing = getEvenSpacing(majorIndices);
@@ -3581,9 +1457,7 @@ function determineMaxTicks(scale) {
     if (!evenMajorSpacing) {
         return Math.max(spacing, 1);
     }
-    const factors = helpers_dataset._factorize(evenMajorSpacing);
-    for(let i = 0, ilen = factors.length - 1; i < ilen; i++){
-        const factor = factors[i];
+    for (const factor of helpers_dataset._factorize(evenMajorSpacing)){
         if (factor > spacing) {
             return factor;
         }
@@ -3613,27 +1487,9 @@ function determineMaxTicks(scale) {
         }
     }
 }
- function skip(ticks, newTicks, spacing, majorStart, majorEnd) {
-    const start = helpers_dataset.valueOrDefault(majorStart, 0);
-    const end = Math.min(helpers_dataset.valueOrDefault(majorEnd, ticks.length), ticks.length);
-    let count = 0;
-    let length, i, next;
-    spacing = Math.ceil(spacing);
-    if (majorEnd) {
-        length = majorEnd - majorStart;
-        spacing = length / Math.floor(length / spacing);
-    }
-    next = start;
-    while(next < 0){
-        count++;
-        next = Math.round(start + count * spacing);
-    }
-    for(i = Math.max(start, 0); i < end; i++){
-        if (i === next) {
-            newTicks.push(ticks[i]);
-            count++;
-            next = Math.round(start + count * spacing);
-        }
+ function skip(keep, step, start, end) {
+    for(let i = start; i <= end; i += step){
+        keep(i);
     }
 }
  function getEvenSpacing(arr) {
@@ -3642,7 +1498,7 @@ function determineMaxTicks(scale) {
     if (len < 2) {
         return false;
     }
-    for(diff = arr[0], i = 1; i < len; ++i){
+    for(diff = arr[1] - arr[0], i = 2; i < len; ++i){
         if (arr[i] - arr[i - 1] !== diff) {
             return false;
         }
@@ -3653,6 +1509,9 @@ function determineMaxTicks(scale) {
 const reverseAlign = (align)=>align === 'left' ? 'right' : align === 'right' ? 'left' : align;
 const offsetFromEdge = (scale, edge, offset)=>edge === 'top' || edge === 'left' ? scale[edge] + offset : scale[edge] - offset;
 const getTicksLimit = (ticksLength, maxTicksLimit)=>Math.min(maxTicksLimit || ticksLength, ticksLength);
+function getPixelLimit(endPixel) {
+    return endPixel >= 32767 ? endPixel + 32767 : 32767;
+}
  function sample(arr, numItems) {
     const result = [];
     const increment = arr.length / numItems;
@@ -3663,21 +1522,29 @@ const getTicksLimit = (ticksLength, maxTicksLimit)=>Math.min(maxTicksLimit || ti
     }
     return result;
 }
- function getPixelForGridLine(scale, index, offsetGridLines) {
-    const length = scale.ticks.length;
+ function findTicks(ticks, generatedTicks) {
+    const indices = [];
+    generatedTicks.forEach((tick, index)=>{
+        if (indices.length < ticks.length && tick.value === ticks[indices.length].value) {
+            indices.push(index);
+        }
+    });
+    return indices.length === ticks.length ? indices : [];
+}
+ function getPixelForGridLine(scale, index, offsetGridLines, length, getTickPixel) {
     const validIndex = Math.min(index, length - 1);
     const start = scale._startPixel;
     const end = scale._endPixel;
     const epsilon = 1e-6;
-    let lineValue = scale.getPixelForTick(validIndex);
+    let lineValue = getTickPixel(validIndex);
     let offset;
     if (offsetGridLines) {
         if (length === 1) {
             offset = Math.max(lineValue - start, end - lineValue);
         } else if (index === 0) {
-            offset = (scale.getPixelForTick(1) - lineValue) / 2;
+            offset = (getTickPixel(1) - lineValue) / 2;
         } else {
-            offset = (lineValue - scale.getPixelForTick(validIndex - 1)) / 2;
+            offset = (lineValue - getTickPixel(validIndex - 1)) / 2;
         }
         lineValue += validIndex < index ? offset : -offset;
         if (lineValue < start - epsilon || lineValue > end + epsilon) {
@@ -3698,6 +1565,31 @@ const getTicksLimit = (ticksLength, maxTicksLimit)=>Math.min(maxTicksLimit || ti
             gc.splice(0, gcLen);
         }
     });
+}
+function measureLabel(ctx, caches, label, font) {
+    const { string, lineHeight } = font;
+    ctx.font = string;
+    const cache = caches[string] = caches[string] || {
+        data: Object.create(null),
+        gc: []
+    };
+    let width = 0;
+    let height = 0;
+    if (helpers_dataset.isArray(label)) {
+        for (const line of label){
+            if (!helpers_dataset.isNullOrUndef(line) && !helpers_dataset.isArray(line)) {
+                width = helpers_dataset._measureText(ctx, cache.data, cache.gc, width,  line);
+                height += lineHeight;
+            }
+        }
+    } else if (!helpers_dataset.isNullOrUndef(label)) {
+        width = helpers_dataset._measureText(ctx, cache.data, cache.gc, width, label);
+        height = lineHeight;
+    }
+    return {
+        width,
+        height
+    };
 }
  function getTickMarkLength(options) {
     return options.drawTicks ? options.tickLength : 0;
@@ -3724,16 +1616,13 @@ function createTickContext(parent, index, tick) {
         type: 'tick'
     });
 }
-function titleAlign(align, position, reverse) {
-     let ret = helpers_dataset._toLeftRightCenter(align);
-    if (reverse && position !== 'right' || !reverse && position === 'right') {
-        ret = reverseAlign(ret);
-    }
-    return ret;
+function titleAlign(align, rotation) {
+    const textAlign = helpers_dataset._toLeftRightCenter(align);
+    return rotation > 0 ? reverseAlign(textAlign) : textAlign;
 }
 function titleArgs(scale, offset, position, align) {
-    const { top , left , bottom , right , chart  } = scale;
-    const { chartArea , scales  } = chart;
+    const { top, left, bottom, right, chart } = scale;
+    const { chartArea, scales } = chart;
     let rotation = 0;
     let maxWidth, titleX, titleY;
     const height = bottom - top;
@@ -3802,6 +1691,8 @@ class Scale extends Element {
         this.max = undefined;
         this._range = undefined;
          this.ticks = [];
+         this._generatedTicks = null;
+ this._ticksAreSlots = false;
          this._gridLineItems = null;
          this._labelItems = null;
          this._labelSizes = null;
@@ -3833,7 +1724,7 @@ class Scale extends Element {
         return raw;
     }
  getUserBounds() {
-        let { _userMin , _userMax , _suggestedMin , _suggestedMax  } = this;
+        let { _userMin, _userMax, _suggestedMin, _suggestedMax } = this;
         _userMin = helpers_dataset.finiteOrDefault(_userMin, Number.POSITIVE_INFINITY);
         _userMax = helpers_dataset.finiteOrDefault(_userMax, Number.NEGATIVE_INFINITY);
         _suggestedMin = helpers_dataset.finiteOrDefault(_suggestedMin, Number.POSITIVE_INFINITY);
@@ -3846,7 +1737,7 @@ class Scale extends Element {
         };
     }
  getMinMax(canStack) {
-        let { min , max , minDefined , maxDefined  } = this.getUserBounds();
+        let { min, max, minDefined, maxDefined } = this.getUserBounds();
         let range;
         if (minDefined && maxDefined) {
             return {
@@ -3900,7 +1791,7 @@ class Scale extends Element {
         ]);
     }
  update(maxWidth, maxHeight, margins) {
-        const { beginAtZero , grace , ticks: tickOpts  } = this.options;
+        const { beginAtZero, grace, ticks: tickOpts } = this.options;
         const sampleSize = tickOpts.sampleSize;
         this.beforeUpdate();
         this.maxWidth = maxWidth;
@@ -3923,12 +1814,18 @@ class Scale extends Element {
             this.beforeDataLimits();
             this.determineDataLimits();
             this.afterDataLimits();
-            this._range = helpers_dataset._addGrace(this, grace, beginAtZero);
+            const range = helpers_dataset._addGrace(this, grace, beginAtZero);
+            const { minDefined, maxDefined } = this.getUserBounds();
+            this._range = {
+                min: minDefined ? this.min : range.min,
+                max: maxDefined ? this.max : range.max
+            };
             this._dataLimitsCached = true;
         }
         this.beforeBuildTicks();
         this.ticks = this.buildTicks() || [];
         this.afterBuildTicks();
+        this._generatedTicks = this._ticksAreSlots && this.options.grid.offset ? this.ticks.slice() : null;
         const samplingEnabled = sampleSize < this.ticks.length;
         this._convertTicksToLabels(samplingEnabled ? sample(this.ticks, sampleSize) : this.ticks);
         this.configure();
@@ -4086,7 +1983,7 @@ class Scale extends Element {
             width: 0,
             height: 0
         };
-        const { chart , options: { ticks: tickOpts , title: titleOpts , grid: gridOpts  }  } = this;
+        const { chart, options: { ticks: tickOpts, title: titleOpts, grid: gridOpts } } = this;
         const display = this._isVisible();
         const isHorizontal = this.isHorizontal();
         if (display) {
@@ -4099,7 +1996,7 @@ class Scale extends Element {
                 minSize.width = getTickMarkLength(gridOpts) + titleHeight;
             }
             if (tickOpts.display && this.ticks.length) {
-                const { first , last , widest , highest  } = this._getLabelSizes();
+                const { first, last, widest, highest } = this._getLabelSizes();
                 const tickPadding = tickOpts.padding * 2;
                 const angleRadians = helpers_dataset.toRadians(this.labelRotation);
                 const cos = Math.cos(angleRadians);
@@ -4124,12 +2021,22 @@ class Scale extends Element {
         }
     }
     _calculatePadding(first, last, sin, cos) {
-        const { ticks: { align , padding  } , position  } = this.options;
+        const { ticks: { align, padding }, position } = this.options;
         const isRotated = this.labelRotation !== 0;
         const labelsBelowTicks = position !== 'top' && this.axis === 'x';
+        let start = this.getPixelForTick(0);
+        let end = this.getPixelForTick(this.ticks.length - 1);
+        if (this.isHorizontal() ? start > end : start < end) {
+            [first, last, start, end] = [
+                last,
+                first,
+                end,
+                start
+            ];
+        }
         if (this.isHorizontal()) {
-            const offsetLeft = this.getPixelForTick(0) - this.left;
-            const offsetRight = this.right - this.getPixelForTick(this.ticks.length - 1);
+            const offsetLeft = start - this.left;
+            const offsetRight = this.right - end;
             let paddingLeft = 0;
             let paddingRight = 0;
             if (isRotated) {
@@ -4178,7 +2085,7 @@ class Scale extends Element {
         ]);
     }
  isHorizontal() {
-        const { axis , position  } = this.options;
+        const { axis, position } = this.options;
         return position === 'top' || position === 'bottom' || axis === 'x';
     }
  isFullSize() {
@@ -4187,14 +2094,15 @@ class Scale extends Element {
  _convertTicksToLabels(ticks) {
         this.beforeTickToLabelConversion();
         this.generateTickLabels(ticks);
-        let i, ilen;
+        let i, ilen, tick;
+        let count = 0;
         for(i = 0, ilen = ticks.length; i < ilen; i++){
-            if (helpers_dataset.isNullOrUndef(ticks[i].label)) {
-                ticks.splice(i, 1);
-                ilen--;
-                i--;
+            tick = ticks[i];
+            if (!helpers_dataset.isNullOrUndef(tick.label)) {
+                ticks[count++] = tick;
             }
         }
+        ticks.length = count;
         this.afterTickToLabelConversion();
     }
  _getLabelSizes() {
@@ -4210,35 +2118,16 @@ class Scale extends Element {
         return labelSizes;
     }
  _computeLabelSizes(ticks, length, maxTicksLimit) {
-        const { ctx , _longestTextCache: caches  } = this;
+        const { ctx, _longestTextCache: caches } = this;
         const widths = [];
         const heights = [];
         const increment = Math.floor(length / getTicksLimit(length, maxTicksLimit));
         let widestLabelSize = 0;
         let highestLabelSize = 0;
-        let i, j, jlen, label, tickFont, fontString, cache, lineHeight, width, height, nestedLabel;
-        for(i = 0; i < length; i += increment){
-            label = ticks[i].label;
-            tickFont = this._resolveTickFontOptions(i);
-            ctx.font = fontString = tickFont.string;
-            cache = caches[fontString] = caches[fontString] || {
-                data: {},
-                gc: []
-            };
-            lineHeight = tickFont.lineHeight;
-            width = height = 0;
-            if (!helpers_dataset.isNullOrUndef(label) && !helpers_dataset.isArray(label)) {
-                width = helpers_dataset._measureText(ctx, cache.data, cache.gc, width, label);
-                height = lineHeight;
-            } else if (helpers_dataset.isArray(label)) {
-                for(j = 0, jlen = label.length; j < jlen; ++j){
-                    nestedLabel =  label[j];
-                    if (!helpers_dataset.isNullOrUndef(nestedLabel) && !helpers_dataset.isArray(nestedLabel)) {
-                        width = helpers_dataset._measureText(ctx, cache.data, cache.gc, width, nestedLabel);
-                        height += lineHeight;
-                    }
-                }
-            }
+        for(let i = 0; i < length; i += increment){
+            const label = ticks[i].label;
+            const tickFont = this._resolveTickFontOptions(i);
+            const { width, height } = measureLabel(ctx, caches, label, tickFont);
             widths.push(width);
             heights.push(height);
             widestLabelSize = Math.max(width, widestLabelSize);
@@ -4255,9 +2144,7 @@ class Scale extends Element {
             first: valueAt(0),
             last: valueAt(length - 1),
             widest: valueAt(widest),
-            highest: valueAt(highest),
-            widths,
-            heights
+            highest: valueAt(highest)
         };
     }
  getLabelForValue(value) {
@@ -4279,7 +2166,8 @@ class Scale extends Element {
             decimal = 1 - decimal;
         }
         const pixel = this._startPixel + decimal * this._length;
-        return helpers_dataset._int16Range(this._alignToPixels ? helpers_dataset._alignPixel(this.chart, pixel, 0) : pixel);
+        const aligned = this._alignToPixels ? helpers_dataset._alignPixel(this.chart, pixel, 0) : pixel;
+        return helpers_dataset._limitValue(aligned, -32768, getPixelLimit(this._endPixel));
     }
  getDecimalForPixel(pixel) {
         const decimal = (pixel - this._startPixel) / this._length;
@@ -4289,7 +2177,7 @@ class Scale extends Element {
         return this.getPixelForValue(this.getBaseValue());
     }
  getBaseValue() {
-        const { min , max  } = this;
+        const { min, max } = this;
         return min < 0 && max < 0 ? max : min > 0 && max > 0 ? min : 0;
     }
  getContext(index) {
@@ -4318,15 +2206,20 @@ class Scale extends Element {
         }
         return this.getMatchingVisibleMetas().length > 0;
     }
- _computeGridLineItems(chartArea) {
+ _computeGridLineItems(chartArea, borderOnly = false) {
         const axis = this.axis;
         const chart = this.chart;
         const options = this.options;
-        const { grid , position , border  } = options;
+        const { grid, position, border } = options;
         const offset = grid.offset;
         const isHorizontal = this.isHorizontal();
         const ticks = this.ticks;
         const ticksLength = ticks.length + (offset ? 1 : 0);
+        const generatedTicks = this._generatedTicks || ticks;
+        const generatedIndices = offset && ticks.length && generatedTicks.length > ticks.length ? findTicks(ticks, generatedTicks) : [];
+        const useGeneratedTicks = generatedIndices.length > 0;
+        const gridTickCount = useGeneratedTicks ? generatedTicks.length : ticks.length;
+        const getTickPixel = useGeneratedTicks ? (index)=>this.getPixelForValue(generatedTicks[index].value) : (index)=>this.getPixelForTick(index);
         const tl = getTickMarkLength(grid);
         const items = [];
         const borderOpts = border.setContext(this.getContext());
@@ -4386,6 +2279,10 @@ class Scale extends Element {
             x1 = chartArea.left;
             x2 = chartArea.right;
         }
+        this._borderValue = borderValue;
+        if (borderOnly) {
+            return items;
+        }
         const limit = helpers_dataset.valueOrDefault(options.ticks.maxTicksLimit, ticksLength);
         const step = Math.max(1, Math.ceil(ticksLength / limit));
         for(i = 0; i < ticksLength; i += step){
@@ -4400,7 +2297,8 @@ class Scale extends Element {
             const tickColor = optsAtIndex.tickColor;
             const tickBorderDash = optsAtIndex.tickBorderDash || [];
             const tickBorderDashOffset = optsAtIndex.tickBorderDashOffset;
-            lineValue = getPixelForGridLine(this, i, offset);
+            const gridIndex = useGeneratedTicks ? helpers_dataset.valueOrDefault(generatedIndices[i], gridTickCount) : i;
+            lineValue = getPixelForGridLine(this, gridIndex, offset, gridTickCount, getTickPixel);
             if (lineValue === undefined) {
                 continue;
             }
@@ -4430,16 +2328,15 @@ class Scale extends Element {
             });
         }
         this._ticksLength = ticksLength;
-        this._borderValue = borderValue;
         return items;
     }
  _computeLabelItems(chartArea) {
         const axis = this.axis;
         const options = this.options;
-        const { position , ticks: optionTicks  } = options;
+        const { position, ticks: optionTicks } = options;
         const isHorizontal = this.isHorizontal();
         const ticks = this.ticks;
-        const { align , crossAlign , padding , mirror  } = optionTicks;
+        const { align, crossAlign, padding, mirror } = optionTicks;
         const tl = getTickMarkLength(options.grid);
         const tickAndPadding = tl + padding;
         const hTickAndPadding = mirror ? -padding : tickAndPadding;
@@ -4476,7 +2373,7 @@ class Scale extends Element {
             } else if (helpers_dataset.isObject(position)) {
                 const positionAxisID = Object.keys(position)[0];
                 const value = position[positionAxisID];
-                x = this.chart.scales[positionAxisID].getPixelForValue(value);
+                x = this.chart.scales[positionAxisID].getPixelForValue(value) - tickAndPadding;
             }
             textAlign = this._getYAxisLabelAlignment(tl).textAlign;
         }
@@ -4488,6 +2385,8 @@ class Scale extends Element {
             }
         }
         const labelSizes = this._getLabelSizes();
+        const lastTick = ticks.length - 1;
+        const firstTickOnRight = lastTick > 0 && this.getPixelForTick(0) > this.getPixelForTick(lastTick);
         for(i = 0, ilen = ticks.length; i < ilen; ++i){
             tick = ticks[i];
             label = tick.label;
@@ -4505,9 +2404,9 @@ class Scale extends Element {
                 x = pixel;
                 if (textAlign === 'inner') {
                     if (i === ilen - 1) {
-                        tickTextAlign = !this.options.reverse ? 'right' : 'left';
+                        tickTextAlign = !firstTickOnRight ? 'right' : 'left';
                     } else if (i === 0) {
-                        tickTextAlign = !this.options.reverse ? 'left' : 'right';
+                        tickTextAlign = !firstTickOnRight ? 'left' : 'right';
                     } else {
                         tickTextAlign = 'center';
                     }
@@ -4537,36 +2436,33 @@ class Scale extends Element {
                 }
             } else {
                 y = pixel;
-                textOffset = (1 - lineCount) * lineHeight / 2;
+                textOffset = (1 - lineCount) * lineHeight;
+                if (textBaseline === 'top') {
+                    textOffset = 0;
+                } else if (textBaseline === 'middle') {
+                    textOffset /= 2;
+                }
             }
             let backdrop;
             if (optsAtIndex.showLabelBackdrop) {
                 const labelPadding = helpers_dataset.toPadding(optsAtIndex.backdropPadding);
-                const height = labelSizes.heights[i];
-                const width = labelSizes.widths[i];
+                const { height, width } = measureLabel(this.ctx, this._longestTextCache, label, font);
                 let top = textOffset - labelPadding.top;
                 let left = 0 - labelPadding.left;
                 switch(textBaseline){
                     case 'middle':
-                        top -= height / 2;
+                        top -= lineHeight / 2;
                         break;
                     case 'bottom':
-                        top -= height;
+                        top -= lineHeight;
                         break;
                 }
-                switch(textAlign){
+                switch(tickTextAlign){
                     case 'center':
                         left -= width / 2;
                         break;
                     case 'right':
                         left -= width;
-                        break;
-                    case 'inner':
-                        if (i === ilen - 1) {
-                            left -= width;
-                        } else if (i > 0) {
-                            left -= width / 2;
-                        }
                         break;
                 }
                 backdrop = {
@@ -4599,7 +2495,7 @@ class Scale extends Element {
         return items;
     }
     _getXAxisLabelAlignment() {
-        const { position , ticks  } = this.options;
+        const { position, ticks } = this.options;
         const rotation = -helpers_dataset.toRadians(this.labelRotation);
         if (rotation) {
             return position === 'top' ? 'left' : 'right';
@@ -4615,7 +2511,7 @@ class Scale extends Element {
         return align;
     }
     _getYAxisLabelAlignment(tl) {
-        const { position , ticks: { crossAlign , mirror , padding  }  } = this.options;
+        const { position, ticks: { crossAlign, mirror, padding } } = this.options;
         const labelSizes = this._getLabelSizes();
         const tickAndPadding = tl + padding;
         const widest = labelSizes.widest.width;
@@ -4701,7 +2597,7 @@ class Scale extends Element {
         }
     }
  drawBackground() {
-        const { ctx , options: { backgroundColor  } , left , top , width , height  } = this;
+        const { ctx, options: { backgroundColor }, left, top, width, height } = this;
         if (backgroundColor) {
             ctx.save();
             ctx.fillStyle = backgroundColor;
@@ -4772,13 +2668,16 @@ class Scale extends Element {
         }
     }
  drawBorder() {
-        const { chart , ctx , options: { border , grid  }  } = this;
+        const { chart, ctx, options: { border, grid } } = this;
         const borderOpts = border.setContext(this.getContext());
         const axisWidth = border.display ? borderOpts.width : 0;
         if (!axisWidth) {
             return;
         }
         const lastLineWidth = grid.setContext(this.getContext(0)).lineWidth;
+        if (!this._gridLineItems) {
+            this._computeGridLineItems(chart.chartArea, true);
+        }
         const borderValue = this._borderValue;
         let x1, x2, y1, y2;
         if (this.isHorizontal()) {
@@ -4822,7 +2721,7 @@ class Scale extends Element {
         }
     }
  drawTitle() {
-        const { ctx , options: { position , title , reverse  }  } = this;
+        const { ctx, options: { position, title } } = this;
         if (!title.display) {
             return;
         }
@@ -4838,17 +2737,19 @@ class Scale extends Element {
         } else {
             offset += padding.top;
         }
-        const { titleX , titleY , maxWidth , rotation  } = titleArgs(this, offset, position, align);
+        const { titleX, titleY, maxWidth, rotation } = titleArgs(this, offset, position, align);
         helpers_dataset.renderText(ctx, title.text, 0, 0, font, {
             color: title.color,
             maxWidth,
             rotation,
-            textAlign: titleAlign(align, position, reverse),
+            textAlign: titleAlign(align, rotation),
             textBaseline: 'middle',
             translation: [
                 titleX,
                 titleY
-            ]
+            ],
+            strokeColor: title.strokeColor,
+            strokeWidth: title.strokeWidth
         });
     }
     draw(chartArea) {
@@ -4922,6 +2823,2477 @@ class Scale extends Element {
     }
 }
 
+function getAllScaleValues(scale, type) {
+    if (!scale._cache.$bar) {
+        const visibleMetas = scale.getMatchingVisibleMetas(type);
+        let values = [];
+        for(let i = 0, ilen = visibleMetas.length; i < ilen; i++){
+            values = values.concat(visibleMetas[i].controller.getAllParsedValues(scale));
+        }
+        scale._cache.$bar = helpers_dataset._arrayUnique(values.sort((a, b)=>a - b));
+    }
+    return scale._cache.$bar;
+}
+ function getGroupedMetas(chart, iScale, type, hasBar) {
+    const axisID = iScale.axis + 'AxisID';
+    const metasets = chart._getSortedDatasetMetas().filter((meta)=>meta[axisID] === iScale.id && meta.type === type && meta.controller.options.grouped);
+    if (iScale.options.stacked === false) {
+        return metasets.filter((meta)=>meta.visible);
+    }
+    if (metasets.every((meta)=>meta.visible)) {
+        return metasets;
+    }
+    const visibleStacks = new Set(metasets.filter((meta)=>meta.visible && hasBar(meta)).map((meta)=>meta.stack));
+    return metasets.filter((meta)=>meta.visible || meta.stack !== undefined && visibleStacks.has(meta.stack));
+}
+ function findParsed(meta, axis, value, dataIndex) {
+    const parsed = meta._parsed;
+    if (!meta._sorted) {
+        return parsed.find((item)=>item[axis] === value);
+    }
+    const guess = parsed[dataIndex];
+    const isFirst = dataIndex === 0 || parsed[dataIndex - 1] && parsed[dataIndex - 1][axis] !== value;
+    if (guess && guess[axis] === value && isFirst) {
+        return guess;
+    }
+    const { lo, hi } = helpers_dataset._lookupByKey(parsed, axis, value);
+    for (const item of [
+        parsed[lo],
+        parsed[hi]
+    ]){
+        if (item && item[axis] === value) {
+            return item;
+        }
+    }
+    return undefined;
+}
+ function computeMinSampleSize(meta) {
+    const scale = meta.iScale;
+    const values = getAllScaleValues(scale, meta.type);
+    const limit = getPixelLimit(scale._endPixel);
+    let min = scale._length;
+    if (scale.type === 'category' && scale.max > scale.min) {
+        min = Math.abs(scale.getPixelForValue(scale.min + 1) - scale.getPixelForValue(scale.min)) || min;
+    }
+    let i, ilen, curr, prev;
+    const updateMinAndPrev = ()=>{
+        if (curr === limit || curr === -32768) {
+            return;
+        }
+        if (helpers_dataset.defined(prev)) {
+            min = Math.min(min, Math.abs(curr - prev) || min);
+        }
+        prev = curr;
+    };
+    for(i = 0, ilen = values.length; i < ilen; ++i){
+        curr = scale.getPixelForValue(values[i]);
+        updateMinAndPrev();
+    }
+    prev = undefined;
+    for(i = 0, ilen = scale.ticks.length; i < ilen; ++i){
+        curr = scale.getPixelForTick(i);
+        updateMinAndPrev();
+    }
+    return min;
+}
+ function computeFitCategoryTraits(index, ruler, options, stackCount) {
+    const thickness = options.barThickness;
+    let size, ratio;
+    if (helpers_dataset.isNullOrUndef(thickness)) {
+        size = ruler.min * options.categoryPercentage;
+        ratio = options.barPercentage;
+    } else {
+        size = thickness * stackCount;
+        ratio = 1;
+    }
+    return {
+        chunk: size / stackCount,
+        ratio,
+        start: ruler.pixels[index] - size / 2
+    };
+}
+ function computeFlexCategoryTraits(index, ruler, options, stackCount) {
+    const pixels = ruler.pixels;
+    const curr = pixels[index];
+    let prev = index > 0 ? pixels[index - 1] : null;
+    let next = index < pixels.length - 1 ? pixels[index + 1] : null;
+    const percent = options.categoryPercentage;
+    if (prev === null) {
+        prev = curr - (next === null ? ruler.end - ruler.start : next - curr);
+    }
+    if (next === null) {
+        next = curr + curr - prev;
+    }
+    const start = curr - (curr - Math.min(prev, next)) / 2 * percent;
+    const size = Math.abs(next - prev) / 2 * percent;
+    return {
+        chunk: size / stackCount,
+        ratio: options.barPercentage,
+        start
+    };
+}
+function parseFloatBar(entry, item, vScale, i) {
+    const startValue = vScale.parse(entry[0], i);
+    const endValue = vScale.parse(entry[1], i);
+    const min = Math.min(startValue, endValue);
+    const max = Math.max(startValue, endValue);
+    let barStart = min;
+    let barEnd = max;
+    if (Math.abs(min) > Math.abs(max)) {
+        barStart = max;
+        barEnd = min;
+    }
+    item[vScale.axis] = barEnd;
+    item._custom = {
+        barStart,
+        barEnd,
+        start: startValue,
+        end: endValue,
+        min,
+        max
+    };
+}
+function parseValue(entry, item, vScale, i) {
+    if (helpers_dataset.isArray(entry)) {
+        parseFloatBar(entry, item, vScale, i);
+    } else {
+        item[vScale.axis] = vScale.parse(entry, i);
+    }
+    return item;
+}
+function parseArrayOrPrimitive(meta, data, start, count) {
+    const iScale = meta.iScale;
+    const vScale = meta.vScale;
+    const labels = iScale.getLabels();
+    const singleScale = iScale === vScale;
+    const parsed = [];
+    let i, ilen, item, entry;
+    for(i = start, ilen = start + count; i < ilen; ++i){
+        entry = data[i];
+        item = {};
+        item[iScale.axis] = singleScale || iScale.parse(labels[i], i);
+        parsed.push(parseValue(entry, item, vScale, i));
+    }
+    return parsed;
+}
+function isFloatBar(custom) {
+    return custom && custom.barStart !== undefined && custom.barEnd !== undefined;
+}
+function barSign(size, vScale, actualBase) {
+    if (size !== 0) {
+        return helpers_dataset.sign(size);
+    }
+    const direction = helpers_dataset.sign(vScale.getPixelForDecimal(1) - vScale.getPixelForDecimal(0));
+    return direction * (vScale.min >= actualBase ? 1 : -1);
+}
+function borderProps(properties) {
+    let reverse, start, end, top, bottom;
+    if (properties.horizontal) {
+        reverse = properties.base > properties.x;
+        start = 'left';
+        end = 'right';
+    } else {
+        reverse = properties.base < properties.y;
+        start = 'bottom';
+        end = 'top';
+    }
+    if (reverse) {
+        top = 'end';
+        bottom = 'start';
+    } else {
+        top = 'start';
+        bottom = 'end';
+    }
+    return {
+        start,
+        end,
+        reverse,
+        top,
+        bottom
+    };
+}
+function setBorderSkipped(properties, options, stack, index) {
+    let edge = options.borderSkipped;
+    const res = {};
+    if (!edge) {
+        properties.borderSkipped = res;
+        return;
+    }
+    if (edge === true) {
+        properties.borderSkipped = {
+            top: true,
+            right: true,
+            bottom: true,
+            left: true
+        };
+        return;
+    }
+    const { start, end, reverse, top, bottom } = borderProps(properties);
+    if (edge === 'middle' && stack) {
+        properties.enableBorderRadius = true;
+        if ((stack._top || 0) === index) {
+            edge = top;
+        } else if ((stack._bottom || 0) === index) {
+            edge = bottom;
+        } else {
+            res[parseEdge(bottom, start, end, reverse)] = true;
+            edge = top;
+        }
+    }
+    res[parseEdge(edge, start, end, reverse)] = true;
+    properties.borderSkipped = res;
+}
+function parseEdge(edge, a, b, reverse) {
+    if (reverse) {
+        edge = swap(edge, a, b);
+        edge = startEnd(edge, b, a);
+    } else {
+        edge = startEnd(edge, a, b);
+    }
+    return edge;
+}
+function swap(orig, v1, v2) {
+    return orig === v1 ? v2 : orig === v2 ? v1 : orig;
+}
+function startEnd(v, start, end) {
+    return v === 'start' ? start : v === 'end' ? end : v;
+}
+function setInflateAmount(properties, { inflateAmount }, ratio) {
+    properties.inflateAmount = inflateAmount === 'auto' ? ratio === 1 ? 0.33 : 0 : inflateAmount;
+}
+class BarController extends DatasetController {
+    static id = 'bar';
+    static defaults = {
+        datasetElementType: false,
+        dataElementType: 'bar',
+        categoryPercentage: 0.8,
+        barPercentage: 0.9,
+        grouped: true,
+        animations: {
+            numbers: {
+                type: 'number',
+                properties: [
+                    'x',
+                    'y',
+                    'base',
+                    'width',
+                    'height'
+                ]
+            }
+        }
+    };
+    static overrides = {
+        scales: {
+            _index_: {
+                type: 'category',
+                offset: true,
+                grid: {
+                    offset: true
+                }
+            },
+            _value_: {
+                type: 'linear',
+                beginAtZero: true
+            }
+        }
+    };
+ parsePrimitiveData(meta, data, start, count) {
+        return parseArrayOrPrimitive(meta, data, start, count);
+    }
+ parseArrayData(meta, data, start, count) {
+        return parseArrayOrPrimitive(meta, data, start, count);
+    }
+ parseObjectData(meta, data, start, count) {
+        const { iScale, vScale } = meta;
+        const { xAxisKey = 'x', yAxisKey = 'y' } = this._parsing;
+        const iAxisKey = iScale.axis === 'x' ? xAxisKey : yAxisKey;
+        const vAxisKey = vScale.axis === 'x' ? xAxisKey : yAxisKey;
+        const parsed = [];
+        let i, ilen, item, obj;
+        for(i = start, ilen = start + count; i < ilen; ++i){
+            obj = data[i];
+            item = {};
+            item[iScale.axis] = iScale.parse(helpers_dataset.resolveObjectKey(obj, iAxisKey), i);
+            parsed.push(parseValue(helpers_dataset.resolveObjectKey(obj, vAxisKey), item, vScale, i));
+        }
+        return parsed;
+    }
+    updateRangeFromParsed(range, scale, parsed, stack) {
+        super.updateRangeFromParsed(range, scale, parsed, stack);
+        const custom = parsed._custom;
+        if (custom && scale === this._cachedMeta.vScale) {
+            range.min = Math.min(range.min, custom.min);
+            range.max = Math.max(range.max, custom.max);
+        }
+    }
+    getMaxOverflow() {
+        return 0;
+    }
+    getLabelAndValue(index) {
+        const meta = this._cachedMeta;
+        const { iScale, vScale } = meta;
+        const parsed = this.getParsed(index);
+        const custom = parsed._custom;
+        const value = isFloatBar(custom) ? '[' + custom.start + ', ' + custom.end + ']' : '' + vScale.getLabelForValue(parsed[vScale.axis]);
+        return {
+            label: '' + iScale.getLabelForValue(parsed[iScale.axis]),
+            value
+        };
+    }
+ _isDataVisible(index) {
+        return this.chart.getDataVisibility(index) && super._isDataVisible(index);
+    }
+    initialize() {
+        this.enableOptionSharing = true;
+        super.initialize();
+        const meta = this._cachedMeta;
+        meta.stack = this.getDataset().stack;
+    }
+    update(mode) {
+        const meta = this._cachedMeta;
+        this.updateElements(meta.data, 0, meta.data.length, mode);
+    }
+    updateElements(bars, start, count, mode) {
+        const reset = mode === 'reset';
+        const { index, _cachedMeta: { vScale, _stacked } } = this;
+        const base = vScale.getBasePixel();
+        const horizontal = vScale.isHorizontal();
+        const ruler = this._getRuler();
+        const { sharedOptions, includeOptions } = this._getSharedOptions(start, mode);
+        for(let i = start; i < start + count; i++){
+            const parsed = this.getParsed(i);
+            const vpixels = reset || helpers_dataset.isNullOrUndef(parsed[vScale.axis]) ? {
+                base,
+                head: base
+            } : this._calculateBarValuePixels(i);
+            const ipixels = this._calculateBarIndexPixels(i, ruler);
+            const stack = _stacked && parsed._stacks ? parsed._stacks[vScale.axis] : undefined;
+            const properties = {
+                horizontal,
+                base: vpixels.base,
+                enableBorderRadius: !stack || isFloatBar(parsed._custom) || index === stack._top || index === stack._bottom,
+                x: horizontal ? vpixels.head : ipixels.center,
+                y: horizontal ? ipixels.center : vpixels.head,
+                height: horizontal ? ipixels.size : Math.abs(vpixels.size),
+                width: horizontal ? Math.abs(vpixels.size) : ipixels.size
+            };
+            if (includeOptions) {
+                properties.options = sharedOptions || this.resolveDataElementOptions(i, bars[i].active ? 'active' : mode);
+            }
+            const options = properties.options || bars[i].options;
+            setBorderSkipped(properties, options, stack, index);
+            setInflateAmount(properties, options, ruler.ratio);
+            this.updateElement(bars[i], i, properties, mode);
+        }
+    }
+ _getStacks(last, dataIndex) {
+        const { iScale } = this._cachedMeta;
+        const stacked = iScale.options.stacked;
+        const stacks = [];
+        const currentParsed = this._cachedMeta.controller.getParsed(dataIndex);
+        const iScaleValue = currentParsed && currentParsed[iScale.axis];
+        const skipNull = (meta)=>{
+            const parsed = findParsed(meta, iScale.axis, iScaleValue, dataIndex);
+            const val = parsed && parsed[meta.vScale.axis];
+            if (helpers_dataset.isNullOrUndef(val) || isNaN(val)) {
+                return true;
+            }
+        };
+        const metasets = getGroupedMetas(this.chart, iScale, this._type, (meta)=>dataIndex === undefined || !skipNull(meta));
+        for (const meta of metasets){
+            if (dataIndex !== undefined && skipNull(meta)) {
+                continue;
+            }
+            if (stacked === false || stacks.indexOf(meta.stack) === -1 || stacked === undefined && meta.stack === undefined) {
+                stacks.push(meta.stack);
+            }
+            if (meta.index === last) {
+                break;
+            }
+        }
+        if (!stacks.length) {
+            stacks.push(undefined);
+        }
+        return stacks;
+    }
+ _getStackCount(index) {
+        return this._getStacks(undefined, index).length;
+    }
+ _getAxisCount() {
+        return this._getAxis().length;
+    }
+    getFirstScaleIdForIndexAxis() {
+        const scales = this.chart.scales;
+        const indexAxis = this._cachedMeta.indexAxis;
+        return Object.keys(scales).filter((key)=>scales[key].axis === indexAxis).shift();
+    }
+ _getAxis() {
+        const axis = {};
+        const firstScaleAxisId = this.getFirstScaleIdForIndexAxis();
+        const chartType = this.chart.config.type;
+        for (const dataset of this.chart.data.datasets){
+            if ((dataset.type || chartType) !== this._type) {
+                continue;
+            }
+            axis[helpers_dataset.valueOrDefault(this._cachedMeta.indexAxis === 'x' ? dataset.xAxisID : dataset.yAxisID, firstScaleAxisId)] = true;
+        }
+        return Object.keys(axis);
+    }
+ _getStackIndex(datasetIndex, name, dataIndex) {
+        const stacks = this._getStacks(datasetIndex, dataIndex);
+        const index = name !== undefined ? stacks.indexOf(name) : -1;
+        return index === -1 ? stacks.length - 1 : index;
+    }
+ _getRuler() {
+        const opts = this.options;
+        const meta = this._cachedMeta;
+        const iScale = meta.iScale;
+        const pixels = [];
+        let i, ilen;
+        for(i = 0, ilen = meta.data.length; i < ilen; ++i){
+            pixels.push(iScale.getPixelForValue(this.getParsed(i)[iScale.axis], i));
+        }
+        const barThickness = opts.barThickness;
+        const min = barThickness || computeMinSampleSize(meta);
+        const { xAxisID, yAxisID } = this.getDataset();
+        const axisID = meta.indexAxis === 'x' ? xAxisID : yAxisID;
+        return {
+            min,
+            pixels,
+            start: iScale._startPixel,
+            end: iScale._endPixel,
+            stackCount: this._getStackCount(),
+            stackIndex: this._getStackIndex(this.index, meta.stack),
+            axisCount: this._getAxisCount(),
+            axisIndex: this._getAxis().indexOf(helpers_dataset.valueOrDefault(axisID, this.getFirstScaleIdForIndexAxis())),
+            scale: iScale,
+            grouped: opts.grouped,
+            ratio: barThickness ? 1 : opts.categoryPercentage * opts.barPercentage
+        };
+    }
+ _resolveBase(index) {
+        const cache = this._cachedDataOpts;
+        if (cache.$base) {
+            return cache.$base.base;
+        }
+        const config = this.chart.config;
+        const scopes = config.getOptionScopes(this.getDataset(), config.datasetScopeKeys(this._type));
+        const values = config.resolveNamedOptions(scopes, [
+            'base'
+        ], ()=>this.getContext(index));
+        if (values.$shared) {
+            cache.$base = values;
+        }
+        return values.base;
+    }
+ _calculateBarValuePixels(index) {
+        const { _cachedMeta: { vScale, _stacked, index: datasetIndex }, options: { minBarLength } } = this;
+        const baseValue = this._resolveBase(index);
+        const actualBase = baseValue || 0;
+        const parsed = this.getParsed(index);
+        const custom = parsed._custom;
+        const floating = isFloatBar(custom);
+        let value = parsed[vScale.axis];
+        let start = 0;
+        let length = _stacked ? this.applyStack(vScale, parsed, _stacked) : value;
+        let head, size;
+        if (length !== value) {
+            start = length - value;
+            length = value;
+        }
+        if (floating) {
+            value = custom.barStart;
+            length = custom.barEnd - custom.barStart;
+            if (value !== 0 && helpers_dataset.sign(value) !== helpers_dataset.sign(custom.barEnd)) {
+                start = 0;
+            }
+            start += value;
+        }
+        const startValue = !helpers_dataset.isNullOrUndef(baseValue) && !floating ? baseValue : start;
+        let base = vScale.getPixelForValue(startValue);
+        if (this.chart.getDataVisibility(index)) {
+            head = vScale.getPixelForValue(start + length);
+        } else {
+            head = base;
+        }
+        size = head - base;
+        if (Math.abs(size) < minBarLength) {
+            size = barSign(size, vScale, actualBase) * minBarLength;
+            if (value === actualBase) {
+                base -= size / 2;
+            }
+            const startPixel = vScale.getPixelForDecimal(0);
+            const endPixel = vScale.getPixelForDecimal(1);
+            const min = Math.min(startPixel, endPixel);
+            const max = Math.max(startPixel, endPixel);
+            base = Math.max(Math.min(base, max), min);
+            head = base + size;
+            if (_stacked && !floating) {
+                parsed._stacks[vScale.axis]._visualValues[datasetIndex] = vScale.getValueForPixel(head) - vScale.getValueForPixel(base);
+            }
+        }
+        if (base === vScale.getPixelForValue(actualBase)) {
+            const halfGrid = helpers_dataset.sign(size) * vScale.getLineWidthForValue(actualBase) / 2;
+            base += halfGrid;
+            size -= halfGrid;
+        }
+        return {
+            size,
+            base,
+            head
+        };
+    }
+ _calculateBarIndexPixels(index, ruler) {
+        const scale = ruler.scale;
+        const options = this.options;
+        const skipNull = options.skipNull;
+        const maxBarThickness = helpers_dataset.valueOrDefault(options.maxBarThickness, Infinity);
+        let center, size;
+        if (ruler.grouped) {
+            const { axisCount, axisIndex } = ruler;
+            const stackCount = skipNull ? this._getStackCount(index) : ruler.stackCount;
+            const range = options.barThickness === 'flex' ? computeFlexCategoryTraits(index, ruler, options, stackCount * axisCount) : computeFitCategoryTraits(index, ruler, options, stackCount * axisCount);
+            const stackIndex = axisIndex + (skipNull ? this._getStackIndex(this.index, this._cachedMeta.stack, index) : ruler.stackIndex);
+            center = range.start + range.chunk * stackIndex + range.chunk / 2;
+            size = Math.min(maxBarThickness, range.chunk * range.ratio);
+        } else if (options.barThickness === 'flex') {
+            const range = computeFlexCategoryTraits(index, ruler, options, 1);
+            center = range.start + range.chunk / 2;
+            size = Math.min(maxBarThickness, range.chunk * range.ratio);
+        } else {
+            center = scale.getPixelForValue(this.getParsed(index)[scale.axis], index);
+            size = Math.min(maxBarThickness, ruler.min * ruler.ratio);
+        }
+        return {
+            base: center - size / 2,
+            head: center + size / 2,
+            center,
+            size
+        };
+    }
+    draw() {
+        const meta = this._cachedMeta;
+        const vScale = meta.vScale;
+        const rects = meta.data;
+        const ilen = rects.length;
+        let i = 0;
+        for(; i < ilen; ++i){
+            if (this.getParsed(i)[vScale.axis] !== null && !rects[i].hidden) {
+                rects[i].draw(this._ctx);
+            }
+        }
+    }
+}
+
+function categoryLabel$1({ iScale, vScale }, parsed) {
+    const scale = iScale.type === 'category' ? iScale : vScale.type === 'category' ? vScale : null;
+    const value = scale ? parsed[scale.axis] : null;
+    return helpers_dataset.isNumberFinite(value) ? scale.getLabelForValue(value) : '';
+}
+class BubbleController extends DatasetController {
+    static id = 'bubble';
+ static defaults = {
+        datasetElementType: false,
+        dataElementType: 'point',
+        animations: {
+            numbers: {
+                type: 'number',
+                properties: [
+                    'x',
+                    'y',
+                    'borderWidth',
+                    'radius'
+                ]
+            }
+        }
+    };
+ static overrides = {
+        scales: {
+            x: {
+                type: 'linear'
+            },
+            y: {
+                type: 'linear'
+            }
+        }
+    };
+    initialize() {
+        this.enableOptionSharing = true;
+        super.initialize();
+    }
+ parsePrimitiveData(meta, data, start, count) {
+        const parsed = super.parsePrimitiveData(meta, data, start, count);
+        for(let i = 0; i < parsed.length; i++){
+            parsed[i]._custom = this.resolveDataElementOptions(i + start).radius;
+        }
+        return parsed;
+    }
+ parseArrayData(meta, data, start, count) {
+        const parsed = super.parseArrayData(meta, data, start, count);
+        for(let i = 0; i < parsed.length; i++){
+            const item = data[start + i] || [];
+            parsed[i]._custom = helpers_dataset.valueOrDefault(item[2], this.resolveDataElementOptions(i + start).radius);
+        }
+        return parsed;
+    }
+ parseObjectData(meta, data, start, count) {
+        const parsed = super.parseObjectData(meta, data, start, count);
+        for(let i = 0; i < parsed.length; i++){
+            const item = data[start + i];
+            parsed[i]._custom = helpers_dataset.valueOrDefault(item && item.r && +item.r, this.resolveDataElementOptions(i + start).radius);
+        }
+        return parsed;
+    }
+ getMaxOverflow() {
+        const data = this._cachedMeta.data;
+        let max = 0;
+        for(let i = data.length - 1; i >= 0; --i){
+            max = Math.max(max, data[i].size(this.resolveDataElementOptions(i)) / 2);
+        }
+        return max > 0 && max;
+    }
+ getLabelAndValue(index) {
+        const meta = this._cachedMeta;
+        const labels = this.chart.data.labels || [];
+        const { xScale, yScale } = meta;
+        const parsed = this.getParsed(index);
+        const x = xScale.getLabelForValue(parsed.x);
+        const y = yScale.getLabelForValue(parsed.y);
+        const r = parsed._custom;
+        return {
+            label: labels[index] || categoryLabel$1(meta, parsed),
+            value: '(' + x + ', ' + y + (r ? ', ' + r : '') + ')'
+        };
+    }
+    update(mode) {
+        const points = this._cachedMeta.data;
+        this.updateElements(points, 0, points.length, mode);
+    }
+    updateElements(points, start, count, mode) {
+        const reset = mode === 'reset';
+        const { iScale, vScale } = this._cachedMeta;
+        const { sharedOptions, includeOptions } = this._getSharedOptions(start, mode);
+        const iAxis = iScale.axis;
+        const vAxis = vScale.axis;
+        for(let i = start; i < start + count; i++){
+            const point = points[i];
+            const parsed = !reset && this.getParsed(i);
+            const properties = {};
+            const iPixel = properties[iAxis] = reset ? iScale.getPixelForDecimal(0.5) : iScale.getPixelForValue(parsed[iAxis]);
+            const vPixel = properties[vAxis] = reset ? vScale.getBasePixel() : vScale.getPixelForValue(parsed[vAxis]);
+            properties.skip = isNaN(iPixel) || isNaN(vPixel);
+            if (includeOptions) {
+                properties.options = sharedOptions || this.resolveDataElementOptions(i, point.active ? 'active' : mode);
+                if (reset) {
+                    properties.options.radius = 0;
+                }
+            }
+            this.updateElement(point, i, properties, mode);
+        }
+    }
+ resolveDataElementOptions(index, mode) {
+        const parsed = this.getParsed(index);
+        let values = super.resolveDataElementOptions(index, mode);
+        if (values.$shared) {
+            values = Object.assign({}, values, {
+                $shared: false
+            });
+        }
+        const radius = values.radius;
+        if (mode !== 'active') {
+            values.radius = 0;
+        }
+        values.radius += helpers_dataset.valueOrDefault(parsed && parsed._custom, radius);
+        return values;
+    }
+}
+
+function getRatioAndOffset(rotation, circumference, cutout) {
+    let ratioX = 1;
+    let ratioY = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+    if (circumference < helpers_dataset.TAU && !helpers_dataset.almostEquals(circumference, helpers_dataset.TAU, 1e-6)) {
+        const startAngle = rotation;
+        const endAngle = startAngle + circumference;
+        const startX = Math.cos(startAngle);
+        const startY = Math.sin(startAngle);
+        const endX = Math.cos(endAngle);
+        const endY = Math.sin(endAngle);
+        const calcMax = (angle, a, b)=>helpers_dataset._angleBetween(angle, startAngle, endAngle, true) ? 1 : Math.max(a, a * cutout, b, b * cutout);
+        const calcMin = (angle, a, b)=>helpers_dataset._angleBetween(angle, startAngle, endAngle, true) ? -1 : Math.min(a, a * cutout, b, b * cutout);
+        const maxX = calcMax(0, startX, endX);
+        const maxY = calcMax(helpers_dataset.HALF_PI, startY, endY);
+        const minX = calcMin(helpers_dataset.PI, startX, endX);
+        const minY = calcMin(helpers_dataset.PI + helpers_dataset.HALF_PI, startY, endY);
+        ratioX = (maxX - minX) / 2;
+        ratioY = (maxY - minY) / 2;
+        offsetX = -(maxX + minX) / 2;
+        offsetY = -(maxY + minY) / 2;
+    }
+    return {
+        ratioX,
+        ratioY,
+        offsetX,
+        offsetY
+    };
+}
+ function getMaxRadius(size, cutout, pieRatio, ringRatio) {
+    const pixels = helpers_dataset.toDimension(cutout, 0);
+    const share = Math.min(helpers_dataset.toDimension(cutout, 1) - pixels, 1);
+    const difference = pieRatio - ringRatio;
+    const maxRadius = (size / 2 + difference * pixels) / (pieRatio - difference * share);
+    return Math.min(maxRadius, size / 2 / ringRatio);
+}
+class DoughnutController extends DatasetController {
+    static id = 'doughnut';
+ static defaults = {
+        datasetElementType: false,
+        dataElementType: 'arc',
+        animation: {
+            animateRotate: true,
+            animateScale: false
+        },
+        animations: {
+            numbers: {
+                type: 'number',
+                properties: [
+                    'circumference',
+                    'endAngle',
+                    'innerRadius',
+                    'outerRadius',
+                    'startAngle',
+                    'x',
+                    'y',
+                    'offset',
+                    'borderWidth',
+                    'spacing'
+                ]
+            }
+        },
+        cutout: '50%',
+        rotation: 0,
+        circumference: 360,
+        radius: '100%',
+        spacing: 0,
+        spacingMode: 'angular',
+        indexAxis: 'r'
+    };
+    static descriptors = {
+        _scriptable: (name)=>name !== 'spacing' && name !== 'spacingMode',
+        _indexable: (name)=>name !== 'spacing' && name !== 'spacingMode' && !name.startsWith('borderDash')
+    };
+ static overrides = {
+        aspectRatio: 1,
+        plugins: {
+            legend: {
+                labels: {
+                    generateLabels (chart) {
+                        const { labels, datasets } = chart.data || {};
+                        if (labels && labels.length && datasets && datasets.length) {
+                            const { labels: { pointStyle, textAlign, color, useBorderRadius, borderRadius } } = chart.legend.options;
+                            return labels.map((label, i)=>{
+                                const meta = chart.getDatasetMeta(0);
+                                const style = meta.controller.getStyle(i);
+                                return {
+                                    text: label,
+                                    fillStyle: style.backgroundColor,
+                                    fontColor: color,
+                                    hidden: !chart.getDataVisibility(i),
+                                    lineDash: style.borderDash,
+                                    lineDashOffset: style.borderDashOffset,
+                                    lineJoin: style.borderJoinStyle,
+                                    lineWidth: style.borderWidth,
+                                    strokeStyle: style.borderColor,
+                                    textAlign: textAlign,
+                                    pointStyle: pointStyle,
+                                    borderRadius: useBorderRadius && (borderRadius || style.borderRadius),
+                                    index: i
+                                };
+                            });
+                        }
+                        return [];
+                    }
+                },
+                onClick (e, legendItem, legend) {
+                    legend.chart.toggleDataVisibility(legendItem.index);
+                    legend.chart.update();
+                }
+            }
+        }
+    };
+    constructor(chart, datasetIndex){
+        super(chart, datasetIndex);
+        this.enableOptionSharing = true;
+        this._drawHidden = true;
+        this.innerRadius = undefined;
+        this.outerRadius = undefined;
+        this.offsetX = undefined;
+        this.offsetY = undefined;
+    }
+    linkScales() {}
+ parse(start, count) {
+        const data = this._data;
+        const meta = this._cachedMeta;
+        if (this._parsing === false) {
+            meta._parsed = data;
+        } else {
+            let getter = (i)=>+data[i];
+            if (helpers_dataset.isObject(data[start])) {
+                const { key = 'value' } = this._parsing;
+                getter = (i)=>+helpers_dataset.resolveObjectKey(data[i], key);
+            }
+            let i, ilen;
+            for(i = start, ilen = start + count; i < ilen; ++i){
+                meta._parsed[i] = getter(i);
+            }
+        }
+    }
+ _getRotation() {
+        return helpers_dataset.toRadians(this.options.rotation - 90);
+    }
+ _getCircumference() {
+        return helpers_dataset.toRadians(this.options.circumference);
+    }
+ _getRotationExtents() {
+        let min = Number.POSITIVE_INFINITY;
+        let max = Number.NEGATIVE_INFINITY;
+        for(let i = 0; i < this.chart.data.datasets.length; ++i){
+            if (this.chart.isDatasetVisible(i) && this.chart.getDatasetMeta(i).type === this._type) {
+                const controller = this.chart.getDatasetMeta(i).controller;
+                const rotation = controller._getRotation();
+                const circumference = controller._getCircumference();
+                min = Math.min(min, rotation);
+                max = Math.max(max, rotation + circumference);
+            }
+        }
+        if (min === Number.POSITIVE_INFINITY) {
+            return {
+                rotation: 0,
+                circumference: helpers_dataset.TAU
+            };
+        }
+        return {
+            rotation: min,
+            circumference: max - min
+        };
+    }
+ update(mode) {
+        const chart = this.chart;
+        const { chartArea } = chart;
+        const meta = this._cachedMeta;
+        const arcs = meta.data;
+        const spacing = this.getMaxBorderWidth() + this.getMaxOffset(arcs) + this.options.spacing;
+        const chartWeight = this._getRingWeight(this.index);
+        const { circumference, rotation } = this._getRotationExtents();
+        const pie = getRatioAndOffset(rotation, circumference, 0);
+        const ring = getRatioAndOffset(rotation, circumference, 1);
+        const maxRadius = Math.max(Math.min(getMaxRadius(chartArea.width - spacing, this.options.cutout, pie.ratioX, ring.ratioX), getMaxRadius(chartArea.height - spacing, this.options.cutout, pie.ratioY, ring.ratioY)), 0);
+        const outerRadius = helpers_dataset.toDimension(this.options.radius, maxRadius);
+        const innerRadius = Math.max(Math.min(helpers_dataset.toDimension(this.options.cutout, outerRadius), outerRadius), 0);
+        const { offsetX, offsetY } = getRatioAndOffset(rotation, circumference, innerRadius / outerRadius || 0);
+        const radiusLength = (outerRadius - innerRadius) / this._getVisibleDatasetWeightTotal();
+        this.offsetX = offsetX * outerRadius;
+        this.offsetY = offsetY * outerRadius;
+        meta.total = this.calculateTotal();
+        this.outerRadius = outerRadius - radiusLength * this._getRingWeightOffset(this.index);
+        this.innerRadius = Math.max(this.outerRadius - radiusLength * chartWeight, 0);
+        this.updateElements(arcs, 0, arcs.length, mode);
+    }
+ _circumference(i, reset) {
+        const opts = this.options;
+        const meta = this._cachedMeta;
+        const circumference = this._getCircumference();
+        if (reset && opts.animation.animateRotate || !this.chart.getDataVisibility(i) || meta._parsed[i] === null || meta.data[i].hidden) {
+            return 0;
+        }
+        return this.calculateCircumference(meta._parsed[i] * circumference / helpers_dataset.TAU);
+    }
+    updateElements(arcs, start, count, mode) {
+        const reset = mode === 'reset';
+        const chart = this.chart;
+        const chartArea = chart.chartArea;
+        const opts = chart.options;
+        const animationOpts = opts.animation;
+        const centerX = (chartArea.left + chartArea.right) / 2;
+        const centerY = (chartArea.top + chartArea.bottom) / 2;
+        const animateScale = reset && animationOpts.animateScale;
+        const innerRadius = animateScale ? 0 : this.innerRadius;
+        const outerRadius = animateScale ? 0 : this.outerRadius;
+        const { sharedOptions, includeOptions } = this._getSharedOptions(start, mode);
+        let startAngle = this._getRotation();
+        let i;
+        for(i = 0; i < start; ++i){
+            startAngle += this._circumference(i, reset);
+        }
+        for(i = start; i < start + count; ++i){
+            const circumference = this._circumference(i, reset);
+            const arc = arcs[i];
+            const properties = {
+                x: centerX + this.offsetX,
+                y: centerY + this.offsetY,
+                startAngle,
+                endAngle: startAngle + circumference,
+                circumference,
+                outerRadius,
+                innerRadius
+            };
+            if (includeOptions) {
+                properties.options = sharedOptions || this.resolveDataElementOptions(i, arc.active ? 'active' : mode);
+            }
+            startAngle += circumference;
+            this.updateElement(arc, i, properties, mode);
+        }
+    }
+    calculateTotal() {
+        const meta = this._cachedMeta;
+        const metaData = meta.data;
+        let total = 0;
+        let i;
+        for(i = 0; i < metaData.length; i++){
+            const value = meta._parsed[i];
+            if (value !== null && !isNaN(value) && this.chart.getDataVisibility(i) && !metaData[i].hidden) {
+                total += Math.abs(value);
+            }
+        }
+        return total;
+    }
+    calculateCircumference(value) {
+        const total = this._cachedMeta.total;
+        if (total > 0 && !isNaN(value)) {
+            return helpers_dataset.TAU * (Math.abs(value) / total);
+        }
+        return 0;
+    }
+    getLabelAndValue(index) {
+        const meta = this._cachedMeta;
+        const chart = this.chart;
+        const label = (chart.data.labels || [])[index];
+        const value = helpers_dataset.formatNumber(meta._parsed[index], chart.options.locale);
+        return {
+            label: label === 0 ? '0' : label || '',
+            value
+        };
+    }
+ _isDataVisible(index) {
+        return this.chart.getDataVisibility(index) && super._isDataVisible(index);
+    }
+    getMaxBorderWidth(arcs) {
+        let max = 0;
+        const chart = this.chart;
+        let i, ilen, meta, controller, options;
+        if (!arcs) {
+            for(i = 0, ilen = chart.data.datasets.length; i < ilen; ++i){
+                if (chart.isDatasetVisible(i)) {
+                    meta = chart.getDatasetMeta(i);
+                    arcs = meta.data;
+                    controller = meta.controller;
+                    break;
+                }
+            }
+        }
+        if (!arcs) {
+            return 0;
+        }
+        for(i = 0, ilen = arcs.length; i < ilen; ++i){
+            options = controller.resolveDataElementOptions(i);
+            if (options.borderAlign !== 'inner') {
+                max = Math.max(max, options.borderWidth || 0, options.hoverBorderWidth || 0);
+            }
+        }
+        return max;
+    }
+    getMaxOffset(arcs) {
+        let max = 0;
+        for(let i = 0, ilen = arcs.length; i < ilen; ++i){
+            const options = this.resolveDataElementOptions(i);
+            max = Math.max(max, options.offset || 0, options.hoverOffset || 0);
+        }
+        return max;
+    }
+ _getRingWeightOffset(datasetIndex) {
+        let ringWeightOffset = 0;
+        for(let i = 0; i < datasetIndex; ++i){
+            if (this.chart.isDatasetVisible(i)) {
+                ringWeightOffset += this._getRingWeight(i);
+            }
+        }
+        return ringWeightOffset;
+    }
+ _getRingWeight(datasetIndex) {
+        return Math.max(helpers_dataset.valueOrDefault(this.chart.data.datasets[datasetIndex].weight, 1), 0);
+    }
+ _getVisibleDatasetWeightTotal() {
+        return this._getRingWeightOffset(this.chart.data.datasets.length) || 1;
+    }
+}
+
+class LineController extends DatasetController {
+    static id = 'line';
+ static defaults = {
+        datasetElementType: 'line',
+        dataElementType: 'point',
+        showLine: true,
+        spanGaps: false
+    };
+ static overrides = {
+        scales: {
+            _index_: {
+                type: 'category'
+            },
+            _value_: {
+                type: 'linear'
+            }
+        }
+    };
+    initialize() {
+        this.enableOptionSharing = true;
+        this.supportsDecimation = true;
+        super.initialize();
+    }
+    update(mode) {
+        const meta = this._cachedMeta;
+        const { dataset: line, data: points = [], _dataset } = meta;
+        const animationsDisabled = this.chart._animationsDisabled;
+        let { start, count } = helpers_dataset._getStartAndCountOfVisiblePoints(meta, points, animationsDisabled);
+        this._drawStart = start;
+        this._drawCount = count;
+        if (helpers_dataset._scaleRangesChanged(meta)) {
+            start = 0;
+            count = points.length;
+        }
+        line._chart = this.chart;
+        line._datasetIndex = this.index;
+        line._decimated = !!_dataset._decimated;
+        line.points = points;
+        const options = this.resolveDatasetElementOptions(mode);
+        if (!this.options.showLine) {
+            options.borderWidth = 0;
+        }
+        options.segment = this.options.segment;
+        this.updateElement(line, undefined, {
+            animated: !animationsDisabled,
+            options
+        }, mode);
+        this.updateElements(points, start, count, mode);
+    }
+    updateElements(points, start, count, mode) {
+        const reset = mode === 'reset';
+        const { iScale, vScale, _stacked } = this._cachedMeta;
+        const { sharedOptions, includeOptions } = this._getSharedOptions(start, mode);
+        const iAxis = iScale.axis;
+        const vAxis = vScale.axis;
+        const { spanGaps, segment } = this.options;
+        const maxGapLength = helpers_dataset.isNumber(spanGaps) ? spanGaps : Number.POSITIVE_INFINITY;
+        const directUpdate = this.chart._animationsDisabled || reset || mode === 'none';
+        const end = start + count;
+        const pointsCount = points.length;
+        let prevParsed = start > 0 && this.getParsed(start - 1);
+        for(let i = 0; i < pointsCount; ++i){
+            const point = points[i];
+            const properties = directUpdate ? point : {};
+            if (i < start || i >= end) {
+                properties.skip = true;
+                continue;
+            }
+            const parsed = this.getParsed(i);
+            const nullData = helpers_dataset.isNullOrUndef(parsed[vAxis]);
+            const iPixel = properties[iAxis] = iScale.getPixelForValue(parsed[iAxis], i);
+            const vPixel = properties[vAxis] = reset || nullData ? vScale.getBasePixel() : vScale.getPixelForValue(_stacked ? this.applyStack(vScale, parsed, _stacked) : parsed[vAxis], i);
+            properties.skip = isNaN(iPixel) || isNaN(vPixel) || nullData;
+            properties.stop = i > 0 && Math.abs(parsed[iAxis] - prevParsed[iAxis]) > maxGapLength;
+            if (segment) {
+                properties.parsed = parsed;
+                properties.raw = getRaw(this, i);
+            }
+            if (includeOptions) {
+                properties.options = sharedOptions || this.resolveDataElementOptions(i, point.active ? 'active' : mode);
+            }
+            if (!directUpdate) {
+                this.updateElement(point, i, properties, mode);
+            }
+            prevParsed = parsed;
+        }
+    }
+ getMaxOverflow() {
+        const meta = this._cachedMeta;
+        const dataset = meta.dataset;
+        const border = dataset.options && dataset.options.borderWidth || 0;
+        const data = meta.data || [];
+        if (!data.length) {
+            return border;
+        }
+        const firstPoint = data[0].size(this.resolveDataElementOptions(0));
+        const lastPoint = data[data.length - 1].size(this.resolveDataElementOptions(data.length - 1));
+        return Math.max(border, firstPoint, lastPoint) / 2;
+    }
+    draw() {
+        const meta = this._cachedMeta;
+        meta.dataset.updateControlPoints(this.chart.chartArea, meta.iScale.axis);
+        super.draw();
+    }
+}
+
+class PolarAreaController extends DatasetController {
+    static id = 'polarArea';
+    static defaults = {
+        dataElementType: 'arc',
+        animation: {
+            animateRotate: true,
+            animateScale: true
+        },
+        animations: {
+            numbers: {
+                type: 'number',
+                properties: [
+                    'x',
+                    'y',
+                    'startAngle',
+                    'endAngle',
+                    'innerRadius',
+                    'outerRadius'
+                ]
+            }
+        },
+        indexAxis: 'r',
+        startAngle: 0,
+        spacing: 0,
+        spacingMode: 'proportional'
+    };
+    static overrides = {
+        aspectRatio: 1,
+        plugins: {
+            legend: {
+                labels: {
+                    generateLabels (chart) {
+                        const { labels, datasets } = chart.data || {};
+                        if (labels && labels.length && datasets && datasets.length) {
+                            const { labels: { pointStyle, color } } = chart.legend.options;
+                            return labels.map((label, i)=>{
+                                const meta = chart.getDatasetMeta(0);
+                                const style = meta.controller.getStyle(i);
+                                return {
+                                    text: label,
+                                    fillStyle: style.backgroundColor,
+                                    strokeStyle: style.borderColor,
+                                    fontColor: color,
+                                    lineWidth: style.borderWidth,
+                                    pointStyle: pointStyle,
+                                    hidden: !chart.getDataVisibility(i),
+                                    index: i
+                                };
+                            });
+                        }
+                        return [];
+                    }
+                },
+                onClick (_e, legendItem, legend) {
+                    legend.chart.toggleDataVisibility(legendItem.index);
+                    legend.chart.update();
+                }
+            }
+        },
+        scales: {
+            r: {
+                type: 'radialLinear',
+                angleLines: {
+                    display: false
+                },
+                beginAtZero: true,
+                grid: {
+                    circular: true
+                },
+                pointLabels: {
+                    display: false
+                },
+                startAngle: 0
+            }
+        }
+    };
+    constructor(chart, datasetIndex){
+        super(chart, datasetIndex);
+        this.innerRadius = undefined;
+        this.outerRadius = undefined;
+    }
+    getLabelAndValue(index) {
+        const meta = this._cachedMeta;
+        const chart = this.chart;
+        const label = (chart.data.labels || [])[index];
+        const value = helpers_dataset.formatNumber(meta._parsed[index].r, chart.options.locale);
+        return {
+            label: label === 0 ? '0' : label || '',
+            value
+        };
+    }
+ _isDataVisible(index) {
+        return this.chart.getDataVisibility(index) && super._isDataVisible(index);
+    }
+    parseObjectData(meta, data, start, count) {
+        return helpers_dataset._parseObjectDataRadialScale.bind(this)(meta, data, start, count);
+    }
+    update(mode) {
+        const arcs = this._cachedMeta.data;
+        this._updateRadius();
+        this.updateElements(arcs, 0, arcs.length, mode);
+    }
+    getMinMax() {
+        const meta = this._cachedMeta;
+        const range = {
+            min: Number.POSITIVE_INFINITY,
+            max: Number.NEGATIVE_INFINITY
+        };
+        meta.data.forEach((_element, index)=>{
+            const parsed = this.getParsed(index).r;
+            if (!isNaN(parsed) && this.chart.getDataVisibility(index)) {
+                if (parsed < range.min) {
+                    range.min = parsed;
+                }
+                if (parsed > range.max) {
+                    range.max = parsed;
+                }
+            }
+        });
+        return range;
+    }
+     _updateRadius() {
+        const chart = this.chart;
+        const chartArea = chart.chartArea;
+        const opts = chart.options;
+        const minSize = Math.min(chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
+        const outerRadius = Math.max(minSize / 2, 0);
+        const innerRadius = Math.max(opts.cutoutPercentage ? outerRadius / 100 * opts.cutoutPercentage : 1, 0);
+        const radiusLength = (outerRadius - innerRadius) / chart.getVisibleDatasetCount();
+        this.outerRadius = outerRadius - radiusLength * this.index;
+        this.innerRadius = this.outerRadius - radiusLength;
+    }
+    updateElements(arcs, start, count, mode) {
+        const reset = mode === 'reset';
+        const chart = this.chart;
+        const opts = chart.options;
+        const animationOpts = opts.animation;
+        const scale = this._cachedMeta.rScale;
+        const centerX = scale.xCenter;
+        const centerY = scale.yCenter;
+        const datasetStartAngle = scale.getIndexAngle(0) - 0.5 * helpers_dataset.PI;
+        let angle = datasetStartAngle;
+        let i;
+        const defaultAngle = 360 / this.countVisibleElements();
+        for(i = 0; i < start; ++i){
+            angle += this._computeAngle(i, mode, defaultAngle);
+        }
+        for(i = start; i < start + count; i++){
+            const arc = arcs[i];
+            let startAngle = angle;
+            let endAngle = angle + this._computeAngle(i, mode, defaultAngle);
+            let outerRadius = chart.getDataVisibility(i) ? scale.getDistanceFromCenterForValue(this.getParsed(i).r) : 0;
+            angle = endAngle;
+            if (reset) {
+                if (animationOpts.animateScale) {
+                    outerRadius = 0;
+                }
+                if (animationOpts.animateRotate) {
+                    startAngle = endAngle = datasetStartAngle;
+                }
+            }
+            const properties = {
+                x: centerX,
+                y: centerY,
+                innerRadius: 0,
+                outerRadius,
+                startAngle,
+                endAngle,
+                options: this.resolveDataElementOptions(i, arc.active ? 'active' : mode)
+            };
+            if (properties.options.spacing === 0) {
+                properties.options.spacing = this.options.spacing;
+            }
+            if (properties.options.spacingMode === 'angular') {
+                properties.options.spacingMode = this.options.spacingMode;
+            }
+            this.updateElement(arc, i, properties, mode);
+        }
+    }
+    countVisibleElements() {
+        const meta = this._cachedMeta;
+        let count = 0;
+        meta.data.forEach((_element, index)=>{
+            if (!isNaN(this.getParsed(index).r) && this.chart.getDataVisibility(index)) {
+                count++;
+            }
+        });
+        return count;
+    }
+     _computeAngle(index, mode, defaultAngle) {
+        return this.chart.getDataVisibility(index) ? helpers_dataset.toRadians(this.resolveDataElementOptions(index, mode).angle || defaultAngle) : 0;
+    }
+}
+
+class PieController extends DoughnutController {
+    static id = 'pie';
+ static defaults = {
+        cutout: 0,
+        rotation: 0,
+        circumference: 360,
+        radius: '100%'
+    };
+}
+
+class RadarController extends DatasetController {
+    static id = 'radar';
+    static defaults = {
+        datasetElementType: 'line',
+        dataElementType: 'point',
+        indexAxis: 'r',
+        showLine: true,
+        elements: {
+            line: {
+                fill: 'start'
+            }
+        }
+    };
+    static overrides = {
+        aspectRatio: 1,
+        scales: {
+            r: {
+                type: 'radialLinear'
+            }
+        }
+    };
+    getLabelAndValue(index) {
+        const vScale = this._cachedMeta.vScale;
+        const label = vScale.getLabels()[index];
+        const parsed = this.getParsed(index);
+        return {
+            label: label === 0 ? '0' : label,
+            value: '' + vScale.getLabelForValue(parsed[vScale.axis])
+        };
+    }
+    parseObjectData(meta, data, start, count) {
+        return helpers_dataset._parseObjectDataRadialScale.bind(this)(meta, data, start, count);
+    }
+    update(mode) {
+        const meta = this._cachedMeta;
+        const line = meta.dataset;
+        const points = meta.data || [];
+        const labels = meta.iScale.getLabels();
+        line.points = points;
+        if (mode !== 'resize' || !line.options) {
+            const options = this.resolveDatasetElementOptions(mode);
+            if (!this.options.showLine) {
+                options.borderWidth = 0;
+            }
+            const properties = {
+                _loop: true,
+                _fullLoop: labels.length === points.length,
+                options
+            };
+            this.updateElement(line, undefined, properties, mode);
+        }
+        this.updateElements(points, 0, points.length, mode);
+    }
+    updateElements(points, start, count, mode) {
+        const scale = this._cachedMeta.rScale;
+        const reset = mode === 'reset';
+        for(let i = start; i < start + count; i++){
+            const point = points[i];
+            const options = this.resolveDataElementOptions(i, point.active ? 'active' : mode);
+            const pointPosition = scale.getPointPositionForValue(i, this.getParsed(i).r);
+            const x = reset ? scale.xCenter : pointPosition.x;
+            const y = reset ? scale.yCenter : pointPosition.y;
+            const properties = {
+                x,
+                y,
+                angle: pointPosition.angle,
+                skip: isNaN(x) || isNaN(y),
+                options
+            };
+            this.updateElement(point, i, properties, mode);
+        }
+    }
+    draw() {
+        const { dataset: line, iScale } = this._cachedMeta;
+        line.updateControlPoints(this.chart.chartArea, iScale.axis);
+        super.draw();
+    }
+}
+
+function categoryLabel({ iScale, vScale }, parsed) {
+    const scale = iScale.type === 'category' ? iScale : vScale.type === 'category' ? vScale : null;
+    const value = scale ? parsed[scale.axis] : null;
+    return helpers_dataset.isNumberFinite(value) ? scale.getLabelForValue(value) : '';
+}
+class ScatterController extends DatasetController {
+    static id = 'scatter';
+ static defaults = {
+        datasetElementType: false,
+        dataElementType: 'point',
+        showLine: false,
+        fill: false
+    };
+ static overrides = {
+        interaction: {
+            mode: 'point'
+        },
+        scales: {
+            x: {
+                type: 'linear'
+            },
+            y: {
+                type: 'linear'
+            }
+        }
+    };
+ getLabelAndValue(index) {
+        const meta = this._cachedMeta;
+        const labels = this.chart.data.labels || [];
+        const { xScale, yScale } = meta;
+        const parsed = this.getParsed(index);
+        const x = xScale.getLabelForValue(parsed.x);
+        const y = yScale.getLabelForValue(parsed.y);
+        return {
+            label: labels[index] || categoryLabel(meta, parsed),
+            value: '(' + x + ', ' + y + ')'
+        };
+    }
+    update(mode) {
+        const meta = this._cachedMeta;
+        const { data: points = [] } = meta;
+        const animationsDisabled = this.chart._animationsDisabled;
+        let { start, count } = helpers_dataset._getStartAndCountOfVisiblePoints(meta, points, animationsDisabled);
+        this._drawStart = start;
+        this._drawCount = count;
+        if (helpers_dataset._scaleRangesChanged(meta)) {
+            start = 0;
+            count = points.length;
+        }
+        if (this.options.showLine) {
+            if (!this.datasetElementType) {
+                this.addElements();
+            }
+            const { dataset: line, _dataset } = meta;
+            line._chart = this.chart;
+            line._datasetIndex = this.index;
+            line._decimated = !!_dataset._decimated;
+            line.points = points;
+            const options = this.resolveDatasetElementOptions(mode);
+            options.segment = this.options.segment;
+            this.updateElement(line, undefined, {
+                animated: !animationsDisabled,
+                options
+            }, mode);
+        } else if (this.datasetElementType) {
+            delete meta.dataset;
+            this.datasetElementType = false;
+        }
+        this.updateElements(points, start, count, mode);
+    }
+    addElements() {
+        const { showLine } = this.options;
+        if (!this.datasetElementType && showLine) {
+            this.datasetElementType = this.chart.registry.getElement('line');
+        }
+        super.addElements();
+    }
+    updateElements(points, start, count, mode) {
+        const reset = mode === 'reset';
+        const { iScale, vScale, _stacked } = this._cachedMeta;
+        const firstOpts = this.resolveDataElementOptions(start, mode);
+        const sharedOptions = this.getSharedOptions(firstOpts);
+        const includeOptions = this.includeOptions(mode, sharedOptions);
+        const iAxis = iScale.axis;
+        const vAxis = vScale.axis;
+        const { spanGaps, segment } = this.options;
+        const maxGapLength = helpers_dataset.isNumber(spanGaps) ? spanGaps : Number.POSITIVE_INFINITY;
+        const directUpdate = this.chart._animationsDisabled || reset || mode === 'none';
+        let prevParsed = start > 0 && this.getParsed(start - 1);
+        for(let i = start; i < start + count; ++i){
+            const point = points[i];
+            const parsed = this.getParsed(i);
+            const properties = directUpdate ? point : {};
+            const nullData = helpers_dataset.isNullOrUndef(parsed[vAxis]);
+            const iPixel = properties[iAxis] = iScale.getPixelForValue(parsed[iAxis], i);
+            const vPixel = properties[vAxis] = reset || nullData ? vScale.getBasePixel() : vScale.getPixelForValue(_stacked ? this.applyStack(vScale, parsed, _stacked) : parsed[vAxis], i);
+            properties.skip = isNaN(iPixel) || isNaN(vPixel) || nullData;
+            properties.stop = i > 0 && Math.abs(parsed[iAxis] - prevParsed[iAxis]) > maxGapLength;
+            if (segment) {
+                properties.parsed = parsed;
+                properties.raw = getRaw(this, i);
+            }
+            if (includeOptions) {
+                properties.options = sharedOptions || this.resolveDataElementOptions(i, point.active ? 'active' : mode);
+            }
+            if (!directUpdate) {
+                this.updateElement(point, i, properties, mode);
+            }
+            prevParsed = parsed;
+        }
+        this.updateSharedOptions(sharedOptions, mode, firstOpts);
+    }
+ getMaxOverflow() {
+        const meta = this._cachedMeta;
+        const data = meta.data || [];
+        if (!this.options.showLine) {
+            let max = 0;
+            for(let i = data.length - 1; i >= 0; --i){
+                max = Math.max(max, data[i].size(this.resolveDataElementOptions(i)) / 2);
+            }
+            return max > 0 && max;
+        }
+        const dataset = meta.dataset;
+        const border = dataset.options && dataset.options.borderWidth || 0;
+        if (!data.length) {
+            return border;
+        }
+        const firstPoint = data[0].size(this.resolveDataElementOptions(0));
+        const lastPoint = data[data.length - 1].size(this.resolveDataElementOptions(data.length - 1));
+        return Math.max(border, firstPoint, lastPoint) / 2;
+    }
+    draw() {
+        const { dataset: line, iScale } = this._cachedMeta;
+        if (line) {
+            line.updateControlPoints(this.chart.chartArea, iScale.axis);
+        }
+        super.draw();
+    }
+}
+
+var controllers = /*#__PURE__*/Object.freeze({
+__proto__: null,
+BarController: BarController,
+BubbleController: BubbleController,
+DoughnutController: DoughnutController,
+LineController: LineController,
+PieController: PieController,
+PolarAreaController: PolarAreaController,
+RadarController: RadarController,
+ScatterController: ScatterController
+});
+
+function abstract() {
+    throw new Error('This method is not implemented: Check that a complete date adapter is provided.');
+}
+ class DateAdapterBase {
+ static override(members) {
+        Object.assign(DateAdapterBase.prototype, members);
+    }
+    options;
+    constructor(options){
+        this.options = options || {};
+    }
+    init() {}
+    formats() {
+        return abstract();
+    }
+    parse() {
+        return abstract();
+    }
+    format() {
+        return abstract();
+    }
+    add() {
+        return abstract();
+    }
+    diff() {
+        return abstract();
+    }
+    startOf() {
+        return abstract();
+    }
+    endOf() {
+        return abstract();
+    }
+}
+var adapters = {
+    _date: DateAdapterBase
+};
+
+function getAreaCenter(element, area, useFinalPosition) {
+    return element._getAreaCenter ? element._getAreaCenter(area, useFinalPosition) : undefined;
+}
+ function distanceToDefined(parsed, axis, start, step) {
+    for(let i = start; i >= 0 && i < parsed.length; i += step){
+        if (!helpers_dataset.isNullOrUndef(parsed[i][axis])) {
+            return Math.abs(i - start);
+        }
+    }
+    return 0;
+}
+ function binarySearch(metaset, axis, value, intersect) {
+    const { controller, data, _sorted } = metaset;
+    const iScale = controller._cachedMeta.iScale;
+    const spanGaps = metaset.dataset ? metaset.dataset.options ? metaset.dataset.options.spanGaps : null : null;
+    if (iScale && axis === iScale.axis && axis !== 'r' && _sorted && data.length) {
+        const lookupMethod = iScale._reversePixels ? helpers_dataset._rlookupByKey : helpers_dataset._lookupByKey;
+        if (!intersect) {
+            const result = lookupMethod(data, axis, value);
+            if (spanGaps) {
+                const { vScale } = controller._cachedMeta;
+                const { _parsed } = metaset;
+                result.lo -= distanceToDefined(_parsed, vScale.axis, Math.min(result.lo, _parsed.length - 1), -1);
+                result.hi += distanceToDefined(_parsed, vScale.axis, result.hi, 1);
+            }
+            return result;
+        } else if (controller._sharedOptions) {
+            const el = data[0];
+            const range = typeof el.getRange === 'function' && el.getRange(axis);
+            if (range) {
+                const delta = iScale._reversePixels ? -range : range;
+                const start = lookupMethod(data, axis, value - delta);
+                const end = lookupMethod(data, axis, value + delta);
+                return {
+                    lo: start.lo,
+                    hi: end.hi
+                };
+            }
+        }
+    }
+    return {
+        lo: 0,
+        hi: data.length - 1
+    };
+}
+ function evaluateInteractionItems(chart, axis, position, handler, intersect) {
+    const metasets = chart.getSortedVisibleDatasetMetas();
+    const value = position[axis];
+    for(let i = 0, ilen = metasets.length; i < ilen; ++i){
+        const { index, data } = metasets[i];
+        const { lo, hi } = binarySearch(metasets[i], axis, value, intersect);
+        for(let j = lo; j <= hi; ++j){
+            const element = data[j];
+            if (!element.skip) {
+                handler(element, index, j);
+            }
+        }
+    }
+}
+ function getDistanceMetricForAxis(axis) {
+    const useX = axis.indexOf('x') !== -1;
+    const useY = axis.indexOf('y') !== -1;
+    return function(pt1, pt2) {
+        const deltaX = useX ? Math.abs(pt1.x - pt2.x) : 0;
+        const deltaY = useY ? Math.abs(pt1.y - pt2.y) : 0;
+        return Math.sqrt(Math.pow(deltaX, 2) + Math.pow(deltaY, 2));
+    };
+}
+ function getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible) {
+    const items = [];
+    if (!includeInvisible && !chart.isPointInArea(position)) {
+        return items;
+    }
+    const evaluationFunc = function(element, datasetIndex, index) {
+        if (!element.inRange(position.x, position.y, useFinalPosition)) {
+            return;
+        }
+        if (!includeInvisible) {
+            const areaCenter = getAreaCenter(element, chart.chartArea, useFinalPosition);
+            const visible = areaCenter === undefined ? helpers_dataset._isPointInArea(element, chart.chartArea, 0) || helpers_dataset._isPointInArea(element.getCenterPoint(useFinalPosition), chart.chartArea, 0) : areaCenter !== null;
+            if (!visible) {
+                return;
+            }
+        }
+        items.push({
+            element,
+            datasetIndex,
+            index
+        });
+    };
+    evaluateInteractionItems(chart, axis, position, evaluationFunc, true);
+    return items;
+}
+ function getNearestRadialItems(chart, position, axis, useFinalPosition) {
+    let items = [];
+    function evaluationFunc(element, datasetIndex, index) {
+        const arc = element.getProps([
+            'x',
+            'y',
+            'startAngle',
+            'endAngle',
+            'circumference'
+        ], useFinalPosition);
+        const { startAngle, endAngle, circumference } = arc;
+        const { angle } = helpers_dataset.getAngleFromPoint(arc, position);
+        const fullCircle = helpers_dataset.valueOrDefault(circumference, endAngle - startAngle) >= helpers_dataset.TAU;
+        if (fullCircle || startAngle !== endAngle && helpers_dataset._angleBetween(angle, startAngle, endAngle)) {
+            items.push({
+                element,
+                datasetIndex,
+                index
+            });
+        }
+    }
+    evaluateInteractionItems(chart, axis, position, evaluationFunc);
+    return items;
+}
+ function getNearestCartesianItems(chart, position, axis, intersect, useFinalPosition, includeInvisible) {
+    let items = [];
+    const distanceMetric = getDistanceMetricForAxis(axis);
+    let minDistance = Number.POSITIVE_INFINITY;
+    function evaluationFunc(element, datasetIndex, index) {
+        const inRange = element.inRange(position.x, position.y, useFinalPosition);
+        if (intersect && !inRange) {
+            return;
+        }
+        const areaCenter = getAreaCenter(element, chart.chartArea, useFinalPosition);
+        if (areaCenter !== undefined) {
+            const barCenter = areaCenter || (includeInvisible ? element.getCenterPoint(useFinalPosition) : null);
+            if (barCenter) {
+                addItem(distanceMetric(position, barCenter), element, datasetIndex, index);
+            }
+            return;
+        }
+        const center = element.getCenterPoint(useFinalPosition);
+        const pointInArea = !!includeInvisible || chart.isPointInArea(center);
+        if (!pointInArea && !inRange) {
+            return;
+        }
+        addItem(distanceMetric(position, center), element, datasetIndex, index);
+    }
+    function addItem(distance, element, datasetIndex, index) {
+        if (distance < minDistance) {
+            items = [
+                {
+                    element,
+                    datasetIndex,
+                    index
+                }
+            ];
+            minDistance = distance;
+        } else if (distance === minDistance) {
+            items.push({
+                element,
+                datasetIndex,
+                index
+            });
+        }
+    }
+    evaluateInteractionItems(chart, axis, position, evaluationFunc, intersect);
+    return items;
+}
+ function getNearestItems(chart, position, axis, intersect, useFinalPosition, includeInvisible) {
+    if (!includeInvisible && !chart.isPointInArea(position)) {
+        return [];
+    }
+    return axis === 'r' && !intersect ? getNearestRadialItems(chart, position, axis, useFinalPosition) : getNearestCartesianItems(chart, position, axis, intersect, useFinalPosition, includeInvisible);
+}
+ function getAxisItems(chart, position, axis, intersect, useFinalPosition) {
+    const items = [];
+    const rangeMethod = axis === 'x' ? 'inXRange' : 'inYRange';
+    let intersectsItem = false;
+    evaluateInteractionItems(chart, axis, position, (element, datasetIndex, index)=>{
+        if (element[rangeMethod] && element[rangeMethod](position[axis], useFinalPosition)) {
+            items.push({
+                element,
+                datasetIndex,
+                index
+            });
+            intersectsItem = intersectsItem || element.inRange(position.x, position.y, useFinalPosition);
+        }
+    }, true);
+    if (intersect && !intersectsItem) {
+        return [];
+    }
+    return items;
+}
+ var Interaction = {
+    evaluateInteractionItems,
+    modes: {
+ index (chart, e, options, useFinalPosition) {
+            const position = helpers_dataset.getRelativePosition(e, chart);
+            const axis = options.axis || 'x';
+            const includeInvisible = options.includeInvisible || false;
+            const items = options.intersect ? getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible) : getNearestItems(chart, position, axis, false, useFinalPosition, includeInvisible);
+            const elements = [];
+            if (!items.length) {
+                return [];
+            }
+            chart.getSortedVisibleDatasetMetas().forEach((meta)=>{
+                const index = items[0].index;
+                const element = meta.data[index];
+                if (element && !element.skip) {
+                    elements.push({
+                        element,
+                        datasetIndex: meta.index,
+                        index
+                    });
+                }
+            });
+            return elements;
+        },
+ dataset (chart, e, options, useFinalPosition) {
+            const position = helpers_dataset.getRelativePosition(e, chart);
+            const axis = options.axis || 'xy';
+            const includeInvisible = options.includeInvisible || false;
+            let items = options.intersect ? getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible) : getNearestItems(chart, position, axis, false, useFinalPosition, includeInvisible);
+            if (items.length > 0) {
+                const datasetIndex = items[0].datasetIndex;
+                const data = chart.getDatasetMeta(datasetIndex).data;
+                items = [];
+                for(let i = 0; i < data.length; ++i){
+                    items.push({
+                        element: data[i],
+                        datasetIndex,
+                        index: i
+                    });
+                }
+            }
+            return items;
+        },
+ point (chart, e, options, useFinalPosition) {
+            const position = helpers_dataset.getRelativePosition(e, chart);
+            const axis = options.axis || 'xy';
+            const includeInvisible = options.includeInvisible || false;
+            return getIntersectItems(chart, position, axis, useFinalPosition, includeInvisible);
+        },
+ nearest (chart, e, options, useFinalPosition) {
+            const position = helpers_dataset.getRelativePosition(e, chart);
+            const axis = options.axis || 'xy';
+            const includeInvisible = options.includeInvisible || false;
+            return getNearestItems(chart, position, axis, options.intersect, useFinalPosition, includeInvisible);
+        },
+ x (chart, e, options, useFinalPosition) {
+            const position = helpers_dataset.getRelativePosition(e, chart);
+            return getAxisItems(chart, position, 'x', options.intersect, useFinalPosition);
+        },
+ y (chart, e, options, useFinalPosition) {
+            const position = helpers_dataset.getRelativePosition(e, chart);
+            return getAxisItems(chart, position, 'y', options.intersect, useFinalPosition);
+        }
+    }
+};
+
+const STATIC_POSITIONS = [
+    'left',
+    'top',
+    'right',
+    'bottom'
+];
+function filterByPosition(array, position) {
+    return array.filter((v)=>v.pos === position);
+}
+function filterDynamicPositionByAxis(array, axis) {
+    return array.filter((v)=>STATIC_POSITIONS.indexOf(v.pos) === -1 && v.box.axis === axis);
+}
+function sortByWeight(array, reverse) {
+    return array.sort((a, b)=>{
+        const v0 = reverse ? b : a;
+        const v1 = reverse ? a : b;
+        return v0.weight === v1.weight ? v0.index - v1.index : v0.weight - v1.weight;
+    });
+}
+function wrapBoxes(boxes) {
+    const layoutBoxes = [];
+    let i, ilen, box, pos, stack, stackWeight;
+    for(i = 0, ilen = (boxes || []).length; i < ilen; ++i){
+        box = boxes[i];
+        ({ position: pos, options: { stack, stackWeight = 1 } } = box);
+        layoutBoxes.push({
+            index: i,
+            box,
+            pos,
+            horizontal: box.isHorizontal(),
+            weight: box.weight,
+            stack: stack && pos + stack,
+            stackWeight
+        });
+    }
+    return layoutBoxes;
+}
+function buildStacks(layouts) {
+    const stacks = {};
+    for (const wrap of layouts){
+        const { stack, pos, stackWeight } = wrap;
+        if (!stack || !STATIC_POSITIONS.includes(pos)) {
+            continue;
+        }
+        const _stack = stacks[stack] || (stacks[stack] = {
+            count: 0,
+            placed: 0,
+            weight: 0,
+            size: 0
+        });
+        _stack.count++;
+        _stack.weight += stackWeight;
+    }
+    return stacks;
+}
+ function setLayoutDims(layouts, params) {
+    const stacks = buildStacks(layouts);
+    const { vBoxMaxWidth, hBoxMaxHeight } = params;
+    let i, ilen, layout;
+    for(i = 0, ilen = layouts.length; i < ilen; ++i){
+        layout = layouts[i];
+        const { fullSize } = layout.box;
+        const stack = stacks[layout.stack];
+        const factor = stack && layout.stackWeight / stack.weight;
+        if (layout.horizontal) {
+            layout.width = factor ? factor * vBoxMaxWidth : fullSize && params.availableWidth;
+            layout.height = hBoxMaxHeight;
+        } else {
+            layout.width = vBoxMaxWidth;
+            layout.height = factor ? factor * hBoxMaxHeight : fullSize && params.availableHeight;
+        }
+    }
+    return stacks;
+}
+function buildLayoutBoxes(boxes) {
+    const layoutBoxes = wrapBoxes(boxes);
+    const fullSize = sortByWeight(layoutBoxes.filter((wrap)=>wrap.box.fullSize), true);
+    const left = sortByWeight(filterByPosition(layoutBoxes, 'left'), true);
+    const right = sortByWeight(filterByPosition(layoutBoxes, 'right'));
+    const top = sortByWeight(filterByPosition(layoutBoxes, 'top'), true);
+    const bottom = sortByWeight(filterByPosition(layoutBoxes, 'bottom'));
+    const centerHorizontal = filterDynamicPositionByAxis(layoutBoxes, 'x');
+    const centerVertical = filterDynamicPositionByAxis(layoutBoxes, 'y');
+    return {
+        fullSize,
+        leftAndTop: left.concat(top),
+        rightAndBottom: right.concat(centerVertical).concat(bottom).concat(centerHorizontal),
+        chartArea: filterByPosition(layoutBoxes, 'chartArea'),
+        vertical: left.concat(right).concat(centerVertical),
+        horizontal: top.concat(bottom).concat(centerHorizontal)
+    };
+}
+function getCombinedMax(maxPadding, chartArea, a, b) {
+    return Math.max(maxPadding[a], chartArea[a]) + Math.max(maxPadding[b], chartArea[b]);
+}
+function updateMaxPadding(maxPadding, boxPadding) {
+    maxPadding.top = Math.max(maxPadding.top, boxPadding.top);
+    maxPadding.left = Math.max(maxPadding.left, boxPadding.left);
+    maxPadding.bottom = Math.max(maxPadding.bottom, boxPadding.bottom);
+    maxPadding.right = Math.max(maxPadding.right, boxPadding.right);
+}
+function updateDims(chartArea, params, layout, stacks) {
+    const { pos, box } = layout;
+    const maxPadding = chartArea.maxPadding;
+    if (!helpers_dataset.isObject(pos)) {
+        if (layout.size) {
+            chartArea[pos] -= layout.size;
+        }
+        const stack = stacks[layout.stack] || {
+            size: 0,
+            count: 1
+        };
+        stack.size = Math.max(stack.size, layout.horizontal ? box.height : box.width);
+        layout.size = stack.size / stack.count;
+        chartArea[pos] += layout.size;
+    }
+    if (box.getPadding) {
+        updateMaxPadding(maxPadding, box.getPadding());
+    }
+    const newWidth = Math.max(0, params.outerWidth - getCombinedMax(maxPadding, chartArea, 'left', 'right'));
+    const newHeight = Math.max(0, params.outerHeight - getCombinedMax(maxPadding, chartArea, 'top', 'bottom'));
+    const widthChanged = newWidth !== chartArea.w;
+    const heightChanged = newHeight !== chartArea.h;
+    chartArea.w = newWidth;
+    chartArea.h = newHeight;
+    return layout.horizontal ? {
+        same: widthChanged,
+        other: heightChanged
+    } : {
+        same: heightChanged,
+        other: widthChanged
+    };
+}
+function handleMaxPadding(chartArea) {
+    const maxPadding = chartArea.maxPadding;
+    function updatePos(pos) {
+        const change = Math.max(maxPadding[pos] - chartArea[pos], 0);
+        chartArea[pos] += change;
+        return change;
+    }
+    chartArea.y += updatePos('top');
+    chartArea.x += updatePos('left');
+    updatePos('right');
+    updatePos('bottom');
+}
+function getMargins(horizontal, chartArea) {
+    const maxPadding = chartArea.maxPadding;
+    function marginForPositions(positions) {
+        const margin = {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0
+        };
+        positions.forEach((pos)=>{
+            margin[pos] = Math.max(chartArea[pos], maxPadding[pos]);
+        });
+        return margin;
+    }
+    return horizontal ? marginForPositions([
+        'left',
+        'right'
+    ]) : marginForPositions([
+        'top',
+        'bottom'
+    ]);
+}
+function fitBoxes(boxes, chartArea, params, stacks) {
+    const refitBoxes = [];
+    let i, ilen, layout, box, refit, changed;
+    for(i = 0, ilen = boxes.length, refit = 0; i < ilen; ++i){
+        layout = boxes[i];
+        box = layout.box;
+        box.update(layout.width || chartArea.w, layout.height || chartArea.h, getMargins(layout.horizontal, chartArea));
+        const { same, other } = updateDims(chartArea, params, layout, stacks);
+        refit |= same && refitBoxes.length;
+        changed = changed || other;
+        if (!box.fullSize) {
+            refitBoxes.push(layout);
+        }
+    }
+    return refit && fitBoxes(refitBoxes, chartArea, params, stacks) || changed;
+}
+function setBoxDims(box, left, top, width, height) {
+    box.top = top;
+    box.left = left;
+    box.right = left + width;
+    box.bottom = top + height;
+    box.width = width;
+    box.height = height;
+}
+function placeBoxes(boxes, chartArea, params, stacks) {
+    const userPadding = params.padding;
+    let { x, y } = chartArea;
+    for (const layout of boxes){
+        const box = layout.box;
+        const stack = stacks[layout.stack] || {
+            placed: 0,
+            weight: 1
+        };
+        const weight = layout.stackWeight / stack.weight || 1;
+        if (layout.horizontal) {
+            const width = chartArea.w * weight;
+            const height = stack.size || box.height;
+            if (helpers_dataset.defined(stack.start)) {
+                y = stack.start;
+            }
+            if (box.fullSize) {
+                setBoxDims(box, userPadding.left, y, params.outerWidth - userPadding.right - userPadding.left, height);
+            } else {
+                setBoxDims(box, chartArea.left + stack.placed, y, width, height);
+            }
+            stack.start = y;
+            stack.placed += width;
+            y = box.bottom;
+        } else {
+            const height = chartArea.h * weight;
+            const width = stack.size || box.width;
+            if (helpers_dataset.defined(stack.start)) {
+                x = stack.start;
+            }
+            if (box.fullSize) {
+                setBoxDims(box, x, userPadding.top, width, params.outerHeight - userPadding.bottom - userPadding.top);
+            } else {
+                setBoxDims(box, x, chartArea.top + stack.placed, width, height);
+            }
+            stack.start = x;
+            stack.placed += height;
+            x = box.right;
+        }
+    }
+    chartArea.x = x;
+    chartArea.y = y;
+}
+var layouts = {
+ addBox (chart, item) {
+        if (!chart.boxes) {
+            chart.boxes = [];
+        }
+        item.fullSize = item.fullSize || false;
+        item.position = item.position || 'top';
+        item.weight = item.weight || 0;
+        item._layers = item._layers || function() {
+            return [
+                {
+                    z: 0,
+                    draw (chartArea) {
+                        item.draw(chartArea);
+                    }
+                }
+            ];
+        };
+        chart.boxes.push(item);
+    },
+ removeBox (chart, layoutItem) {
+        const index = chart.boxes ? chart.boxes.indexOf(layoutItem) : -1;
+        if (index !== -1) {
+            chart.boxes.splice(index, 1);
+        }
+    },
+ configure (_chart, item, options) {
+        item.fullSize = options.fullSize;
+        item.position = options.position;
+        item.weight = options.weight;
+    },
+ update (chart, width, height, minPadding) {
+        if (!chart) {
+            return;
+        }
+        const padding = helpers_dataset.toPadding(chart.options.layout.padding);
+        const availableWidth = Math.max(width - padding.width, 0);
+        const availableHeight = Math.max(height - padding.height, 0);
+        const boxes = buildLayoutBoxes(chart.boxes);
+        const verticalBoxes = boxes.vertical;
+        const horizontalBoxes = boxes.horizontal;
+        helpers_dataset.each(chart.boxes, (box)=>{
+            if (typeof box.beforeLayout === 'function') {
+                box.beforeLayout();
+            }
+        });
+        const visibleVerticalBoxCount = verticalBoxes.reduce((total, wrap)=>wrap.box.options && wrap.box.options.display === false ? total : total + 1, 0) || 1;
+        const params = Object.freeze({
+            outerWidth: width,
+            outerHeight: height,
+            padding,
+            availableWidth,
+            availableHeight,
+            vBoxMaxWidth: availableWidth / 2 / visibleVerticalBoxCount,
+            hBoxMaxHeight: availableHeight / 2
+        });
+        const maxPadding = Object.assign({}, padding);
+        updateMaxPadding(maxPadding, helpers_dataset.toPadding(minPadding));
+        const chartArea = Object.assign({
+            maxPadding,
+            w: availableWidth,
+            h: availableHeight,
+            x: padding.left,
+            y: padding.top
+        }, padding);
+        const stacks = setLayoutDims(verticalBoxes.concat(horizontalBoxes), params);
+        fitBoxes(boxes.fullSize, chartArea, params, stacks);
+        fitBoxes(verticalBoxes, chartArea, params, stacks);
+        if (fitBoxes(horizontalBoxes, chartArea, params, stacks)) {
+            fitBoxes(verticalBoxes, chartArea, params, stacks);
+        }
+        handleMaxPadding(chartArea);
+        placeBoxes(boxes.leftAndTop, chartArea, params, stacks);
+        chartArea.x += chartArea.w;
+        chartArea.y += chartArea.h;
+        placeBoxes(boxes.rightAndBottom, chartArea, params, stacks);
+        chart.chartArea = {
+            left: chartArea.left,
+            top: chartArea.top,
+            right: chartArea.left + chartArea.w,
+            bottom: chartArea.top + chartArea.h,
+            height: chartArea.h,
+            width: chartArea.w
+        };
+        helpers_dataset.each(boxes.chartArea, (layout)=>{
+            const box = layout.box;
+            Object.assign(box, chart.chartArea);
+            box.update(chartArea.w, chartArea.h, {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0
+            });
+        });
+    }
+};
+
+class BasePlatform {
+ acquireContext(_canvas, _aspectRatio) {
+        return undefined;
+    }
+ releaseContext(_context) {
+        return false;
+    }
+    addEventListener(_chart, _type, _listener) {}
+    removeEventListener(_chart, _type, _listener) {}
+ getDevicePixelRatio() {
+        return 1;
+    }
+ getMaximumSize(element, width, height, aspectRatio) {
+        width = Math.max(0, width || element.width);
+        height = height || element.height;
+        return {
+            width,
+            height: Math.max(0, aspectRatio ? Math.floor(width / aspectRatio) : height)
+        };
+    }
+ isAttached(_canvas) {
+        return true;
+    }
+ updateConfig(_config) {
+    }
+}
+
+class BasicPlatform extends BasePlatform {
+    acquireContext(item) {
+        return item && item.getContext && item.getContext('2d') || null;
+    }
+    updateConfig(config) {
+        config.options.animation = false;
+    }
+}
+
+const EXPANDO_KEY = '$chartjs';
+ const EVENT_TYPES = {
+    touchstart: 'mousedown',
+    touchmove: 'mousemove',
+    touchend: 'mouseup',
+    pointerenter: 'mouseenter',
+    pointerdown: 'mousedown',
+    pointermove: 'mousemove',
+    pointerup: 'mouseup',
+    pointerleave: 'mouseout',
+    pointerout: 'mouseout'
+};
+const isNullOrEmpty = (value)=>value === null || value === '';
+function setRenderSize(canvas, dimension, size) {
+    if (size !== undefined && canvas[dimension] !== size) {
+        canvas[dimension] = size;
+    }
+}
+ function initCanvas(canvas, aspectRatio) {
+    const style = canvas.style;
+    const renderHeight = canvas.getAttribute('height');
+    const renderWidth = canvas.getAttribute('width');
+    canvas[EXPANDO_KEY] = {
+        initial: {
+            height: renderHeight,
+            width: renderWidth,
+            style: {
+                boxSizing: style.boxSizing,
+                display: style.display,
+                height: style.height,
+                width: style.width
+            }
+        }
+    };
+    style.display = style.display || 'block';
+    style.boxSizing = style.boxSizing || 'border-box';
+    if (isNullOrEmpty(renderWidth)) {
+        setRenderSize(canvas, 'width', helpers_dataset.readUsedSize(canvas, 'width'));
+    }
+    if (isNullOrEmpty(renderHeight)) {
+        const height = style.height === '' ? canvas.width / (aspectRatio || 2) : helpers_dataset.readUsedSize(canvas, 'height');
+        setRenderSize(canvas, 'height', height);
+    }
+    return canvas;
+}
+const eventListenerOptions = helpers_dataset.supportsEventListenerOptions ? {
+    passive: true
+} : false;
+function addListener(node, type, listener) {
+    if (node) {
+        node.addEventListener(type, listener, eventListenerOptions);
+    }
+}
+function removeListener(chart, type, listener) {
+    if (chart && chart.canvas) {
+        chart.canvas.removeEventListener(type, listener, eventListenerOptions);
+    }
+}
+function fromNativeEvent(event, chart) {
+    const type = EVENT_TYPES[event.type] || event.type;
+    const { x, y } = helpers_dataset.getRelativePosition(event, chart);
+    return {
+        type,
+        chart,
+        native: event,
+        x: x !== undefined ? x : null,
+        y: y !== undefined ? y : null
+    };
+}
+function nodeListContains(nodeList, canvas) {
+    for (const node of nodeList){
+        if (node === canvas || node.contains(canvas)) {
+            return true;
+        }
+    }
+}
+function createAttachObserver(chart, type, listener) {
+    const canvas = chart.canvas;
+    const observer = new MutationObserver((entries)=>{
+        let trigger = false;
+        for (const entry of entries){
+            trigger = trigger || nodeListContains(entry.addedNodes, canvas);
+            trigger = trigger && !nodeListContains(entry.removedNodes, canvas);
+        }
+        if (trigger) {
+            listener();
+        }
+    });
+    observer.observe(document, {
+        childList: true,
+        subtree: true
+    });
+    return observer;
+}
+function createDetachObserver(chart, type, listener) {
+    const canvas = chart.canvas;
+    const observer = new MutationObserver((entries)=>{
+        let trigger = false;
+        for (const entry of entries){
+            trigger = trigger || nodeListContains(entry.removedNodes, canvas);
+            trigger = trigger && !nodeListContains(entry.addedNodes, canvas);
+        }
+        if (trigger) {
+            listener();
+        }
+    });
+    observer.observe(document, {
+        childList: true,
+        subtree: true
+    });
+    return observer;
+}
+const drpListeningCharts = new Map();
+let oldDevicePixelRatio = 0;
+function onWindowResize() {
+    const dpr = window.devicePixelRatio;
+    if (dpr === oldDevicePixelRatio) {
+        return;
+    }
+    oldDevicePixelRatio = dpr;
+    drpListeningCharts.forEach((resize, chart)=>{
+        if (chart.currentDevicePixelRatio !== dpr) {
+            resize();
+        }
+    });
+}
+function listenDevicePixelRatioChanges(chart, resize) {
+    if (!drpListeningCharts.size) {
+        oldDevicePixelRatio = window.devicePixelRatio;
+        window.addEventListener('resize', onWindowResize);
+    }
+    drpListeningCharts.set(chart, resize);
+}
+function unlistenDevicePixelRatioChanges(chart) {
+    drpListeningCharts.delete(chart);
+    if (!drpListeningCharts.size) {
+        window.removeEventListener('resize', onWindowResize);
+    }
+}
+function createResizeObserver(chart, type, listener) {
+    const canvas = chart.canvas;
+    const container = canvas && helpers_dataset._getParentNode(canvas);
+    if (!container) {
+        return;
+    }
+    const resize = helpers_dataset.throttled((width, height)=>{
+        const w = container.clientWidth;
+        listener(width, height);
+        if (w < container.clientWidth) {
+            listener();
+        }
+    }, window);
+    const observer = new ResizeObserver((entries)=>{
+        const entry = entries[0];
+        const width = entry.contentRect.width;
+        const height = entry.contentRect.height;
+        if (width === 0 && height === 0) {
+            return;
+        }
+        resize(width, height);
+    });
+    observer.observe(container);
+    listenDevicePixelRatioChanges(chart, resize);
+    return observer;
+}
+function releaseObserver(chart, type, observer) {
+    if (observer) {
+        observer.disconnect();
+    }
+    if (type === 'resize') {
+        unlistenDevicePixelRatioChanges(chart);
+    }
+}
+function createProxyAndListen(chart, type, listener) {
+    const canvas = chart.canvas;
+    let count = 0;
+    const proxy = (event)=>{
+        const id = ++count;
+        helpers_dataset.requestAnimFrame(()=>{
+            if (id === count && chart.ctx !== null) {
+                listener(fromNativeEvent(event, chart));
+            }
+        });
+    };
+    addListener(canvas, type, proxy);
+    return proxy;
+}
+ class DomPlatform extends BasePlatform {
+ acquireContext(canvas, aspectRatio) {
+        const context = canvas && canvas.getContext && canvas.getContext('2d');
+        if (context && context.canvas === canvas) {
+            initCanvas(canvas, aspectRatio);
+            return context;
+        }
+        return null;
+    }
+ releaseContext(context) {
+        const canvas = context.canvas;
+        if (!canvas[EXPANDO_KEY]) {
+            return false;
+        }
+        canvas.width = 0;
+        const initial = canvas[EXPANDO_KEY].initial;
+        [
+            'height',
+            'width'
+        ].forEach((prop)=>{
+            const value = initial[prop];
+            if (helpers_dataset.isNullOrUndef(value)) {
+                canvas.removeAttribute(prop);
+            } else {
+                canvas.setAttribute(prop, value);
+            }
+        });
+        const style = initial.style || {};
+        Object.keys(style).forEach((key)=>{
+            canvas.style[key] = style[key];
+        });
+        delete canvas[EXPANDO_KEY];
+        return true;
+    }
+ addEventListener(chart, type, listener) {
+        this.removeEventListener(chart, type);
+        const proxies = chart.$proxies || (chart.$proxies = {});
+        const handlers = {
+            attach: createAttachObserver,
+            detach: createDetachObserver,
+            resize: createResizeObserver
+        };
+        const handler = handlers[type] || createProxyAndListen;
+        proxies[type] = handler(chart, type, listener);
+    }
+ removeEventListener(chart, type) {
+        const proxies = chart.$proxies || (chart.$proxies = {});
+        const proxy = proxies[type];
+        if (!proxy) {
+            return;
+        }
+        const handlers = {
+            attach: releaseObserver,
+            detach: releaseObserver,
+            resize: releaseObserver
+        };
+        const handler = handlers[type] || removeListener;
+        handler(chart, type, proxy);
+        proxies[type] = undefined;
+    }
+    getDevicePixelRatio() {
+        return window.devicePixelRatio;
+    }
+ getMaximumSize(canvas, width, height, aspectRatio) {
+        return helpers_dataset.getMaximumSize(canvas, width, height, aspectRatio);
+    }
+ isAttached(canvas) {
+        const container = canvas && helpers_dataset._getParentNode(canvas);
+        return !!(container && container.isConnected);
+    }
+}
+
+function _detectPlatform(canvas) {
+    if (!helpers_dataset._isDomSupported() || typeof OffscreenCanvas !== 'undefined' && canvas instanceof OffscreenCanvas) {
+        return BasicPlatform;
+    }
+    return DomPlatform;
+}
+
 class TypedRegistry {
     constructor(type, scope, override){
         this.type = type;
@@ -4954,10 +5326,10 @@ class TypedRegistry {
         }
         return scope;
     }
- get(id) {
+    get(id) {
         return this.items[id];
     }
- unregister(item) {
+    unregister(item) {
         const items = this.items;
         const id = item.id;
         const scope = this.scope;
@@ -5015,46 +5387,46 @@ class Registry {
             this.elements
         ];
     }
- add(...args) {
+    add(...args) {
         this._each('register', args);
     }
     remove(...args) {
         this._each('unregister', args);
     }
- addControllers(...args) {
+    addControllers(...args) {
         this._each('register', args, this.controllers);
     }
- addElements(...args) {
+    addElements(...args) {
         this._each('register', args, this.elements);
     }
- addPlugins(...args) {
+    addPlugins(...args) {
         this._each('register', args, this.plugins);
     }
- addScales(...args) {
+    addScales(...args) {
         this._each('register', args, this.scales);
     }
- getController(id) {
+    getController(id) {
         return this._get(id, this.controllers, 'controller');
     }
- getElement(id) {
+    getElement(id) {
         return this._get(id, this.elements, 'element');
     }
- getPlugin(id) {
+    getPlugin(id) {
         return this._get(id, this.plugins, 'plugin');
     }
- getScale(id) {
+    getScale(id) {
         return this._get(id, this.scales, 'scale');
     }
- removeControllers(...args) {
+    removeControllers(...args) {
         this._each('unregister', args, this.controllers);
     }
- removeElements(...args) {
+    removeElements(...args) {
         this._each('unregister', args, this.elements);
     }
- removePlugins(...args) {
+    removePlugins(...args) {
         this._each('unregister', args, this.plugins);
     }
- removeScales(...args) {
+    removeScales(...args) {
         this._each('unregister', args, this.scales);
     }
  _each(method, args, typedRegistry) {
@@ -5064,8 +5436,8 @@ class Registry {
             const reg = typedRegistry || this._getRegistryForType(arg);
             if (typedRegistry || reg.isForType(arg) || reg === this.plugins && arg.id) {
                 this._exec(method, reg, arg);
-            } else {
-                helpers_dataset.each(arg, (item)=>{
+            } else if (arg && typeof arg === 'object') {
+                Object.values(arg).forEach((item)=>{
                     const itemReg = typedRegistry || this._getRegistryForType(item);
                     this._exec(method, itemReg, item);
                 });
@@ -5099,18 +5471,22 @@ var registry = /* #__PURE__ */ new Registry();
 
 class PluginService {
     constructor(){
-        this._init = [];
+        this._init = undefined;
     }
  notify(chart, hook, args, filter) {
         if (hook === 'beforeInit') {
             this._init = this._createDescriptors(chart, true);
             this._notify(this._init, chart, 'install');
         }
+        if (this._init === undefined) {
+            return undefined;
+        }
         const descriptors = filter ? this._descriptors(chart).filter(filter) : this._descriptors(chart);
         const result = this._notify(descriptors, chart, hook, args);
         if (hook === 'afterDestroy') {
             this._notify(descriptors, chart, 'stop');
             this._notify(this._init, chart, 'uninstall');
+            this._init = undefined;
         }
         return result;
     }
@@ -5158,7 +5534,7 @@ class PluginService {
         this._notify(diff(descriptors, previousDescriptors), chart, 'start');
     }
 }
- function allPlugins(config) {
+function allPlugins(config) {
     const localIds = {};
     const plugins = [];
     const keys = Object.keys(registry.plugins.items);
@@ -5187,7 +5563,7 @@ function getOpts(options, all) {
     }
     return options;
 }
-function createDescriptors(chart, { plugins , localIds  }, options, all) {
+function createDescriptors(chart, { plugins, localIds }, options, all) {
     const result = [];
     const context = chart.getContext();
     for (const plugin of plugins){
@@ -5206,7 +5582,7 @@ function createDescriptors(chart, { plugins , localIds  }, options, all) {
     }
     return result;
 }
-function pluginOpts(config, { plugin , local  }, opts, context) {
+function pluginOpts(config, { plugin, local }, opts, context) {
     const keys = config.pluginScopeKeys(plugin);
     const scopes = config.getOptionScopes(opts, keys);
     if (local && plugin.defaults) {
@@ -5251,41 +5627,48 @@ function axisFromPosition(position) {
         return 'y';
     }
 }
-function determineAxis(id, ...scaleOptions) {
+ function axisFromFirstLetter(id, scaleClass) {
+    const axis = id.length > 1 && idMatchesAxis(id[0].toLowerCase());
+    if (!axis || !scaleClass) {
+        return axis;
+    }
+    return axis === 'r' === helpers_dataset._isRadialScale(scaleClass.prototype) ? axis : undefined;
+}
+ function axisFromType(id, type) {
+    const scaleClass =  registry.scales.get(type);
+    const typeDefaults = helpers_dataset.defaults.scales[type] || {};
+    return axisFromFirstLetter(id, scaleClass) || typeDefaults.axis || axisFromPosition(typeDefaults.position) || (scaleClass && helpers_dataset._isRadialScale(scaleClass.prototype) ? 'r' : undefined);
+}
+ function determineAxis(id, scaleOptions, boundAxis) {
     if (idMatchesAxis(id)) {
         return id;
     }
-    for (const opts of scaleOptions){
-        const axis = opts.axis || axisFromPosition(opts.position) || id.length > 1 && idMatchesAxis(id[0].toLowerCase());
-        if (axis) {
-            return axis;
-        }
+    const axis = scaleOptions.axis || axisFromPosition(scaleOptions.position) || boundAxis || axisFromType(id, scaleOptions.type);
+    if (axis) {
+        return axis;
     }
     throw new Error(`Cannot determine type of '${id}' axis. Please provide 'axis' or 'position' option.`);
 }
-function getAxisFromDataset(id, axis, dataset) {
-    if (dataset[axis + 'AxisID'] === id) {
-        return {
-            axis
-        };
-    }
-}
 function retrieveAxisFromDatasets(id, config) {
-    if (config.data && config.data.datasets) {
-        const boundDs = config.data.datasets.filter((d)=>d.xAxisID === id || d.yAxisID === id);
-        if (boundDs.length) {
-            return getAxisFromDataset(id, 'x', boundDs[0]) || getAxisFromDataset(id, 'y', boundDs[0]);
-        }
+    const datasets = config.data && config.data.datasets || [];
+    const dataset = datasets.find((d)=>d.xAxisID === id || d.yAxisID === id || d.rAxisID === id);
+    if (dataset) {
+        return [
+            'x',
+            'y',
+            'r'
+        ].find((axis)=>dataset[axis + 'AxisID'] === id);
     }
-    return {};
 }
-function mergeScaleConfig(config, options) {
+const hasOwnType = (obj)=>helpers_dataset.isObject(obj) && helpers_dataset._hasOwn(obj, 'type');
+ function splitScaleConfig(config, options, records) {
     const chartDefaults = helpers_dataset.overrides[config.type] || {
         scales: {}
     };
     const configScales = options.scales || {};
     const chartIndexAxis = getIndexAxis(config.type, options);
-    const scales = Object.create(null);
+    const stored = Object.create(null);
+    const sources = Object.create(null);
     Object.keys(configScales).forEach((id)=>{
         const scaleConf = configScales[id];
         if (!helpers_dataset.isObject(scaleConf)) {
@@ -5294,17 +5677,28 @@ function mergeScaleConfig(config, options) {
         if (scaleConf._proxy) {
             return console.warn(`Ignoring resolver passed as options for scale: ${id}`);
         }
-        const axis = determineAxis(id, scaleConf, retrieveAxisFromDatasets(id, config), helpers_dataset.defaults.scales[scaleConf.type]);
+        const axis = determineAxis(id, scaleConf, retrieveAxisFromDatasets(id, config));
         const defaultId = getDefaultScaleIDFromAxis(axis, chartIndexAxis);
         const defaultScaleOptions = chartDefaults.scales || {};
-        scales[id] = helpers_dataset.mergeIf(Object.create(null), [
+        const record = records.get(scaleConf) || {
+            implied: false
+        };
+        stored[id] = helpers_dataset.mergeIf(Object.create(null), [
             {
                 axis
             },
-            scaleConf,
-            defaultScaleOptions[axis],
-            defaultScaleOptions[defaultId]
+            scaleConf
         ]);
+        sources[id] = {
+            chart: [
+                defaultScaleOptions[axis],
+                defaultScaleOptions[defaultId]
+            ],
+            datasets: [],
+            scaleType: undefined,
+            implied: record.implied
+        };
+        records.set(stored[id], record);
     });
     config.data.datasets.forEach((dataset)=>{
         const type = dataset.type || config.type;
@@ -5314,29 +5708,70 @@ function mergeScaleConfig(config, options) {
         Object.keys(defaultScaleOptions).forEach((defaultID)=>{
             const axis = getAxisFromDefaultScaleID(defaultID, indexAxis);
             const id = dataset[axis + 'AxisID'] || axis;
-            scales[id] = scales[id] || Object.create(null);
-            helpers_dataset.mergeIf(scales[id], [
-                {
-                    axis
-                },
-                configScales[id],
-                defaultScaleOptions[defaultID]
-            ]);
+            if (!stored[id]) {
+                const record = records.get(configScales[id]) || {
+                    implied: true
+                };
+                stored[id] = helpers_dataset.mergeIf(Object.create(null), [
+                    {
+                        axis
+                    },
+                    configScales[id]
+                ]);
+                sources[id] = {
+                    chart: [],
+                    datasets: [],
+                    scaleType: undefined,
+                    implied: record.implied
+                };
+                records.set(stored[id], record);
+            }
+            sources[id].datasets.push(defaultScaleOptions[defaultID]);
         });
     });
-    Object.keys(scales).forEach((key)=>{
-        const scale = scales[key];
-        helpers_dataset.mergeIf(scale, [
-            helpers_dataset.defaults.scales[scale.type],
+    Object.keys(stored).forEach((id)=>{
+        const { chart, datasets } = sources[id];
+        const typed = hasOwnType(stored[id]) ? stored[id] : chart.find(hasOwnType) || datasets.find(hasOwnType);
+        sources[id].scaleType = helpers_dataset.defaults.scales[typed && typed.type];
+    });
+    return {
+        stored,
+        sources
+    };
+}
+ function deriveScaleOptions(sources) {
+    const scales = Object.create(null);
+    Object.keys(sources).forEach((id)=>{
+        const { chart, datasets, scaleType, implied } = sources[id];
+        const scale = scales[id] = Object.create(null);
+        if (!implied) {
+            helpers_dataset.mergeIf(scale, chart);
+        }
+        helpers_dataset.mergeIf(scale, datasets);
+        helpers_dataset.mergeIf(scale, scaleType);
+    });
+    return {
+        scales
+    };
+}
+ function mergeScaleConfig(config, options, records) {
+    const { stored, sources } = splitScaleConfig(config, options, records);
+    Object.keys(stored).forEach((id)=>{
+        const { chart, datasets, scaleType } = sources[id];
+        helpers_dataset.mergeIf(stored[id], chart);
+        helpers_dataset.mergeIf(stored[id], datasets);
+        helpers_dataset.mergeIf(stored[id], [
+            scaleType,
             helpers_dataset.defaults.scale
         ]);
     });
-    return scales;
+    options.scales = stored;
+    return sources;
 }
-function initOptions(config) {
+function initOptions(config, records) {
     const options = config.options || (config.options = {});
     options.plugins = helpers_dataset.valueOrDefault(options.plugins, {});
-    options.scales = mergeScaleConfig(config, options);
+    return mergeScaleConfig(config, options, records);
 }
 function initData(data) {
     data = data || {};
@@ -5347,7 +5782,6 @@ function initData(data) {
 function initConfig(config) {
     config = config || {};
     config.data = initData(config.data);
-    initOptions(config);
     return config;
 }
 const keyCache = new Map();
@@ -5370,8 +5804,14 @@ const addIfFound = (set, obj, key)=>{
 class Config {
     constructor(config){
         this._config = initConfig(config);
+ this._scaleRecords = new WeakMap();
+ this._scaleSources = initOptions(this._config, this._scaleRecords);
+ this._derived = undefined;
         this._scopeCache = new Map();
         this._resolverCache = new Map();
+    }
+ get _derivedOptions() {
+        return this._derived || (this._derived = deriveScaleOptions(this._scaleSources));
     }
     get platform() {
         return this._config.platform;
@@ -5400,7 +5840,8 @@ class Config {
     update() {
         const config = this._config;
         this.clearCache();
-        initOptions(config);
+        this._scaleSources = initOptions(config, this._scaleRecords);
+        this._derived = undefined;
     }
     clearCache() {
         this._scopeCache.clear();
@@ -5456,7 +5897,7 @@ class Config {
         return cache;
     }
  getOptionScopes(mainScope, keyLists, resetCache) {
-        const { options , type  } = this;
+        const { options, type } = this;
         const cache = this._cachedScopes(mainScope, resetCache);
         const cached = cache.get(keyLists);
         if (cached) {
@@ -5473,7 +5914,9 @@ class Config {
             keys.forEach((key)=>addIfFound(scopes, helpers_dataset.defaults, key));
             keys.forEach((key)=>addIfFound(scopes, helpers_dataset.descriptors, key));
         });
-        const array = Array.from(scopes);
+        const array = [
+            ...scopes
+        ];
         if (array.length === 0) {
             array.push(Object.create(null));
         }
@@ -5483,7 +5926,7 @@ class Config {
         return array;
     }
  chartOptionScopes() {
-        const { options , type  } = this;
+        const { options, type } = this;
         return [
             options,
             helpers_dataset.overrides[type] || {},
@@ -5501,7 +5944,7 @@ class Config {
         const result = {
             $shared: true
         };
-        const { resolver , subPrefixes  } = getResolver(this._resolverCache, scopes, prefixes);
+        const { resolver, subPrefixes } = getResolver(this._resolverCache, scopes, prefixes);
         let options = resolver;
         if (needContext(resolver, names)) {
             result.$shared = false;
@@ -5517,7 +5960,7 @@ class Config {
  createResolver(scopes, context, prefixes = [
         ''
     ], descriptorDefaults) {
-        const { resolver  } = getResolver(this._resolverCache, scopes, prefixes);
+        const { resolver } = getResolver(this._resolverCache, scopes, prefixes);
         return helpers_dataset.isObject(context) ? helpers_dataset._attachContext(resolver, context, undefined, descriptorDefaults) : resolver;
     }
 }
@@ -5541,7 +5984,7 @@ function getResolver(resolverCache, scopes, prefixes) {
 }
 const hasFunction = (value)=>helpers_dataset.isObject(value) && Object.getOwnPropertyNames(value).some((key)=>helpers_dataset.isFunction(value[key]));
 function needContext(proxy, names) {
-    const { isScriptable , isIndexable  } = helpers_dataset._descriptors(proxy);
+    const { isScriptable, isIndexable } = helpers_dataset._descriptors(proxy);
     for (const prop of names){
         const scriptable = isScriptable(prop);
         const indexable = isIndexable(prop);
@@ -5553,7 +5996,7 @@ function needContext(proxy, names) {
     return false;
 }
 
-var version = "4.5.0";
+var version = "4.6.5";
 
 const KNOWN_POSITIONS = [
     'top',
@@ -5601,18 +6044,42 @@ const getChart = (key)=>{
     const canvas = getCanvas(key);
     return Object.values(instances).filter((c)=>c.canvas === canvas).pop();
 };
-function moveNumericKeys(obj, start, move) {
-    const keys = Object.keys(obj);
-    for (const key of keys){
-        const intKey = +key;
-        if (intKey >= start) {
-            const value = obj[key];
-            delete obj[key];
-            if (move > 0 || intKey > start) {
-                obj[intKey + move] = value;
-            }
+ function getActiveMeta(chart, { datasetIndex, index, element }) {
+    const metasets = chart._metasets;
+    const meta = metasets[datasetIndex];
+    if (meta && meta.data[index] === element) {
+        return meta;
+    }
+    return metasets.find((m)=>m && m.data.includes(element)) || meta;
+}
+ function deactivateMoved(chart, active, lastActive) {
+    const elements = new Set(active.map(({ element })=>element));
+    for (const item of lastActive){
+        const { datasetIndex, element } = item;
+        if (!element || !element.active || elements.has(element)) {
+            continue;
+        }
+        const meta = getActiveMeta(chart, item);
+        const index = meta ? meta.data.indexOf(element) : -1;
+        if (index === -1) {
+            element.active = false;
+        } else {
+            meta.controller.removeHoverStyle(element, datasetIndex, index);
         }
     }
+}
+ function moveNumericKeys(obj, start, move) {
+    const moved = {};
+    for (const key of Object.keys(obj)){
+        const intKey = +key;
+        if (intKey >= start) {
+            if (move > 0 || intKey >= start - move) {
+                moved[intKey + move] = obj[key];
+            }
+            delete obj[key];
+        }
+    }
+    Object.assign(obj, moved);
 }
  function determineLastEvent(e, lastEvent, inChartArea, isClick) {
     if (!inChartArea || e.type === 'mouseout') {
@@ -5622,6 +6089,24 @@ function moveNumericKeys(obj, start, move) {
         return lastEvent;
     }
     return e;
+}
+function getUnsharedItems(items, other) {
+    if (items.length <= 1 || other.length <= 1) {
+        return items.filter((x)=>!other.some((y)=>x.datasetIndex === y.datasetIndex && x.index === y.index));
+    }
+    const byDataset = new Map();
+    for (const { datasetIndex, index } of other){
+        let indices = byDataset.get(datasetIndex);
+        if (!indices) {
+            indices = new Set();
+            byDataset.set(datasetIndex, indices);
+        }
+        indices.add(index);
+    }
+    return items.filter(({ datasetIndex, index })=>{
+        const indices = byDataset.get(datasetIndex);
+        return !indices || !indices.has(index);
+    });
 }
 class Chart {
     static defaults = helpers_dataset.defaults;
@@ -5661,11 +6146,13 @@ class Chart {
         this._aspectRatio = this.aspectRatio;
         this._layers = [];
         this._metasets = [];
+        this._metasetByDataset = new Map();
         this._stacks = undefined;
         this.boxes = [];
         this.currentDevicePixelRatio = undefined;
         this.chartArea = undefined;
         this._active = [];
+        this._activeSetByCode = false;
         this._lastEvent = undefined;
         this._listeners = {};
          this._responsiveListeners = undefined;
@@ -5674,25 +6161,25 @@ class Chart {
         this._plugins = new PluginService();
         this.$proxies = {};
         this._hiddenIndices = {};
+         this._animationDate = undefined;
         this.attached = false;
         this._animationsDisabled = undefined;
         this.$context = undefined;
         this._doResize = helpers_dataset.debounce((mode)=>this.update(mode), options.resizeDelay || 0);
         this._dataChanges = [];
-        instances[this.id] = this;
         if (!context || !canvas) {
             console.error("Failed to create chart: can't acquire context from the given item");
             return;
         }
-        animator.listen(this, 'complete', onAnimationsComplete);
-        animator.listen(this, 'progress', onAnimationProgress);
+        instances[this.id] = this;
+        this._listenAnimations();
         this._initialize();
         if (this.attached) {
             this.update();
         }
     }
     get aspectRatio() {
-        const { options: { aspectRatio , maintainAspectRatio  } , width , height , _aspectRatio  } = this;
+        const { options: { aspectRatio, maintainAspectRatio }, width, height, _aspectRatio } = this;
         if (!helpers_dataset.isNullOrUndef(aspectRatio)) {
             return aspectRatio;
         }
@@ -5750,7 +6237,8 @@ class Chart {
         const canvas = this.canvas;
         const aspectRatio = options.maintainAspectRatio && this.aspectRatio;
         const newSize = this.platform.getMaximumSize(canvas, width, height, aspectRatio);
-        const newRatio = options.devicePixelRatio || this.platform.getDevicePixelRatio();
+        const { devicePixelRatio } = options.setContext(this.getContext());
+        const newRatio = devicePixelRatio || this.platform.getDevicePixelRatio();
         const mode = this.width ? 'resize' : 'attach';
         this.width = newSize.width;
         this.height = newSize.height;
@@ -5765,8 +6253,10 @@ class Chart {
             this,
             newSize
         ], this);
-        if (this.attached) {
-            if (this._doResize(mode)) {
+        if (this.attached && this.canvas) {
+            if (mode === 'attach' || !this.chartArea) {
+                this.update(mode);
+            } else if (this._doResize(mode)) {
                 this.render();
             }
         }
@@ -5848,12 +6338,13 @@ class Chart {
         this._sortedMetasets = metasets.slice(0).sort(compare2Level('order', 'index'));
     }
  _removeUnreferencedMetasets() {
-        const { _metasets: metasets , data: { datasets  }  } = this;
+        const { _metasets: metasets, data: { datasets } } = this;
         if (metasets.length > datasets.length) {
             delete this._stacks;
         }
+        const referenced = new Set(datasets);
         metasets.forEach((meta, index)=>{
-            if (datasets.filter((x)=>x === meta._dataset).length === 0) {
+            if (!referenced.has(meta._dataset)) {
                 this._destroyDatasetMeta(index);
             }
         });
@@ -5868,7 +6359,7 @@ class Chart {
             let meta = this.getDatasetMeta(i);
             const type = dataset.type || this.config.type;
             if (meta.type && meta.type !== type) {
-                this._destroyDatasetMeta(i);
+                this._destroyDatasetMeta(this._metasets.indexOf(meta));
                 meta = this.getDatasetMeta(i);
             }
             meta.type = type;
@@ -5882,7 +6373,7 @@ class Chart {
                 meta.controller.linkScales();
             } else {
                 const ControllerClass = registry.getController(type);
-                const { datasetElementType , dataElementType  } = helpers_dataset.defaults.datasets[type];
+                const { datasetElementType, dataElementType } = helpers_dataset.defaults.datasets[type];
                 Object.assign(ControllerClass, {
                     dataElementType: registry.getElement(dataElementType),
                     datasetElementType: datasetElementType && registry.getElement(datasetElementType)
@@ -5896,7 +6387,10 @@ class Chart {
     }
  _resetElements() {
         helpers_dataset.each(this.data.datasets, (dataset, datasetIndex)=>{
-            this.getDatasetMeta(datasetIndex).controller.reset();
+            const { controller } = this.getDatasetMeta(datasetIndex);
+            if (controller) {
+                controller.reset();
+            }
         }, this);
     }
  reset() {
@@ -5922,7 +6416,7 @@ class Chart {
         this.notifyPlugins('beforeElementsUpdate');
         let minPadding = 0;
         for(let i = 0, ilen = this.data.datasets.length; i < ilen; i++){
-            const { controller  } = this.getDatasetMeta(i);
+            const { controller } = this.getDatasetMeta(i);
             const reset = !animsDisabled && newControllers.indexOf(controller) === -1;
             controller.buildOrUpdateElements(reset);
             minPadding = Math.max(+controller.getMaxOverflow(), minPadding);
@@ -5930,22 +6424,77 @@ class Chart {
         minPadding = this._minPadding = options.layout.autoPadding ? minPadding : 0;
         this._updateLayout(minPadding);
         if (!animsDisabled) {
-            helpers_dataset.each(newControllers, (controller)=>{
-                controller.reset();
-            });
+            if (mode === 'attach') {
+                this._resetElements();
+            } else {
+                helpers_dataset.each(newControllers, (controller)=>{
+                    controller.reset();
+                });
+            }
         }
+        this._deactivateHidden();
         this._updateDatasets(mode);
         this.notifyPlugins('afterUpdate', {
             mode
         });
         this._layers.sort(compare2Level('z', '_idx'));
-        const { _active , _lastEvent  } = this;
+        this._replayActive();
+        this.render();
+    }
+ _deactivateHidden() {
+        const lastActive = this._active;
+        if (!lastActive.length) {
+            return;
+        }
+        const isShown = this._activeFilter();
+        const active = [];
+        const dropped = new Set();
+        let datasetIndex, controller;
+        for (const item of lastActive){
+            if (isShown(item)) {
+                active.push(item);
+                continue;
+            }
+            if (item.datasetIndex !== datasetIndex) {
+                datasetIndex = item.datasetIndex;
+                const meta = getActiveMeta(this, item);
+                controller = meta && meta.controller;
+                if (meta) {
+                    dropped.add(meta.index);
+                }
+            }
+            if (controller) {
+                controller._clearHoverStyle(item.element, item.index);
+            } else {
+                item.element.active = false;
+            }
+        }
+        if (active.length === lastActive.length) {
+            return;
+        }
+        this._active = active;
+        if (this.options.hover.mode === 'dataset') {
+            this._deactivateDatasetElements(dropped, active);
+        }
+    }
+ _deactivateDatasetElements(dropped, active) {
+        for (const { datasetIndex } of active){
+            dropped.delete(datasetIndex);
+        }
+        for (const datasetIndex of dropped){
+            const meta = this.data.datasets[datasetIndex] && this.getDatasetMeta(datasetIndex);
+            if (meta && meta.dataset) {
+                meta.dataset.active = false;
+            }
+        }
+    }
+ _replayActive() {
+        const { _active, _lastEvent } = this;
         if (_lastEvent) {
             this._eventHandler(_lastEvent, true);
         } else if (_active.length) {
             this._updateHoverStyles(_active, _active, true);
         }
-        this.render();
     }
  _updateScales() {
         helpers_dataset.each(this.scales, (scale)=>{
@@ -5964,9 +6513,13 @@ class Chart {
         }
     }
  _updateHiddenIndices() {
-        const { _hiddenIndices  } = this;
+        const { _hiddenIndices } = this;
+        if (this._dataChanges.length && !Object.keys(_hiddenIndices).length) {
+            this._dataChanges = [];
+            return;
+        }
         const changes = this._getUniformDataChanges() || [];
-        for (const { method , start , count  } of changes){
+        for (const { method, start, count } of changes){
             const move = method === '_removeElements' ? -count : count;
             moveNumericKeys(_hiddenIndices, start, move);
         }
@@ -5985,7 +6538,9 @@ class Chart {
                 return;
             }
         }
-        return Array.from(changeSet).map((c)=>c.split(',')).map((a)=>({
+        return [
+            ...changeSet
+        ].map((c)=>c.split(',')).map((a)=>({
                 method: a[1],
                 start: +a[2],
                 count: +a[3]
@@ -6025,10 +6580,15 @@ class Chart {
         for(let i = 0, ilen = this.data.datasets.length; i < ilen; ++i){
             this.getDatasetMeta(i).controller.configure();
         }
-        for(let i = 0, ilen = this.data.datasets.length; i < ilen; ++i){
-            this._updateDataset(i, helpers_dataset.isFunction(mode) ? mode({
-                datasetIndex: i
-            }) : mode);
+        this._animationDate = Date.now();
+        try {
+            for(let i = 0, ilen = this.data.datasets.length; i < ilen; ++i){
+                this._updateDataset(i, helpers_dataset.isFunction(mode) ? mode({
+                    datasetIndex: i
+                }) : mode);
+            }
+        } finally{
+            this._animationDate = undefined;
         }
         this.notifyPlugins('afterDatasetsUpdate', {
             mode
@@ -6069,7 +6629,7 @@ class Chart {
     draw() {
         let i;
         if (this._resizeBeforeDraw) {
-            const { width , height  } = this._resizeBeforeDraw;
+            const { width, height } = this._resizeBeforeDraw;
             this._resizeBeforeDraw = null;
             this._resize(width, height);
         }
@@ -6152,8 +6712,7 @@ class Chart {
     }
     getDatasetMeta(datasetIndex) {
         const dataset = this.data.datasets[datasetIndex];
-        const metasets = this._metasets;
-        let meta = metasets.filter((x)=>x && x._dataset === dataset).pop();
+        let meta = this._metasetByDataset.get(dataset);
         if (!meta) {
             meta = {
                 type: null,
@@ -6169,7 +6728,8 @@ class Chart {
                 _parsed: [],
                 _sorted: false
             };
-            metasets.push(meta);
+            this._metasets.push(meta);
+            this._metasetByDataset.set(dataset, meta);
         }
         return meta;
     }
@@ -6203,6 +6763,12 @@ class Chart {
  _updateVisibility(datasetIndex, dataIndex, visible) {
         const mode = visible ? 'show' : 'hide';
         const meta = this.getDatasetMeta(datasetIndex);
+        if (!meta.controller) {
+            if (!helpers_dataset.defined(dataIndex)) {
+                this.setDatasetVisibility(datasetIndex, visible);
+            }
+            return;
+        }
         const anims = meta.controller._resolveAnimations(undefined, mode);
         if (helpers_dataset.defined(dataIndex)) {
             meta.data[dataIndex].hidden = !visible;
@@ -6212,7 +6778,14 @@ class Chart {
             anims.update(meta, {
                 visible
             });
-            this.update((ctx)=>ctx.datasetIndex === datasetIndex ? mode : undefined);
+            this.update(({ datasetIndex: index })=>{
+                if (index === datasetIndex) {
+                    return mode;
+                }
+                const other = this.getDatasetMeta(index);
+                const animation = other.$animations && other.$animations.visible;
+                return !other.visible && animation && animation.active() ? 'hide' : undefined;
+            });
         }
     }
     hide(datasetIndex, dataIndex) {
@@ -6223,23 +6796,31 @@ class Chart {
     }
  _destroyDatasetMeta(datasetIndex) {
         const meta = this._metasets[datasetIndex];
-        if (meta && meta.controller) {
-            meta.controller._destroy();
+        if (meta) {
+            if (meta.controller) {
+                meta.controller._destroy();
+            }
+            this._metasetByDataset.delete(meta._dataset);
         }
         delete this._metasets[datasetIndex];
+    }
+ _listenAnimations() {
+        animator.listen(this, 'complete', onAnimationsComplete);
+        animator.listen(this, 'progress', onAnimationProgress);
     }
     _stop() {
         let i, ilen;
         this.stop();
         animator.remove(this);
-        for(i = 0, ilen = this.data.datasets.length; i < ilen; ++i){
+        for(i = 0, ilen = this._metasets.length; i < ilen; ++i){
             this._destroyDatasetMeta(i);
         }
     }
     destroy() {
         this.notifyPlugins('beforeDestroy');
-        const { canvas , ctx  } = this;
+        const { canvas, ctx } = this;
         this._stop();
+        this._doResize.cancel();
         this.config.clearCache();
         if (canvas) {
             this.unbindEvents();
@@ -6293,7 +6874,7 @@ class Chart {
             }
         };
         const listener = (width, height)=>{
-            if (this.canvas) {
+            if (this.canvas && this.attached) {
                 this.resize(width, height);
             }
         };
@@ -6310,6 +6891,7 @@ class Chart {
             _remove('resize', listener);
             this._stop();
             this._resize(0, 0);
+            this._listenAnimations();
             _add('attach', attached);
         };
         if (platform.isAttached(this.canvas)) {
@@ -6330,25 +6912,24 @@ class Chart {
     }
     updateHoverStyle(items, mode, enabled) {
         const prefix = enabled ? 'set' : 'remove';
-        let meta, item, i, ilen;
-        if (mode === 'dataset') {
-            meta = this.getDatasetMeta(items[0].datasetIndex);
-            meta.controller['_' + prefix + 'DatasetHoverStyle']();
-        }
-        for(i = 0, ilen = items.length; i < ilen; ++i){
-            item = items[i];
-            const controller = item && this.getDatasetMeta(item.datasetIndex).controller;
-            if (controller) {
-                controller[prefix + 'HoverStyle'](item.element, item.datasetIndex, item.index);
+        items.forEach((item, i)=>{
+            const meta = item && getActiveMeta(this, item);
+            const controller = meta && meta.controller;
+            if (!controller) {
+                return;
             }
-        }
+            if (mode === 'dataset' && i === 0) {
+                controller['_' + prefix + 'DatasetHoverStyle']();
+            }
+            controller[prefix + 'HoverStyle'](item.element, item.datasetIndex, item.index);
+        });
     }
  getActiveElements() {
         return this._active || [];
     }
  setActiveElements(activeElements) {
         const lastActive = this._active || [];
-        const active = activeElements.map(({ datasetIndex , index  })=>{
+        const active = this._filterActive(activeElements.map(({ datasetIndex, index })=>{
             const meta = this.getDatasetMeta(datasetIndex);
             if (!meta) {
                 throw new Error('No dataset found at index ' + datasetIndex);
@@ -6358,7 +6939,8 @@ class Chart {
                 element: meta.data[index],
                 index
             };
-        });
+        }).filter(({ element })=>element));
+        this._activeSetByCode = true;
         const changed = !helpers_dataset._elementsEqual(active, lastActive);
         if (changed) {
             this._active = active;
@@ -6374,15 +6956,30 @@ class Chart {
     }
  _updateHoverStyles(active, lastActive, replay) {
         const hoverOptions = this.options.hover;
-        const diff = (a, b)=>a.filter((x)=>!b.some((y)=>x.datasetIndex === y.datasetIndex && x.index === y.index));
-        const deactivated = diff(lastActive, active);
-        const activated = replay ? active : diff(active, lastActive);
+        const deactivated = getUnsharedItems(lastActive, active);
+        const activated = replay ? active : getUnsharedItems(active, lastActive);
         if (deactivated.length) {
             this.updateHoverStyle(deactivated, hoverOptions.mode, false);
+        }
+        if (replay && lastActive.length) {
+            deactivateMoved(this, active, lastActive);
         }
         if (activated.length && hoverOptions.mode) {
             this.updateHoverStyle(activated, hoverOptions.mode, true);
         }
+    }
+ _activeFilter() {
+        let datasetIndex, controller;
+        return (item)=>{
+            if (item.datasetIndex !== datasetIndex) {
+                datasetIndex = item.datasetIndex;
+                controller = this.isDatasetVisible(datasetIndex) && this.getDatasetMeta(datasetIndex).controller;
+            }
+            return !!controller && !!controller._cachedMeta.data[item.index] && controller._isDataVisible(item.index);
+        };
+    }
+ _filterActive(items) {
+        return items.length ? items.filter(this._activeFilter()) : items;
     }
  _eventHandler(e, replay) {
         const args = {
@@ -6404,10 +7001,11 @@ class Chart {
         return this;
     }
  _handleEvent(e, replay, inChartArea) {
-        const { _active: lastActive = [] , options  } = this;
+        const { _active: lastActive = [], options } = this;
         const useFinalPosition = replay;
-        const active = this._getActiveElements(e, lastActive, inChartArea, useFinalPosition);
-        const isClick = helpers_dataset._isClickEvent(e);
+        let active = this._filterActive(this._getActiveElements(e, lastActive, inChartArea, useFinalPosition));
+        let previous = lastActive;
+        const isClick = helpers_dataset._isClickEvent(e, options.events);
         const lastEvent = determineLastEvent(e, this._lastEvent, inChartArea, isClick);
         if (inChartArea) {
             this._lastEvent = null;
@@ -6423,11 +7021,16 @@ class Chart {
                     this
                 ], this);
             }
+            active = this._filterActive(active);
+            previous = this._active;
         }
-        const changed = !helpers_dataset._elementsEqual(active, lastActive);
+        const changed = !helpers_dataset._elementsEqual(active, previous);
         if (changed || replay) {
             this._active = active;
-            this._updateHoverStyles(active, lastActive, replay);
+            this._updateHoverStyles(active, previous, replay);
+        }
+        if (helpers_dataset._pointerOwnsActive(inChartArea, replay, changed)) {
+            this._activeSetByCode = false;
         }
         this._lastEvent = lastEvent;
         return changed;
@@ -6437,7 +7040,7 @@ class Chart {
             return [];
         }
         if (!inChartArea) {
-            return lastActive;
+            return this._activeSetByCode ? lastActive : [];
         }
         const hoverOptions = this.options.hover;
         return this.getElementsAtEventForMode(e, hoverOptions.mode, hoverOptions, useFinalPosition);
@@ -6448,8 +7051,8 @@ function invalidatePlugins() {
 }
 
 function clipSelf(ctx, element, endAngle) {
-    const { startAngle , x , y , outerRadius , innerRadius , options  } = element;
-    const { borderWidth , borderJoinStyle  } = options;
+    const { startAngle, x, y, outerRadius, innerRadius, options } = element;
+    const { borderWidth, borderJoinStyle } = options;
     const outerAngleClip = Math.min(borderWidth / outerRadius, helpers_dataset._normalizeAngle(startAngle - endAngle));
     ctx.beginPath();
     ctx.arc(x, y, outerRadius - borderWidth / 2, startAngle + outerAngleClip / 2, endAngle - outerAngleClip / 2);
@@ -6476,10 +7079,8 @@ function clipSelf(ctx, element, endAngle) {
     ctx.clip('evenodd');
 }
 function clipArc(ctx, element, endAngle) {
-    const { startAngle , pixelMargin , x , y , outerRadius , innerRadius  } = element;
+    const { startAngle, pixelMargin, x, y, outerRadius, innerRadius } = element;
     let angleMargin = pixelMargin / outerRadius;
-    // Draw an inner border by clipping the arc and drawing a double-width border
-    // Enlarge the clipping arc by 0.33 pixels to eliminate glitches between borders
     ctx.beginPath();
     ctx.arc(x, y, outerRadius, startAngle - angleMargin, endAngle + angleMargin);
     if (innerRadius > pixelMargin) {
@@ -6499,19 +7100,10 @@ function toRadiusCorners(value) {
         'innerEnd'
     ]);
 }
-/**
- * Parse border radius from the provided options
- */ function parseBorderRadius$1(arc, innerRadius, outerRadius, angleDelta) {
+ function parseBorderRadius$1(arc, innerRadius, outerRadius, angleDelta) {
     const o = toRadiusCorners(arc.options.borderRadius);
     const halfThickness = (outerRadius - innerRadius) / 2;
     const innerLimit = Math.min(halfThickness, angleDelta * innerRadius / 2);
-    // Outer limits are complicated. We want to compute the available angular distance at
-    // a radius of outerRadius - borderRadius because for small angular distances, this term limits.
-    // We compute at r = outerRadius - borderRadius because this circle defines the center of the border corners.
-    //
-    // If the borderRadius is large, that value can become negative.
-    // This causes the outer borders to lose their radius entirely, which is rather unexpected. To solve that, if borderRadius > outerRadius
-    // we know that the thickness term will dominate and compute the limits at that point
     const computeOuterLimit = (val)=>{
         const outerArcLimit = (outerRadius - Math.min(halfThickness, val)) * angleDelta / 2;
         return helpers_dataset._limitValue(val, 0, Math.min(halfThickness, outerArcLimit));
@@ -6523,91 +7115,108 @@ function toRadiusCorners(value) {
         innerEnd: helpers_dataset._limitValue(o.innerEnd, 0, innerLimit)
     };
 }
-/**
- * Convert (r, 𝜃) to (x, y)
- */ function rThetaToXY(r, theta, x, y) {
+ function rThetaToXY(r, theta, x, y) {
     return {
         x: x + r * Math.cos(theta),
         y: y + r * Math.sin(theta)
     };
 }
-/**
- * Path the arc, respecting border radius by separating into left and right halves.
- *
- *   Start      End
- *
- *    1--->a--->2    Outer
- *   /           \
- *   8           3
- *   |           |
- *   |           |
- *   7           4
- *   \           /
- *    6<---b<---5    Inner
- */ function pathArc(ctx, element, offset, spacing, end, circular) {
-    const { x , y , startAngle: start , pixelMargin , innerRadius: innerR  } = element;
+function pathFullCircle(ctx, element, offset, spacing) {
+    const { x, y, startAngle: start, pixelMargin, innerRadius: innerR } = element;
     const outerRadius = Math.max(element.outerRadius + spacing + offset - pixelMargin, 0);
     const innerRadius = innerR > 0 ? innerR + spacing + offset + pixelMargin : 0;
-    let spacingOffset = 0;
+    ctx.beginPath();
+    ctx.arc(x, y, outerRadius, start, start + helpers_dataset.TAU);
+    if (innerRadius > 0) {
+        ctx.moveTo(x + Math.cos(start) * innerRadius, y + Math.sin(start) * innerRadius);
+        ctx.arc(x, y, innerRadius, start + helpers_dataset.TAU, start, true);
+    }
+    ctx.closePath();
+}
+ function pathArc(ctx, element, offset, spacing, end, circular) {
+    const { x, y, startAngle: start, pixelMargin, innerRadius: innerR } = element;
+    const { spacingMode = 'angular' } = element.options;
     const alpha = end - start;
+    if (circular && element.options.selfJoin && Math.abs(alpha) >= helpers_dataset.TAU - 1e-4) {
+        pathFullCircle(ctx, element, offset, spacing);
+        return;
+    }
+    const outerRadius = Math.max(element.outerRadius + spacing + offset - pixelMargin, 0);
+    let innerRadius = innerR > 0 ? innerR + spacing + offset + pixelMargin : 0;
+    let outerSpacingOffset = 0;
+    let innerSpacingOffset = 0;
+    const beta = outerRadius > 0 ? Math.max(0.001, alpha * outerRadius - offset / helpers_dataset.PI) / outerRadius : 0.001;
+    const angleOffset = (alpha - beta) / 2;
     if (spacing) {
-        // When spacing is present, it is the same for all items
-        // So we adjust the start and end angle of the arc such that
-        // the distance is the same as it would be without the spacing
         const noSpacingInnerRadius = innerR > 0 ? innerR - spacing : 0;
         const noSpacingOuterRadius = outerRadius > 0 ? outerRadius - spacing : 0;
-        const avNogSpacingRadius = (noSpacingInnerRadius + noSpacingOuterRadius) / 2;
-        const adjustedAngle = avNogSpacingRadius !== 0 ? alpha * avNogSpacingRadius / (avNogSpacingRadius + spacing) : alpha;
-        spacingOffset = (alpha - adjustedAngle) / 2;
+        const avgNoSpacingRadius = (noSpacingInnerRadius + noSpacingOuterRadius) / 2;
+        const proportionalOffset = (()=>{
+            const adjustedAngle = avgNoSpacingRadius !== 0 ? alpha * avgNoSpacingRadius / (avgNoSpacingRadius + spacing) : alpha;
+            return (alpha - adjustedAngle) / 2;
+        })();
+        const angularOffset = avgNoSpacingRadius > 0 ? Math.asin(Math.min(1, spacing / avgNoSpacingRadius)) : 0;
+        const maxOffset = Math.max(0, beta / 2 - 0.001);
+        const maxOffsetSin = Math.sin(maxOffset);
+        if (spacingMode === 'parallel') {
+            if (innerRadius === 0 && maxOffsetSin > 0) {
+                const minInnerRadius = spacing / maxOffsetSin;
+                const maxInnerRadius = Math.max(0, outerRadius - 0.001);
+                innerRadius = Math.min(minInnerRadius, maxInnerRadius);
+            }
+            const maxParallelSpacing = Math.min(outerRadius > 0 ? outerRadius * maxOffsetSin : Number.POSITIVE_INFINITY, innerRadius > 0 ? innerRadius * maxOffsetSin : Number.POSITIVE_INFINITY);
+            const parallelSpacing = Math.min(spacing, maxParallelSpacing);
+            outerSpacingOffset = outerRadius > 0 ? Math.asin(Math.min(1, parallelSpacing / outerRadius)) : Math.min(maxOffset, angularOffset);
+            innerSpacingOffset = innerRadius > 0 ? Math.asin(Math.min(1, parallelSpacing / innerRadius)) : outerSpacingOffset;
+        } else if (spacingMode === 'proportional') {
+            outerSpacingOffset = Math.min(maxOffset, proportionalOffset);
+            innerSpacingOffset = Math.min(maxOffset, proportionalOffset);
+        } else {
+            outerSpacingOffset = Math.min(maxOffset, angularOffset);
+            innerSpacingOffset = Math.min(maxOffset, angularOffset);
+        }
     }
-    const beta = Math.max(0.001, alpha * outerRadius - offset / helpers_dataset.PI) / outerRadius;
-    const angleOffset = (alpha - beta) / 2;
-    const startAngle = start + angleOffset + spacingOffset;
-    const endAngle = end - angleOffset - spacingOffset;
-    const { outerStart , outerEnd , innerStart , innerEnd  } = parseBorderRadius$1(element, innerRadius, outerRadius, endAngle - startAngle);
+    const outerStartAngle = start + angleOffset + outerSpacingOffset;
+    const outerEndAngle = end - angleOffset - outerSpacingOffset;
+    const innerStartAngle = start + angleOffset + innerSpacingOffset;
+    const innerEndAngle = end - angleOffset - innerSpacingOffset;
+    const angleDelta = Math.min(outerEndAngle - outerStartAngle, innerEndAngle - innerStartAngle);
+    const { outerStart, outerEnd, innerStart, innerEnd } = parseBorderRadius$1(element, innerRadius, outerRadius, angleDelta);
     const outerStartAdjustedRadius = outerRadius - outerStart;
     const outerEndAdjustedRadius = outerRadius - outerEnd;
-    const outerStartAdjustedAngle = startAngle + outerStart / outerStartAdjustedRadius;
-    const outerEndAdjustedAngle = endAngle - outerEnd / outerEndAdjustedRadius;
+    const outerStartAdjustedAngle = outerStartAngle + outerStart / outerStartAdjustedRadius;
+    const outerEndAdjustedAngle = outerEndAngle - outerEnd / outerEndAdjustedRadius;
     const innerStartAdjustedRadius = innerRadius + innerStart;
     const innerEndAdjustedRadius = innerRadius + innerEnd;
-    const innerStartAdjustedAngle = startAngle + innerStart / innerStartAdjustedRadius;
-    const innerEndAdjustedAngle = endAngle - innerEnd / innerEndAdjustedRadius;
+    const innerStartAdjustedAngle = innerStartAngle + innerStart / innerStartAdjustedRadius;
+    const innerEndAdjustedAngle = innerEndAngle - innerEnd / innerEndAdjustedRadius;
     ctx.beginPath();
     if (circular) {
-        // The first arc segments from point 1 to point a to point 2
         const outerMidAdjustedAngle = (outerStartAdjustedAngle + outerEndAdjustedAngle) / 2;
         ctx.arc(x, y, outerRadius, outerStartAdjustedAngle, outerMidAdjustedAngle);
         ctx.arc(x, y, outerRadius, outerMidAdjustedAngle, outerEndAdjustedAngle);
-        // The corner segment from point 2 to point 3
         if (outerEnd > 0) {
             const pCenter = rThetaToXY(outerEndAdjustedRadius, outerEndAdjustedAngle, x, y);
-            ctx.arc(pCenter.x, pCenter.y, outerEnd, outerEndAdjustedAngle, endAngle + helpers_dataset.HALF_PI);
+            ctx.arc(pCenter.x, pCenter.y, outerEnd, outerEndAdjustedAngle, outerEndAngle + helpers_dataset.HALF_PI);
         }
-        // The line from point 3 to point 4
-        const p4 = rThetaToXY(innerEndAdjustedRadius, endAngle, x, y);
+        const p4 = rThetaToXY(innerEndAdjustedRadius, innerEndAngle, x, y);
         ctx.lineTo(p4.x, p4.y);
-        // The corner segment from point 4 to point 5
         if (innerEnd > 0) {
             const pCenter = rThetaToXY(innerEndAdjustedRadius, innerEndAdjustedAngle, x, y);
-            ctx.arc(pCenter.x, pCenter.y, innerEnd, endAngle + helpers_dataset.HALF_PI, innerEndAdjustedAngle + Math.PI);
+            ctx.arc(pCenter.x, pCenter.y, innerEnd, innerEndAngle + helpers_dataset.HALF_PI, innerEndAdjustedAngle + Math.PI);
         }
-        // The inner arc from point 5 to point b to point 6
-        const innerMidAdjustedAngle = (endAngle - innerEnd / innerRadius + (startAngle + innerStart / innerRadius)) / 2;
-        ctx.arc(x, y, innerRadius, endAngle - innerEnd / innerRadius, innerMidAdjustedAngle, true);
-        ctx.arc(x, y, innerRadius, innerMidAdjustedAngle, startAngle + innerStart / innerRadius, true);
-        // The corner segment from point 6 to point 7
+        const innerMidAdjustedAngle = (innerEndAngle - innerEnd / innerRadius + (innerStartAngle + innerStart / innerRadius)) / 2;
+        ctx.arc(x, y, innerRadius, innerEndAngle - innerEnd / innerRadius, innerMidAdjustedAngle, true);
+        ctx.arc(x, y, innerRadius, innerMidAdjustedAngle, innerStartAngle + innerStart / innerRadius, true);
         if (innerStart > 0) {
             const pCenter = rThetaToXY(innerStartAdjustedRadius, innerStartAdjustedAngle, x, y);
-            ctx.arc(pCenter.x, pCenter.y, innerStart, innerStartAdjustedAngle + Math.PI, startAngle - helpers_dataset.HALF_PI);
+            ctx.arc(pCenter.x, pCenter.y, innerStart, innerStartAdjustedAngle + Math.PI, innerStartAngle - helpers_dataset.HALF_PI);
         }
-        // The line from point 7 to point 8
-        const p8 = rThetaToXY(outerStartAdjustedRadius, startAngle, x, y);
+        const p8 = rThetaToXY(outerStartAdjustedRadius, outerStartAngle, x, y);
         ctx.lineTo(p8.x, p8.y);
-        // The corner segment from point 8 to point 1
         if (outerStart > 0) {
             const pCenter = rThetaToXY(outerStartAdjustedRadius, outerStartAdjustedAngle, x, y);
-            ctx.arc(pCenter.x, pCenter.y, outerStart, startAngle - helpers_dataset.HALF_PI, outerStartAdjustedAngle);
+            ctx.arc(pCenter.x, pCenter.y, outerStart, outerStartAngle - helpers_dataset.HALF_PI, outerStartAdjustedAngle);
         }
     } else {
         ctx.moveTo(x, y);
@@ -6621,7 +7230,7 @@ function toRadiusCorners(value) {
     ctx.closePath();
 }
 function drawArc(ctx, element, offset, spacing, circular) {
-    const { fullCircles , startAngle , circumference  } = element;
+    const { fullCircles, startAngle, circumference } = element;
     let endAngle = element.endAngle;
     if (fullCircles) {
         pathArc(ctx, element, offset, spacing, endAngle, circular);
@@ -6637,8 +7246,8 @@ function drawArc(ctx, element, offset, spacing, circular) {
     return endAngle;
 }
 function drawBorder(ctx, element, offset, spacing, circular) {
-    const { fullCircles , startAngle , circumference , options  } = element;
-    const { borderWidth , borderJoinStyle , borderDash , borderDashOffset , borderRadius  } = options;
+    const { fullCircles, startAngle, circumference, options } = element;
+    const { borderWidth, borderJoinStyle, borderDash, borderDashOffset, borderRadius } = options;
     const inner = options.borderAlign === 'inner';
     if (!borderWidth) {
         return;
@@ -6653,6 +7262,7 @@ function drawBorder(ctx, element, offset, spacing, circular) {
         ctx.lineJoin = borderJoinStyle || 'bevel';
     }
     let endAngle = element.endAngle;
+    const isFullCircle = Math.abs(endAngle - startAngle) >= helpers_dataset.TAU - 1e-4;
     if (fullCircles) {
         pathArc(ctx, element, offset, spacing, endAngle, circular);
         for(let i = 0; i < fullCircles; ++i){
@@ -6665,13 +7275,24 @@ function drawBorder(ctx, element, offset, spacing, circular) {
     if (inner) {
         clipArc(ctx, element, endAngle);
     }
-    if (options.selfJoin && endAngle - startAngle >= helpers_dataset.PI && borderRadius === 0 && borderJoinStyle !== 'miter') {
+    const skipSelfClip = isFullCircle && element.innerRadius > 0;
+    if (!skipSelfClip && options.selfJoin && endAngle - startAngle >= helpers_dataset.PI && borderRadius === 0 && borderJoinStyle !== 'miter') {
         clipSelf(ctx, element, endAngle);
     }
     if (!fullCircles) {
         pathArc(ctx, element, offset, spacing, endAngle, circular);
         ctx.stroke();
     }
+}
+ function getArcOffset(startAngle, endAngle, circumference, options) {
+    const offset = (options.offset || 0) / 4;
+    const halfAngle = (startAngle + endAngle) / 2;
+    const fix = 1 - Math.sin(Math.min(helpers_dataset.PI, circumference || 0));
+    return {
+        x: Math.cos(halfAngle) * offset,
+        y: Math.sin(halfAngle) * offset,
+        radius: offset * fix
+    };
 }
 class ArcElement extends Element {
     static id = 'arc';
@@ -6685,6 +7306,7 @@ class ArcElement extends Element {
         borderWidth: 2,
         offset: 0,
         spacing: 0,
+        spacingMode: 'angular',
         angle: undefined,
         circular: true,
         selfJoin: false
@@ -6694,7 +7316,7 @@ class ArcElement extends Element {
     };
     static descriptors = {
         _scriptable: true,
-        _indexable: (name)=>name !== 'borderDash'
+        _indexable: (name)=>!name.startsWith('borderDash')
     };
     circumference;
     endAngle;
@@ -6703,6 +7325,7 @@ class ArcElement extends Element {
     outerRadius;
     pixelMargin;
     startAngle;
+    circular;
     constructor(cfg){
         super();
         this.options = undefined;
@@ -6713,6 +7336,7 @@ class ArcElement extends Element {
         this.outerRadius = undefined;
         this.pixelMargin = 0;
         this.fullCircles = 0;
+        this.circular = false;
         if (cfg) {
             Object.assign(this, cfg);
         }
@@ -6722,11 +7346,11 @@ class ArcElement extends Element {
             'x',
             'y'
         ], useFinalPosition);
-        const { angle , distance  } = helpers_dataset.getAngleFromPoint(point, {
+        const { angle, distance } = helpers_dataset.getAngleFromPoint(point, {
             x: chartX,
             y: chartY
         });
-        const { startAngle , endAngle , innerRadius , outerRadius , circumference  } = this.getProps([
+        const { startAngle, endAngle, innerRadius, outerRadius, circumference } = this.getProps([
             'startAngle',
             'endAngle',
             'innerRadius',
@@ -6737,11 +7361,24 @@ class ArcElement extends Element {
         const _circumference = helpers_dataset.valueOrDefault(circumference, endAngle - startAngle);
         const nonZeroBetween = helpers_dataset._angleBetween(angle, startAngle, endAngle) && startAngle !== endAngle;
         const betweenAngles = _circumference >= helpers_dataset.TAU || nonZeroBetween;
-        const withinRadius = helpers_dataset._isBetween(distance, innerRadius + rAdjust, outerRadius + rAdjust);
+        let outerOffset = 0;
+        if (this.options.offset) {
+            const offset = getArcOffset(startAngle, endAngle, circumference, this.options);
+            const offsetCenter = {
+                x: point.x + offset.x,
+                y: point.y + offset.y
+            };
+            const offsetDistance = helpers_dataset.distanceBetweenPoints(offsetCenter, {
+                x: chartX,
+                y: chartY
+            });
+            outerOffset = Math.max(0, offset.radius + distance - offsetDistance);
+        }
+        const withinRadius = helpers_dataset._isBetween(distance, innerRadius + rAdjust, outerRadius + rAdjust + outerOffset);
         return betweenAngles && withinRadius;
     }
     getCenterPoint(useFinalPosition) {
-        const { x , y , startAngle , endAngle , innerRadius , outerRadius  } = this.getProps([
+        const { x, y, startAngle, endAngle, innerRadius, outerRadius } = this.getProps([
             'x',
             'y',
             'startAngle',
@@ -6749,7 +7386,7 @@ class ArcElement extends Element {
             'innerRadius',
             'outerRadius'
         ], useFinalPosition);
-        const { offset , spacing  } = this.options;
+        const { offset, spacing } = this.options;
         const halfAngle = (startAngle + endAngle) / 2;
         const halfRadius = (innerRadius + outerRadius + spacing + offset) / 2;
         return {
@@ -6761,8 +7398,7 @@ class ArcElement extends Element {
         return this.getCenterPoint(useFinalPosition);
     }
     draw(ctx) {
-        const { options , circumference  } = this;
-        const offset = (options.offset || 0) / 4;
+        const { options, circumference } = this;
         const spacing = (options.spacing || 0) / 2;
         const circular = options.circular;
         this.pixelMargin = options.borderAlign === 'inner' ? 0.33 : 0;
@@ -6771,10 +7407,8 @@ class ArcElement extends Element {
             return;
         }
         ctx.save();
-        const halfAngle = (this.startAngle + this.endAngle) / 2;
-        ctx.translate(Math.cos(halfAngle) * offset, Math.sin(halfAngle) * offset);
-        const fix = 1 - Math.sin(Math.min(helpers_dataset.PI, circumference || 0));
-        const radiusOffset = offset * fix;
+        const { x, y, radius: radiusOffset } = getArcOffset(this.startAngle, this.endAngle, circumference, options);
+        ctx.translate(x, y);
         ctx.fillStyle = options.backgroundColor;
         ctx.strokeStyle = options.borderColor;
         drawArc(ctx, this, radiusOffset, spacing, circular);
@@ -6791,10 +7425,10 @@ function setStyle(ctx, options, style = options) {
     ctx.lineWidth = helpers_dataset.valueOrDefault(style.borderWidth, options.borderWidth);
     ctx.strokeStyle = helpers_dataset.valueOrDefault(style.borderColor, options.borderColor);
 }
-function lineTo(ctx, previous, target) {
+function lineTo(ctx, _previous, target) {
     ctx.lineTo(target.x, target.y);
 }
- function getLineMethod(options) {
+function getLineMethod(options) {
     if (options.stepped) {
         return helpers_dataset._steppedLineTo;
     }
@@ -6805,8 +7439,8 @@ function lineTo(ctx, previous, target) {
 }
 function pathVars(points, segment, params = {}) {
     const count = points.length;
-    const { start: paramsStart = 0 , end: paramsEnd = count - 1  } = params;
-    const { start: segmentStart , end: segmentEnd  } = segment;
+    const { start: paramsStart = 0, end: paramsEnd = count - 1 } = params;
+    const { start: segmentStart, end: segmentEnd } = segment;
     const start = Math.max(paramsStart, segmentStart);
     const end = Math.min(paramsEnd, segmentEnd);
     const outside = paramsStart < segmentStart && paramsEnd < segmentStart || paramsStart > segmentEnd && paramsEnd > segmentEnd;
@@ -6818,10 +7452,10 @@ function pathVars(points, segment, params = {}) {
     };
 }
  function pathSegment(ctx, line, segment, params) {
-    const { points , options  } = line;
-    const { count , start , loop , ilen  } = pathVars(points, segment, params);
+    const { points, options } = line;
+    const { count, start, loop, ilen } = pathVars(points, segment, params);
     const lineMethod = getLineMethod(options);
-    let { move =true , reverse  } = params || {};
+    let { move = true, reverse } = params || {};
     let i, point, prev;
     for(i = 0; i <= ilen; ++i){
         point = points[(start + (reverse ? ilen - i : i)) % count];
@@ -6843,25 +7477,17 @@ function pathVars(points, segment, params = {}) {
 }
  function fastPathSegment(ctx, line, segment, params) {
     const points = line.points;
-    const { count , start , ilen  } = pathVars(points, segment, params);
-    const { move =true , reverse  } = params || {};
+    const { count, start, ilen } = pathVars(points, segment, params);
+    const { move = true, reverse } = params || {};
     let avgX = 0;
     let countX = 0;
     let i, point, prevX, minY, maxY, lastY;
-    const pointIndex = (index)=>(start + (reverse ? ilen - index : index)) % count;
-    const drawX = ()=>{
-        if (minY !== maxY) {
-            ctx.lineTo(avgX, maxY);
-            ctx.lineTo(avgX, minY);
-            ctx.lineTo(avgX, lastY);
-        }
-    };
     if (move) {
-        point = points[pointIndex(0)];
+        point = points[(start + (reverse ? ilen : 0)) % count];
         ctx.moveTo(point.x, point.y);
     }
     for(i = 0; i <= ilen; ++i){
-        point = points[pointIndex(i)];
+        point = points[(start + (reverse ? ilen - i : i)) % count];
         if (point.skip) {
             continue;
         }
@@ -6876,7 +7502,7 @@ function pathVars(points, segment, params = {}) {
             }
             avgX = (countX * avgX + x) / ++countX;
         } else {
-            drawX();
+            drawGroup(ctx, avgX, minY, maxY, lastY);
             ctx.lineTo(x, y);
             prevX = truncX;
             countX = 0;
@@ -6884,7 +7510,15 @@ function pathVars(points, segment, params = {}) {
         }
         lastY = y;
     }
-    drawX();
+    drawGroup(ctx, avgX, minY, maxY, lastY);
+    return undefined;
+}
+ function drawGroup(ctx, avgX, minY, maxY, lastY) {
+    if (minY !== maxY) {
+        ctx.lineTo(avgX, maxY);
+        ctx.lineTo(avgX, minY);
+        ctx.lineTo(avgX, lastY);
+    }
 }
  function _getSegmentMethod(line) {
     const opts = line.options;
@@ -6913,7 +7547,7 @@ function strokePathWithCache(ctx, line, start, count) {
     ctx.stroke(path);
 }
 function strokePathDirect(ctx, line, start, count) {
-    const { segments , options  } = line;
+    const { segments, options } = line;
     const segmentMethod = _getSegmentMethod(line);
     for (const segment of segments){
         setStyle(ctx, options, segment.style);
@@ -6937,7 +7571,7 @@ function draw(ctx, line, start, count) {
 }
 class LineElement extends Element {
     static id = 'line';
- static defaults = {
+    static defaults = {
         borderCapStyle: 'butt',
         borderDash: [],
         borderDashOffset: 0,
@@ -6950,7 +7584,7 @@ class LineElement extends Element {
         stepped: false,
         tension: 0
     };
- static defaultRoutes = {
+    static defaultRoutes = {
         backgroundColor: 'backgroundColor',
         borderColor: 'borderColor'
     };
@@ -7016,13 +7650,13 @@ class LineElement extends Element {
             end: value
         });
         if (!segments.length) {
-            return;
+            return undefined;
         }
         const result = [];
         const _interpolate = _getInterpolationMethod(options);
         let i, ilen;
         for(i = 0, ilen = segments.length; i < ilen; ++i){
-            const { start , end  } = segments[i];
+            const { start, end } = segments[i];
             const p1 = points[start];
             const p2 = points[end];
             if (p1 === p2) {
@@ -7054,7 +7688,7 @@ class LineElement extends Element {
         }
         return !!loop;
     }
- draw(ctx, chartArea, start, count) {
+ draw(ctx, _chartArea, start, count) {
         const options = this.options || {};
         const points = this.points || [];
         if (points.length && options.borderWidth) {
@@ -7071,7 +7705,7 @@ class LineElement extends Element {
 
 function inRange$1(el, pos, axis, useFinalPosition) {
     const options = el.options;
-    const { [axis]: value  } = el.getProps([
+    const { [axis]: value } = el.getProps([
         axis
     ], useFinalPosition);
     return Math.abs(pos - value) < options.radius + options.hitRadius;
@@ -7081,9 +7715,7 @@ class PointElement extends Element {
     parsed;
     skip;
     stop;
-    /**
-   * @type {any}
-   */ static defaults = {
+ static defaults = {
         borderWidth: 1,
         hitRadius: 1,
         hoverBorderWidth: 1,
@@ -7092,9 +7724,7 @@ class PointElement extends Element {
         radius: 3,
         rotation: 0
     };
-    /**
-   * @type {any}
-   */ static defaultRoutes = {
+ static defaultRoutes = {
         backgroundColor: 'backgroundColor',
         borderColor: 'borderColor'
     };
@@ -7110,7 +7740,7 @@ class PointElement extends Element {
     }
     inRange(mouseX, mouseY, useFinalPosition) {
         const options = this.options;
-        const { x , y  } = this.getProps([
+        const { x, y } = this.getProps([
             'x',
             'y'
         ], useFinalPosition);
@@ -7123,7 +7753,7 @@ class PointElement extends Element {
         return inRange$1(this, mouseY, 'y', useFinalPosition);
     }
     getCenterPoint(useFinalPosition) {
-        const { x , y  } = this.getProps([
+        const { x, y } = this.getProps([
             'x',
             'y'
         ], useFinalPosition);
@@ -7151,13 +7781,12 @@ class PointElement extends Element {
     }
     getRange() {
         const options = this.options || {};
-        // @ts-expect-error Fallbacks should never be hit in practice
         return options.radius + options.hitRadius;
     }
 }
 
 function getBarBounds(bar, useFinalPosition) {
-    const { x , y , base , width , height  } =  bar.getProps([
+    const { x, y, base, width, height } = bar.getProps([
         'x',
         'y',
         'base',
@@ -7200,7 +7829,7 @@ function parseBorderWidth(bar, maxW, maxH) {
     };
 }
 function parseBorderRadius(bar, maxW, maxH) {
-    const { enableBorderRadius  } = bar.getProps([
+    const { enableBorderRadius } = bar.getProps([
         'enableBorderRadius'
     ]);
     const value = bar.options.borderRadius;
@@ -7271,14 +7900,14 @@ function inflateRect(rect, amount, refRect = {}) {
 }
 class BarElement extends Element {
     static id = 'bar';
- static defaults = {
+    static defaults = {
         borderSkipped: 'start',
         borderWidth: 0,
         borderRadius: 0,
         inflateAmount: 'auto',
         pointStyle: undefined
     };
- static defaultRoutes = {
+    static defaultRoutes = {
         backgroundColor: 'backgroundColor',
         borderColor: 'borderColor'
     };
@@ -7295,8 +7924,8 @@ class BarElement extends Element {
         }
     }
     draw(ctx) {
-        const { inflateAmount , options: { borderColor , backgroundColor  }  } = this;
-        const { inner , outer  } = boundingRects(this);
+        const { inflateAmount, options: { borderColor, backgroundColor } } = this;
+        const { inner, outer } = boundingRects(this);
         const addRectPath = hasRadius(outer.radius) ? helpers_dataset.addRoundedRectPath : addNormalRectPath;
         ctx.save();
         if (outer.w !== inner.w || outer.h !== inner.h) {
@@ -7323,7 +7952,7 @@ class BarElement extends Element {
         return inRange(this, null, mouseY, useFinalPosition);
     }
     getCenterPoint(useFinalPosition) {
-        const { x , y , base , horizontal  } =  this.getProps([
+        const { x, y, base, horizontal } = this.getProps([
             'x',
             'y',
             'base',
@@ -7332,6 +7961,23 @@ class BarElement extends Element {
         return {
             x: horizontal ? (x + base) / 2 : x,
             y: horizontal ? y : (y + base) / 2
+        };
+    }
+ _getAreaCenter(area, useFinalPosition) {
+        if (this.getCenterPoint !== BarElement.prototype.getCenterPoint) {
+            return undefined;
+        }
+        const bounds = getBarBounds(this, useFinalPosition);
+        const left = Math.max(bounds.left, area.left);
+        const right = Math.min(bounds.right, area.right);
+        const top = Math.max(bounds.top, area.top);
+        const bottom = Math.min(bounds.bottom, area.bottom);
+        if (!(left <= right && top <= bottom)) {
+            return null;
+        }
+        return {
+            x: (left + right) / 2,
+            y: (top + bottom) / 2
         };
     }
     getRange(axis) {
@@ -7354,9 +8000,8 @@ const BORDER_COLORS = [
     'rgb(255, 205, 86)',
     'rgb(75, 192, 192)',
     'rgb(153, 102, 255)',
-    'rgb(201, 203, 207)' // grey
+    'rgb(201, 203, 207)'
 ];
-// Border colors with 50% transparency
 const BACKGROUND_COLORS = /* #__PURE__ */ BORDER_COLORS.map((color)=>color.replace('rgb(', 'rgba(').replace(')', ', 0.5)'));
 function getBorderColor(i) {
     return BORDER_COLORS[i % BORDER_COLORS.length];
@@ -7369,12 +8014,15 @@ function colorizeDefaultDataset(dataset, i) {
     dataset.backgroundColor = getBackgroundColor(i);
     return ++i;
 }
+function getArcColors({ data }, getColor) {
+    return Array.prototype.map.call(helpers_dataset.isObject(data) ? Object.values(data) : data, getColor);
+}
 function colorizeDoughnutDataset(dataset, i) {
-    dataset.backgroundColor = dataset.data.map(()=>getBorderColor(i++));
+    dataset.backgroundColor = getArcColors(dataset, ()=>getBorderColor(i++));
     return i;
 }
 function colorizePolarAreaDataset(dataset, i) {
-    dataset.backgroundColor = dataset.data.map(()=>getBackgroundColor(i++));
+    dataset.backgroundColor = getArcColors(dataset, ()=>getBackgroundColor(i++));
     return i;
 }
 function getColorizer(chart) {
@@ -7393,7 +8041,7 @@ function getColorizer(chart) {
 function containsColorsDefinitions(descriptors) {
     let k;
     for(k in descriptors){
-        if (descriptors[k].borderColor || descriptors[k].backgroundColor) {
+        if (containsColorsDefinition(descriptors[k])) {
             return true;
         }
     }
@@ -7405,6 +8053,70 @@ function containsColorsDefinition(descriptor) {
 function containsDefaultColorsDefenitions() {
     return helpers_dataset.defaults.borderColor !== 'rgba(0,0,0,0.1)' || helpers_dataset.defaults.backgroundColor !== 'rgba(0,0,0,0.1)';
 }
+function getBuiltIn(component, key) {
+    for(let item = component; item; item = Object.getPrototypeOf(item)){
+        const value = helpers_dataset.resolveObjectKey(item, key);
+        if (value !== undefined) {
+            return value;
+        }
+    }
+}
+function isSameColor(a, b) {
+    return a === b || helpers_dataset.isArray(a) && helpers_dataset.isArray(b) && a.join() === b.join();
+}
+function getSetColors(path, values = {}) {
+    const colors = {
+        backgroundColor: values.backgroundColor,
+        borderColor: values.borderColor
+    };
+    for (const route of helpers_dataset.getRoutes(path)){
+        colors[route.name] = route.local();
+    }
+    return colors;
+}
+function containsUserColors(scope, component, statics, path, names) {
+    return names.some((name)=>{
+        const key = path ? `${path}.${name}` : name;
+        const color = helpers_dataset.resolveObjectKey(scope, key);
+        return color && !isSameColor(color, getBuiltIn(component, `${statics}.${key}`));
+    });
+}
+function containsUserDefaultsColors(chart) {
+    const { type: chartType } = chart.config;
+    const chartController = registry.controllers.get(chartType);
+    const checked = new Set();
+    return chart.data.datasets.some((_, i)=>{
+        const { type, controller } = chart.getDatasetMeta(i);
+        const { datasetElementType, dataElementType } = controller || {};
+        const controllerClass = controller && controller.constructor;
+        const isArcChart = controller instanceof DoughnutController || controller instanceof PolarAreaController;
+        const names = isArcChart ? [
+            'backgroundColor'
+        ] : [
+            'backgroundColor',
+            'borderColor'
+        ];
+        return [
+            datasetElementType,
+            dataElementType
+        ].some((element)=>{
+            if (!element || checked.has(`${type}-${element.id}`)) {
+                return false;
+            }
+            checked.add(`${type}-${element.id}`);
+            const elementKey = `elements.${element.id}`;
+            const optionPaths = [
+                `datasets.${type}`,
+                `datasets.${type}.${elementKey}`
+            ];
+            const [keys] = chart.config.datasetElementScopeKeys(type, element.id);
+            const datasetColors = getSetColors(`datasets.${type}`, helpers_dataset.defaults.datasets[type]);
+            const elementColors = getSetColors(elementKey, helpers_dataset.defaults.elements[element.id]);
+            const elementNames = names.filter((name)=>elementColors[name] !== helpers_dataset.defaults[name]);
+            return optionPaths.some((path)=>names.some((name)=>helpers_dataset.resolveObjectKey(chart.config.options, `${path}.${name}`))) || containsUserColors(datasetColors, controllerClass, 'defaults', '', names) || containsUserColors(helpers_dataset.defaults.datasets[type], controllerClass, 'defaults', elementKey, names) || keys.some((path)=>containsUserColors(helpers_dataset.overrides[chartType], chartController, 'overrides', path, names)) || containsUserColors(elementColors, element, 'defaults', '', elementNames);
+        });
+    });
+}
 var plugin_colors = {
     id: 'colors',
     defaults: {
@@ -7415,10 +8127,10 @@ var plugin_colors = {
         if (!options.enabled) {
             return;
         }
-        const { data: { datasets  } , options: chartOptions  } = chart.config;
-        const { elements  } = chartOptions;
+        const { data: { datasets }, options: chartOptions } = chart.config;
+        const { elements } = chartOptions;
         const containsColorDefenition = containsColorsDefinitions(datasets) || containsColorsDefinition(chartOptions) || elements && containsColorsDefinitions(elements) || containsDefaultColorsDefenitions();
-        if (!options.forceOverride && containsColorDefenition) {
+        if (!options.forceOverride && (containsColorDefenition || containsUserDefaultsColors(chart))) {
             return;
         }
         const colorizer = getColorizer(chart);
@@ -7427,47 +8139,114 @@ var plugin_colors = {
 };
 
 function lttbDecimation(data, start, count, availableWidth, options) {
- const samples = options.samples || availableWidth;
+    const samples = Math.ceil(options.samples || availableWidth);
     if (samples >= count) {
         return data.slice(start, start + count);
     }
     const decimated = [];
-    const bucketWidth = (count - 2) / (samples - 2);
+    const bucketStart = (index)=>start + 1 + Math.floor(index * (count - 2) / (samples - 2));
+    let rangeOffs = bucketStart(0);
+    let avgRangeStart = bucketStart(1);
     let sampledIndex = 0;
     const endIndex = start + count - 1;
+    const maxGap = 2 * Math.abs(data[endIndex].x - data[start].x) / samples;
+    let lastIndex = start;
+    const isLostGap = (index, bucket)=>lastIndex < index - 1 && lastIndex >= bucketStart(bucket - 1) && helpers_dataset.isNumberFinite(data[lastIndex].y) && Math.abs(data[index].x - data[lastIndex].x) > maxGap;
+    const addGap = (gap, isGapBeforeLast, nextY)=>{
+        const before = decimated[sampledIndex - 3];
+        const previous = decimated[sampledIndex - 2];
+        const last = decimated[sampledIndex - 1];
+        const keepsLast = before && helpers_dataset.isNumberFinite(before.y) && helpers_dataset.isNumberFinite(previous.y) && helpers_dataset.isNumberFinite(last.y) && Math.min(Math.abs(last.y - before.y), Math.abs(last.y - nextY)) > Math.max(Math.abs(previous.y - before.y), Math.abs(previous.y - nextY));
+        if (!keepsLast) {
+            decimated[sampledIndex - 1] = gap;
+        } else if (isGapBeforeLast) {
+            decimated[sampledIndex - 2] = gap;
+        } else {
+            decimated[sampledIndex - 2] = last;
+            decimated[sampledIndex - 1] = gap;
+        }
+    };
     let a = start;
-    let i, maxAreaPoint, maxArea, area, nextA;
+    let maxAreaPoint, maxArea, area, nextA;
     decimated[sampledIndex++] = data[a];
-    for(i = 0; i < samples - 2; i++){
+    for(let i = 0; i < samples - 2; i++){
         let avgX = 0;
         let avgY = 0;
+        let avgCount = 0;
         let j;
-        const avgRangeStart = Math.floor((i + 1) * bucketWidth) + 1 + start;
-        const avgRangeEnd = Math.min(Math.floor((i + 2) * bucketWidth) + 1, count) + start;
-        const avgRangeLength = avgRangeEnd - avgRangeStart;
+        const avgRangeEnd = Math.min(bucketStart(i + 2), endIndex + 1);
         for(j = avgRangeStart; j < avgRangeEnd; j++){
-            avgX += data[j].x;
-            avgY += data[j].y;
+            const { x, y } = data[j];
+            if (helpers_dataset.isNumberFinite(y)) {
+                avgX += x;
+                avgY += y;
+                avgCount++;
+            }
         }
-        avgX /= avgRangeLength;
-        avgY /= avgRangeLength;
-        const rangeOffs = Math.floor(i * bucketWidth) + 1 + start;
-        const rangeTo = Math.min(Math.floor((i + 1) * bucketWidth) + 1, count) + start;
-        const { x: pointAx , y: pointAy  } = data[a];
+        if (avgCount > 0) {
+            avgX /= avgCount;
+            avgY /= avgCount;
+        }
+        const { x: pointAx, y: pointAy } = data[a];
+        const hasPointA = helpers_dataset.isNumberFinite(pointAy);
         maxArea = area = -1;
-        for(j = rangeOffs; j < rangeTo; j++){
-            area = 0.5 * Math.abs((pointAx - avgX) * (data[j].y - pointAy) - (pointAx - data[j].x) * (avgY - pointAy));
+        maxAreaPoint = data[rangeOffs];
+        nextA = a;
+        let gapIndex = -1;
+        for(j = rangeOffs; j < avgRangeStart; j++){
+            const { x, y } = data[j];
+            if (!helpers_dataset.isNumberFinite(y)) {
+                continue;
+            }
+            if (isLostGap(j, i)) {
+                gapIndex = j - 1;
+            }
+            lastIndex = j;
+            if (hasPointA && avgCount > 0) {
+                area = 0.5 * Math.abs((pointAx - avgX) * (y - pointAy) - (pointAx - x) * (avgY - pointAy));
+            } else {
+                area = Math.abs(y - (hasPointA ? pointAy : avgY));
+            }
             if (area > maxArea) {
                 maxArea = area;
                 maxAreaPoint = data[j];
                 nextA = j;
             }
         }
+        if (i === samples - 3 && helpers_dataset.isNumberFinite(data[endIndex].y) && isLostGap(endIndex, i + 1)) {
+            gapIndex = endIndex - 1;
+        }
         decimated[sampledIndex++] = maxAreaPoint;
+        if (gapIndex >= 0) {
+            addGap(data[gapIndex], gapIndex < Math.max(nextA, rangeOffs), avgCount > 0 ? avgY : undefined);
+        }
         a = nextA;
+        rangeOffs = avgRangeStart;
+        avgRangeStart = avgRangeEnd;
     }
     decimated[sampledIndex++] = data[endIndex];
     return decimated;
+}
+ function addInterval(decimated, data, { startIndex, minIndex, maxIndex, lastIndex, avgX }) {
+    if (!helpers_dataset.isNullOrUndef(minIndex) && !helpers_dataset.isNullOrUndef(maxIndex)) {
+        const intermediateIndex1 = Math.min(minIndex, maxIndex);
+        const intermediateIndex2 = Math.max(minIndex, maxIndex);
+        if (intermediateIndex1 !== startIndex && intermediateIndex1 !== lastIndex) {
+            decimated.push({
+                ...data[intermediateIndex1],
+                x: avgX
+            });
+        }
+        if (intermediateIndex2 !== intermediateIndex1 && intermediateIndex2 !== startIndex && intermediateIndex2 !== lastIndex) {
+            decimated.push({
+                ...data[intermediateIndex2],
+                x: avgX
+            });
+        }
+    }
+    if (lastIndex !== startIndex) {
+        decimated.push(data[lastIndex]);
+    }
 }
 function minMaxDecimation(data, start, count, availableWidth) {
     let avgX = 0;
@@ -7484,46 +8263,52 @@ function minMaxDecimation(data, start, count, availableWidth) {
         y = point.y;
         const truncX = x | 0;
         if (truncX === prevX) {
-            if (y < minY) {
-                minY = y;
-                minIndex = i;
-            } else if (y > maxY) {
-                maxY = y;
-                maxIndex = i;
+            if (helpers_dataset.isNumberFinite(y)) {
+                if (helpers_dataset.isNullOrUndef(minIndex)) {
+                    minY = maxY = y;
+                    minIndex = maxIndex = i;
+                } else if (y < minY) {
+                    minY = y;
+                    minIndex = i;
+                } else if (y > maxY) {
+                    maxY = y;
+                    maxIndex = i;
+                }
             }
             avgX = (countX * avgX + point.x) / ++countX;
         } else {
-            const lastIndex = i - 1;
-            if (!helpers_dataset.isNullOrUndef(minIndex) && !helpers_dataset.isNullOrUndef(maxIndex)) {
-                const intermediateIndex1 = Math.min(minIndex, maxIndex);
-                const intermediateIndex2 = Math.max(minIndex, maxIndex);
-                if (intermediateIndex1 !== startIndex && intermediateIndex1 !== lastIndex) {
-                    decimated.push({
-                        ...data[intermediateIndex1],
-                        x: avgX
-                    });
-                }
-                if (intermediateIndex2 !== startIndex && intermediateIndex2 !== lastIndex) {
-                    decimated.push({
-                        ...data[intermediateIndex2],
-                        x: avgX
-                    });
-                }
-            }
-            if (i > 0 && lastIndex !== startIndex) {
-                decimated.push(data[lastIndex]);
+            if (i > 0) {
+                addInterval(decimated, data, {
+                    startIndex,
+                    minIndex,
+                    maxIndex,
+                    lastIndex: i - 1,
+                    avgX
+                });
             }
             decimated.push(point);
             prevX = truncX;
             countX = 0;
-            minY = maxY = y;
-            minIndex = maxIndex = startIndex = i;
+            startIndex = i;
+            if (helpers_dataset.isNumberFinite(y)) {
+                minY = maxY = y;
+                minIndex = maxIndex = i;
+            } else {
+                minY = maxY = minIndex = maxIndex = undefined;
+            }
         }
     }
+    addInterval(decimated, data, {
+        startIndex,
+        minIndex,
+        maxIndex,
+        lastIndex: endIndex,
+        avgX
+    });
     return decimated;
 }
 function cleanDecimatedDataset(dataset) {
-    if (dataset._decimated) {
+    if (dataset._decimated && !Object.isSealed(dataset)) {
         const data = dataset._data;
         delete dataset._decimated;
         delete dataset._data;
@@ -7544,13 +8329,13 @@ function getStartAndCountOfVisiblePointsSimplified(meta, points) {
     const pointCount = points.length;
     let start = 0;
     let count;
-    const { iScale  } = meta;
-    const { min , max , minDefined , maxDefined  } = iScale.getUserBounds();
+    const { iScale } = meta;
+    const { min, max, minDefined, maxDefined } = iScale.getUserBounds();
     if (minDefined) {
         start = helpers_dataset._limitValue(helpers_dataset._lookupByKey(points, iScale.axis, min).lo, 0, pointCount - 1);
     }
     if (maxDefined) {
-        count = helpers_dataset._limitValue(helpers_dataset._lookupByKey(points, iScale.axis, max).hi + 1, start, pointCount) - start;
+        count = helpers_dataset._limitValue(helpers_dataset._lookupByKey(points, iScale.axis, max, true).hi + 1, start, pointCount) - start;
     } else {
         count = pointCount - start;
     }
@@ -7572,13 +8357,13 @@ var plugin_decimation = {
         }
         const availableWidth = chart.width;
         chart.data.datasets.forEach((dataset, datasetIndex)=>{
-            const { _data , indexAxis  } = dataset;
+            const { _data } = dataset;
             const meta = chart.getDatasetMeta(datasetIndex);
             const data = _data || dataset.data;
-            if (helpers_dataset.resolve([
-                indexAxis,
-                chart.options.indexAxis
-            ]) === 'y') {
+            if (!Object.isExtensible(dataset)) {
+                return;
+            }
+            if (meta.indexAxis !== 'x') {
                 return;
             }
             if (!meta.controller.supportsDecimation) {
@@ -7591,7 +8376,7 @@ var plugin_decimation = {
             if (chart.options.parsing) {
                 return;
             }
-            let { start , count  } = getStartAndCountOfVisiblePointsSimplified(meta, data);
+            let { start, count } = getStartAndCountOfVisiblePointsSimplified(meta, data);
             const threshold = options.threshold || 4 * availableWidth;
             if (count <= threshold) {
                 cleanDecimatedDataset(dataset);
@@ -7625,7 +8410,7 @@ var plugin_decimation = {
             dataset._decimated = decimated;
         });
     },
-    destroy (chart) {
+    stop (chart) {
         cleanDecimatedData(chart);
     }
 };
@@ -7636,7 +8421,7 @@ function _segments(line, target, property) {
     const tpoints = target.points;
     const parts = [];
     for (const segment of segments){
-        let { start , end  } = segment;
+        let { start, end } = segment;
         end = _findSegmentEnd(start, end, points);
         const bounds = _getBounds(property, points[start], points[end], segment.loop);
         if (!target.segments) {
@@ -7650,7 +8435,7 @@ function _segments(line, target, property) {
         }
         const targetSegments = helpers_dataset._boundSegments(target, bounds);
         for (const tgt of targetSegments){
-            const subBounds = _getBounds(property, tpoints[tgt.start], tpoints[tgt.end], tgt.loop);
+            const subBounds = target._straight ? bounds : _getBounds(property, tpoints[tgt.start], tpoints[tgt.end], tgt.loop);
             const fillSources = helpers_dataset._boundSegment(segment, points, subBounds);
             for (const fillSource of fillSources){
                 parts.push({
@@ -7685,10 +8470,10 @@ function _getBounds(property, first, last, loop) {
     };
 }
 function _pointsFromSegments(boundary, line) {
-    const { x =null , y =null  } = boundary || {};
+    const { x = null, y = null } = boundary || {};
     const linePoints = line.points;
     const points = [];
-    line.segments.forEach(({ start , end  })=>{
+    line.segments.forEach(({ start, end })=>{
         end = _findSegmentEnd(start, end, linePoints);
         const first = linePoints[start];
         const last = linePoints[end];
@@ -7712,7 +8497,23 @@ function _pointsFromSegments(boundary, line) {
             });
         }
     });
+    if (points.length > 2 && _isAscending(linePoints, y !== null ? 'x' : 'y')) {
+        points.splice(1, points.length - 2);
+    }
     return points;
+}
+function _isAscending(points, property) {
+    let prev = -Infinity;
+    for (const point of points){
+        if (!point.skip) {
+            const value = point[property];
+            if (!(value >= prev)) {
+                return false;
+            }
+            prev = value;
+        }
+    }
+    return true;
 }
 function _findSegmentEnd(start, end, points) {
     for(; end > start; end--){
@@ -7745,7 +8546,8 @@ function _createBoundaryLine(boundary, line) {
             tension: 0
         },
         _loop,
-        _fullLoop: _loop
+        _fullLoop: _loop,
+        _straight: !_loop && points.length === 2
     }) : null;
 }
 function _shouldApplyFill(source) {
@@ -7778,8 +8580,8 @@ function _resolveTarget(sources, index, propagate) {
     }
     return false;
 }
- function _decodeFill(line, index, count) {
-     const fill = parseFillOption(line);
+function _decodeFill(line, index, count) {
+    const fill = parseFillOption(line);
     if (helpers_dataset.isObject(fill)) {
         return isNaN(fill.value) ? false : fill;
     }
@@ -7804,12 +8606,12 @@ function decodeTargetIndex(firstCh, index, target, count) {
     }
     return target;
 }
- function _getTargetPixel(fill, scale) {
+function _getTargetPixel(fill, scale) {
     let pixel = null;
     if (fill === 'start') {
-        pixel = scale.bottom;
+        pixel = scale.isHorizontal() ? scale.left : scale.bottom;
     } else if (fill === 'end') {
-        pixel = scale.top;
+        pixel = scale.isHorizontal() ? scale.right : scale.top;
     } else if (helpers_dataset.isObject(fill)) {
         pixel = scale.getPixelForValue(fill.value);
     } else if (scale.getBasePixel) {
@@ -7817,7 +8619,7 @@ function decodeTargetIndex(firstCh, index, target, count) {
     }
     return pixel;
 }
- function _getTargetValue(fill, scale, startValue) {
+function _getTargetValue(fill, scale, startValue) {
     let value;
     if (fill === 'start') {
         value = startValue;
@@ -7830,7 +8632,7 @@ function decodeTargetIndex(firstCh, index, target, count) {
     }
     return value;
 }
- function parseFillOption(line) {
+function parseFillOption(line) {
     const options = line.options;
     const fillOption = options.fill;
     let fill = helpers_dataset.valueOrDefault(fillOption && fillOption.target, fillOption);
@@ -7847,25 +8649,64 @@ function decodeTargetIndex(firstCh, index, target, count) {
 }
 
 function _buildStackLine(source) {
-    const { scale , index , line  } = source;
+    const { scale, index, line } = source;
+    const axis = source.axis === 'y' ? 'y' : 'x';
     const points = [];
     const segments = line.segments;
     const sourcePoints = line.points;
     const linesBelow = getLinesBelow(scale, index);
-    linesBelow.push(_createBoundaryLine({
+    const steppedLines = linesBelow.filter((below)=>below.options.stepped);
+    const aligned = steppedLines.length && steppedLines.every((below)=>below.points.length === sourcePoints.length && below.points.every((point, i)=>point[axis] === sourcePoints[i][axis] && !(below.options.spanGaps && point.skip)));
+    const owners = aligned ? new Map() : null;
+    const boundary = axis === 'y' ? {
+        x: scale.getPixelForDecimal(0),
+        y: null
+    } : {
         x: null,
         y: scale.bottom
-    }, line));
+    };
+    linesBelow.push(_createBoundaryLine(boundary, line));
     for(let i = 0; i < segments.length; i++){
         const segment = segments[i];
         for(let j = segment.start; j <= segment.end; j++){
-            addPointsBelow(points, sourcePoints[j], linesBelow);
+            addPointsBelow(points, sourcePoints[j], linesBelow, owners, axis);
         }
     }
     return new LineElement({
-        points,
+        points: owners ? addSteps(points, owners) : points,
         options: {}
     });
+}
+function addSteps(points, owners) {
+    const result = [];
+    let previous;
+    for (const point of points){
+        const line = previous && owners.get(point);
+        const stepped = line && line === owners.get(previous) && line.options.stepped;
+        if (stepped === 'middle') {
+            const x = (previous.x + point.x) / 2;
+            result.push({
+                x,
+                y: previous.y
+            }, {
+                x,
+                y: point.y
+            });
+        } else if (stepped === 'after') {
+            result.push({
+                x: previous.x,
+                y: point.y
+            });
+        } else if (stepped) {
+            result.push({
+                x: point.x,
+                y: previous.y
+            });
+        }
+        result.push(point);
+        previous = point;
+    }
+    return result;
 }
  function getLinesBelow(scale, index) {
     const below = [];
@@ -7881,13 +8722,16 @@ function _buildStackLine(source) {
     }
     return below;
 }
- function addPointsBelow(points, sourcePoint, linesBelow) {
+ function addPointsBelow(points, sourcePoint, linesBelow, owners, axis) {
     const postponed = [];
     for(let j = 0; j < linesBelow.length; j++){
         const line = linesBelow[j];
-        const { first , last , point  } = findPoint(line, sourcePoint, 'x');
+        const { first, last, point } = findPoint(line, sourcePoint, axis);
         if (!point || first && last) {
             continue;
+        }
+        if (owners) {
+            owners.set(point, line);
         }
         if (first) {
             postponed.unshift(point);
@@ -7901,10 +8745,11 @@ function _buildStackLine(source) {
     points.push(...postponed);
 }
  function findPoint(line, sourcePoint, property) {
-    const point = line.interpolate(sourcePoint, property);
-    if (!point) {
+    const interpolated = line.interpolate(sourcePoint, property);
+    if (!interpolated) {
         return {};
     }
+    const point = helpers_dataset.isArray(interpolated) ? interpolated[0] : interpolated;
     const pointValue = point[property];
     const segments = line.segments;
     const linePoints = line.points;
@@ -7934,7 +8779,7 @@ class simpleArc {
         this.radius = opts.radius;
     }
     pathSegment(ctx, bounds, opts) {
-        const { x , y , radius  } = this;
+        const { x, y, radius } = this;
         bounds = bounds || {
             start: 0,
             end: helpers_dataset.TAU
@@ -7943,7 +8788,7 @@ class simpleArc {
         return !opts.bounds;
     }
     interpolate(point) {
-        const { x , y , radius  } = this;
+        const { x, y, radius } = this;
         const angle = point.angle;
         return {
             x: x + Math.cos(angle) * radius,
@@ -7954,9 +8799,9 @@ class simpleArc {
 }
 
 function _getTarget(source) {
-    const { chart , fill , line  } = source;
+    const { fill, line, target } = source;
     if (helpers_dataset.isNumberFinite(fill)) {
-        return getLineByIndex(chart, fill);
+        return target && target.visible ? target.line : null;
     }
     if (fill === 'stack') {
         return _buildStackLine(source);
@@ -7970,20 +8815,15 @@ function _getTarget(source) {
     }
     return _createBoundaryLine(boundary, line);
 }
- function getLineByIndex(chart, index) {
-    const meta = chart.getDatasetMeta(index);
-    const visible = meta && chart.isDatasetVisible(index);
-    return visible ? meta.dataset : null;
-}
 function computeBoundary(source) {
     const scale = source.scale || {};
-    if (scale.getPointPositionForValue) {
+    if (helpers_dataset._isRadialScale(scale)) {
         return computeCircularBoundary(source);
     }
     return computeLinearBoundary(source);
 }
 function computeLinearBoundary(source) {
-    const { scale ={} , fill  } = source;
+    const { scale = {}, fill } = source;
     const pixel = _getTargetPixel(fill, scale);
     if (helpers_dataset.isNumberFinite(pixel)) {
         const horizontal = scale.isHorizontal();
@@ -7995,7 +8835,7 @@ function computeLinearBoundary(source) {
     return null;
 }
 function computeCircularBoundary(source) {
-    const { scale , fill  } = source;
+    const { scale, fill } = source;
     const options = scale.options;
     const length = scale.getLabels().length;
     const start = options.reverse ? scale.max : scale.min;
@@ -8017,15 +8857,14 @@ function computeCircularBoundary(source) {
 
 function _drawfill(ctx, source, area) {
     const target = _getTarget(source);
-    const { chart , index , line , scale , axis  } = source;
+    const { chart, meta, line, scale, axis } = source;
     const lineOpts = line.options;
     const fillOption = lineOpts.fill;
     const color = lineOpts.backgroundColor;
-    const { above =color , below =color  } = fillOption || {};
-    const meta = chart.getDatasetMeta(index);
+    const { above = color, below = color } = fillOption || {};
     const clip = helpers_dataset.getDatasetClipArea(chart, meta);
     if (target && line.points.length) {
-        helpers_dataset.clipArea(ctx, area);
+        helpers_dataset.clipArea(ctx, clipToIndexBounds(area, meta.iScale));
         doFill(ctx, {
             line,
             target,
@@ -8039,8 +8878,26 @@ function _drawfill(ctx, source, area) {
         helpers_dataset.unclipArea(ctx);
     }
 }
+function clipToIndexBounds(area, iScale) {
+    if (!iScale || helpers_dataset._isRadialScale(iScale)) {
+        return area;
+    }
+    const p1 = iScale.getPixelForValue(iScale.min);
+    const p2 = iScale.getPixelForValue(iScale.max);
+    const lo = Math.min(p1, p2);
+    const hi = Math.max(p1, p2);
+    return iScale.isHorizontal() ? {
+        ...area,
+        left: Math.max(area.left, lo),
+        right: Math.min(area.right, hi)
+    } : {
+        ...area,
+        top: Math.max(area.top, lo),
+        bottom: Math.min(area.bottom, hi)
+    };
+}
 function doFill(ctx, cfg) {
-    const { line , target , above , below , area , scale , clip  } = cfg;
+    const { line, target, above, below, area, scale, clip } = cfg;
     const property = line._loop ? 'angle' : cfg.axis;
     ctx.save();
     let fillColor = below;
@@ -8085,12 +8942,12 @@ function doFill(ctx, cfg) {
     ctx.restore();
 }
 function clipVertical(ctx, target, clipY) {
-    const { segments , points  } = target;
+    const { segments, points } = target;
     let first = true;
     let lineLoop = false;
     ctx.beginPath();
     for (const segment of segments){
-        const { start , end  } = segment;
+        const { start, end } = segment;
         const firstPoint = points[start];
         const lastPoint = points[_findSegmentEnd(start, end, points)];
         if (first) {
@@ -8114,12 +8971,12 @@ function clipVertical(ctx, target, clipY) {
     ctx.clip();
 }
 function clipHorizontal(ctx, target, clipX) {
-    const { segments , points  } = target;
+    const { segments, points } = target;
     let first = true;
     let lineLoop = false;
     ctx.beginPath();
     for (const segment of segments){
-        const { start , end  } = segment;
+        const { start, end } = segment;
         const firstPoint = points[start];
         const lastPoint = points[_findSegmentEnd(start, end, points)];
         if (first) {
@@ -8143,10 +9000,10 @@ function clipHorizontal(ctx, target, clipX) {
     ctx.clip();
 }
 function fill(ctx, cfg) {
-    const { line , target , property , color , scale , clip  } = cfg;
+    const { line, target, property, color, scale, clip } = cfg;
     const segments = _segments(line, target, property);
-    for (const { source: src , target: tgt , start , end  } of segments){
-        const { style: { backgroundColor =color  } = {}  } = src;
+    for (const { source: src, target: tgt, start, end } of segments){
+        const { style: { backgroundColor = color } = {} } = src;
         const notShape = target !== true;
         ctx.save();
         ctx.fillStyle = backgroundColor;
@@ -8160,7 +9017,7 @@ function fill(ctx, cfg) {
             } else {
                 interpolatedLineTo(ctx, target, end, property);
             }
-            const targetLoop = !!target.pathSegment(ctx, tgt, {
+            const targetLoop = !target._straight && !!target.pathSegment(ctx, tgt, {
                 move: lineLoop,
                 reverse: true
             });
@@ -8176,7 +9033,7 @@ function fill(ctx, cfg) {
 }
 function clipBounds(ctx, scale, clip, bounds) {
     const chartArea = scale.chart.chartArea;
-    const { property , start , end  } = bounds || {};
+    const { property, start, end } = bounds || {};
     if (property === 'x' || property === 'y') {
         let left, top, right, bottom;
         if (property === 'x') {
@@ -8202,7 +9059,8 @@ function clipBounds(ctx, scale, clip, bounds) {
     }
 }
 function interpolatedLineTo(ctx, target, point, property) {
-    const interpolatedPoint = target.interpolate(point, property);
+    const interpolated = target.interpolate(point, property);
+    const interpolatedPoint = helpers_dataset.isArray(interpolated) ? interpolated[0] : interpolated;
     if (interpolatedPoint) {
         ctx.lineTo(interpolatedPoint.x, interpolatedPoint.y);
     }
@@ -8222,9 +9080,10 @@ var index = {
                 source = {
                     visible: chart.isDatasetVisible(i),
                     index: i,
+                    meta,
                     fill: _decodeFill(line, i, count),
                     chart,
-                    axis: meta.controller.options.indexAxis,
+                    axis: meta.indexAxis,
                     scale: meta.vScale,
                     line
                 };
@@ -8238,6 +9097,7 @@ var index = {
                 continue;
             }
             source.fill = _resolveTarget(sources, i, options.propagate);
+            source.target = helpers_dataset.isNumberFinite(source.fill) ? sources[source.fill] : null;
         }
     },
     beforeDraw (chart, _args, options) {
@@ -8281,7 +9141,7 @@ var index = {
 };
 
 const getBoxSize = (labelOpts, fontSize)=>{
-    let { boxHeight =fontSize , boxWidth =fontSize  } = labelOpts;
+    let { boxHeight = fontSize, boxWidth = fontSize } = labelOpts;
     if (labelOpts.usePointStyle) {
         boxHeight = Math.min(boxHeight, fontSize);
         boxWidth = labelOpts.pointStyleWidth || Math.min(boxWidth, fontSize);
@@ -8293,12 +9153,75 @@ const getBoxSize = (labelOpts, fontSize)=>{
     };
 };
 const itemsEqual = (a, b)=>a !== null && b !== null && a.datasetIndex === b.datasetIndex && a.index === b.index;
+function getAlignedHitBox(x, textWidth, boxWidth, fontSize, textAlign, right) {
+    const textX = helpers_dataset._textX(textAlign, x + boxWidth + fontSize / 2, right, false);
+    const textLeft = textX - (textAlign === 'center' ? textWidth / 2 : textAlign === 'right' ? textWidth : 0);
+    const left = Math.min(x, textLeft);
+    return {
+        left,
+        width: Math.max(x + boxWidth, textLeft + textWidth) - left
+    };
+}
+ function applyItemTextAlign(item, labelAlign) {
+    if (!item) {
+        return labelAlign;
+    }
+    return item.textAlign || (item.textAlign = labelAlign);
+}
+ function placeItem({ layout: { font, boxWidth, boxHeight, itemHeight, usePointStyle }, rtlHelper, rtl }, hitbox, item, textAlign, x, right) {
+    const halfFontSize = font.size / 2;
+    const y = hitbox.top;
+    const realX = rtlHelper.x(x);
+    const symbol = hitbox._symbol;
+    const text = hitbox._text;
+    if (usePointStyle) {
+        symbol.x = rtlHelper.xPlus(realX, boxWidth / 2);
+        symbol.y = y + halfFontSize;
+    } else {
+        symbol.x = rtlHelper.leftForLtr(realX, boxWidth);
+        symbol.y = y + Math.max((font.size - boxHeight) / 2, 0);
+    }
+    text.align = rtlHelper.textAlign(textAlign);
+    text.x = rtlHelper.x(helpers_dataset._textX(text.align, x + boxWidth + halfFontSize, right, rtl));
+    text.y = y + itemHeight / 2;
+    if (itemHeight > font.size && item && helpers_dataset.isArray(item.text) && item.text.length > 1) {
+        const lineSpan = (item.text.length - 1) * font.lineHeight;
+        text.y = y + Math.max(halfFontSize, Math.min(itemHeight / 2, hitbox.height - lineSpan - halfFontSize));
+    }
+}
+ function coverAlignedText({ layout: { font, boxWidth }, rtlHelper }, hitbox, textAlign, x, right) {
+    const aligned = getAlignedHitBox(x, hitbox._text.width, boxWidth, font.size, textAlign, right);
+    hitbox.width = aligned.width;
+    hitbox.left = rtlHelper.leftForLtr(rtlHelper.x(aligned.left), hitbox.width);
+}
 class Legend extends Element {
- constructor(config){
+    _added;
+    legendHitBoxes;
+ _hoveredItem;
+    doughnutMode;
+    chart;
+    ctx;
+    legendItems;
+    columnSizes;
+    lineWidths;
+    maxHeight;
+    maxWidth;
+    top;
+    bottom;
+    left;
+    right;
+    height;
+    width;
+    _margins;
+    position;
+    weight;
+    fullSize;
+ _labelLayout;
+    constructor(config){
         super();
         this._added = false;
         this.legendHitBoxes = [];
- this._hoveredItem = null;
+        this._hoveredItem = null;
         this.doughnutMode = false;
         this.chart = config.chart;
         this.options = config.options;
@@ -8318,6 +9241,7 @@ class Legend extends Element {
         this.position = undefined;
         this.weight = undefined;
         this.fullSize = undefined;
+        this._labelLayout = undefined;
     }
     update(maxWidth, maxHeight, margins) {
         this.maxWidth = maxWidth;
@@ -8339,7 +9263,7 @@ class Legend extends Element {
         }
     }
     buildLabels() {
-        const labelOpts = this.options.labels || {};
+        const labelOpts = this.options.labels;
         let legendItems = helpers_dataset.callback(labelOpts.generateLabels, [
             this.chart
         ], this) || [];
@@ -8355,61 +9279,82 @@ class Legend extends Element {
         this.legendItems = legendItems;
     }
     fit() {
-        const { options , ctx  } = this;
+        const { options, ctx } = this;
         if (!options.display) {
             this.width = this.height = 0;
             return;
         }
         const labelOpts = options.labels;
-        const labelFont = helpers_dataset.toFont(labelOpts.font);
-        const fontSize = labelFont.size;
+        const font = helpers_dataset.toFont(labelOpts.font);
         const titleHeight = this._computeTitleHeight();
-        const { boxWidth , itemHeight  } = getBoxSize(labelOpts, fontSize);
-        let width, height;
-        ctx.font = labelFont.string;
+        const layout = this._labelLayout = {
+            font,
+            ...getBoxSize(labelOpts, font.size),
+            usePointStyle: labelOpts.usePointStyle,
+            pointStyleWidth: labelOpts.pointStyleWidth
+        };
+        ctx.font = font.string;
         if (this.isHorizontal()) {
-            width = this.maxWidth;
-            height = this._fitRows(titleHeight, fontSize, boxWidth, itemHeight) + 10;
+            const limit = Math.min(this.maxWidth, options.maxWidth || Infinity);
+            this.width = limit;
+            this.height = Math.min(this._fitRows(titleHeight, layout, limit) + 10, options.maxHeight || this.maxHeight);
         } else {
-            height = this.maxHeight;
-            width = this._fitCols(titleHeight, labelFont, boxWidth, itemHeight) + 10;
+            const limit = Math.min(this.maxHeight, options.maxHeight || Infinity);
+            this.height = limit;
+            const width = Math.max(this._fitCols(titleHeight, layout, limit), this._computeTitleWidth()) + 10;
+            this.width = Math.min(width, options.maxWidth || this.maxWidth);
         }
-        this.width = Math.min(width, options.maxWidth || this.maxWidth);
-        this.height = Math.min(height, options.maxHeight || this.maxHeight);
     }
- _fitRows(titleHeight, fontSize, boxWidth, itemHeight) {
-        const { ctx , maxWidth , options: { labels: { padding  }  }  } = this;
+ _fitRows(titleHeight, layout, maxWidth) {
+        const { ctx, legendItems, options: { labels: { padding } } } = this;
+        const { font, boxWidth, itemHeight: lineItemHeight } = layout;
+        const fontSize = font.size;
         const hitboxes = this.legendHitBoxes = [];
         const lineWidths = this.lineWidths = [
             0
         ];
-        const lineHeight = itemHeight + padding;
-        let totalHeight = titleHeight;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        let row = -1;
-        let top = -lineHeight;
-        this.legendItems.forEach((legendItem, i)=>{
-            const itemWidth = boxWidth + fontSize / 2 + ctx.measureText(legendItem.text).width;
-            if (i === 0 || lineWidths[lineWidths.length - 1] + itemWidth + 2 * padding > maxWidth) {
-                totalHeight += lineHeight;
-                lineWidths[lineWidths.length - (i > 0 ? 0 : 1)] = 0;
-                top += lineHeight;
+        let row = 0;
+        let top = 0;
+        let rowHeight = 0;
+        for(let i = 0; i < legendItems.length; i++){
+            const legendItem = legendItems[i];
+            const multiLine = helpers_dataset.isArray(legendItem.text);
+            const textWidth = multiLine ? calculateTextWidth(legendItem, ctx) : ctx.measureText(legendItem.text).width;
+            const itemWidth = boxWidth + fontSize / 2 + textWidth;
+            const itemHeight = multiLine ? calculateItemHeight(lineItemHeight, legendItem, font.lineHeight) : lineItemHeight;
+            if (i > 0 && lineWidths[lineWidths.length - 1] + itemWidth + 2 * padding > maxWidth) {
+                lineWidths.push(0);
+                top += rowHeight + padding;
+                rowHeight = 0;
                 row++;
             }
+            rowHeight = Math.max(rowHeight, itemHeight);
             hitboxes[i] = {
                 left: 0,
                 top,
                 row,
                 width: itemWidth,
-                height: itemHeight
+                height: itemHeight,
+                _text: {
+                    width: textWidth,
+                    x: 0,
+                    y: 0,
+                    align: 'left'
+                },
+                _symbol: {
+                    x: 0,
+                    y: 0
+                }
             };
             lineWidths[lineWidths.length - 1] += itemWidth + padding;
-        });
-        return totalHeight;
+        }
+        return titleHeight + (legendItems.length ? top + rowHeight + padding : 0);
     }
-    _fitCols(titleHeight, labelFont, boxWidth, _itemHeight) {
-        const { ctx , maxHeight , options: { labels: { padding  }  }  } = this;
+ _fitCols(titleHeight, layout, maxHeight) {
+        const { font, boxWidth, itemHeight: lineItemHeight } = layout;
+        const { ctx, options: { labels: { padding } } } = this;
         const hitboxes = this.legendHitBoxes = [];
         const columnSizes = this.columnSizes = [];
         const heightLimit = maxHeight - titleHeight;
@@ -8419,7 +9364,9 @@ class Legend extends Element {
         let left = 0;
         let col = 0;
         this.legendItems.forEach((legendItem, i)=>{
-            const { itemWidth , itemHeight  } = calculateItemSize(boxWidth, labelFont, ctx, legendItem, _itemHeight);
+            const textWidth = calculateTextWidth(legendItem, ctx);
+            const itemWidth = boxWidth + font.size / 2 + textWidth;
+            const itemHeight = calculateItemHeight(lineItemHeight, legendItem, font.lineHeight);
             if (i > 0 && currentColHeight + itemHeight + 2 * padding > heightLimit) {
                 totalWidth += currentColWidth + padding;
                 columnSizes.push({
@@ -8435,7 +9382,17 @@ class Legend extends Element {
                 top: currentColHeight,
                 col,
                 width: itemWidth,
-                height: itemHeight
+                height: itemHeight,
+                _text: {
+                    width: textWidth,
+                    x: 0,
+                    y: 0,
+                    align: 'left'
+                },
+                _symbol: {
+                    x: 0,
+                    y: 0
+                }
             };
             currentColWidth = Math.max(currentColWidth, itemWidth);
             currentColHeight += itemHeight + padding;
@@ -8452,34 +9409,49 @@ class Legend extends Element {
             return;
         }
         const titleHeight = this._computeTitleHeight();
-        const { legendHitBoxes: hitboxes , options: { align , labels: { padding  } , rtl  }  } = this;
+        const { legendHitBoxes: hitboxes, legendItems, options: { align, rtl, labels: { padding, textAlign: labelAlign } } } = this;
         const rtlHelper = helpers_dataset.getRtlAdapter(rtl, this.left, this.width);
+        const placement = {
+            layout: this._labelLayout,
+            rtlHelper,
+            rtl
+        };
         if (this.isHorizontal()) {
             let row = 0;
             let left = helpers_dataset._alignStartEnd(align, this.left + padding, this.right - this.lineWidths[row]);
-            for (const hitbox of hitboxes){
+            for(let i = 0; i < hitboxes.length; i++){
+                const hitbox = hitboxes[i];
                 if (row !== hitbox.row) {
                     row = hitbox.row;
                     left = helpers_dataset._alignStartEnd(align, this.left + padding, this.right - this.lineWidths[row]);
                 }
                 hitbox.top += this.top + titleHeight + padding;
+                placeItem(placement, hitbox, legendItems[i], applyItemTextAlign(legendItems[i], labelAlign), left, left + hitbox.width);
                 hitbox.left = rtlHelper.leftForLtr(rtlHelper.x(left), hitbox.width);
                 left += hitbox.width + padding;
             }
         } else {
             let col = 0;
             let top = helpers_dataset._alignStartEnd(align, this.top + titleHeight + padding, this.bottom - this.columnSizes[col].height);
-            for (const hitbox of hitboxes){
+            for(let i = 0; i < hitboxes.length; i++){
+                const hitbox = hitboxes[i];
                 if (hitbox.col !== col) {
                     col = hitbox.col;
                     top = helpers_dataset._alignStartEnd(align, this.top + titleHeight + padding, this.bottom - this.columnSizes[col].height);
                 }
                 hitbox.top = top;
-                hitbox.left += this.left + padding;
-                hitbox.left = rtlHelper.leftForLtr(rtlHelper.x(hitbox.left), hitbox.width);
+                const x = hitbox.left + this.left + padding;
+                const right = this._columnRight(x, col);
+                const textAlign = applyItemTextAlign(legendItems[i], labelAlign);
+                placeItem(placement, hitbox, legendItems[i], textAlign, x, right);
+                coverAlignedText(placement, hitbox, textAlign, x, right);
                 top += hitbox.height + padding;
             }
         }
+    }
+ _columnRight(x, col) {
+        const { columnSizes } = this;
+        return col < columnSizes.length - 1 ? x + columnSizes[col].width : this.right;
     }
     isHorizontal() {
         return this.options.position === 'top' || this.options.position === 'bottom';
@@ -8493,21 +9465,15 @@ class Legend extends Element {
         }
     }
  _draw() {
-        const { options: opts , columnSizes , lineWidths , ctx  } = this;
-        const { align , labels: labelOpts  } = opts;
+        const { options: opts, ctx, legendHitBoxes: hitboxes } = this;
+        const { font: labelFont, boxWidth, boxHeight, usePointStyle, pointStyleWidth } = this._labelLayout;
         const defaultColor = helpers_dataset.defaults.color;
         const rtlHelper = helpers_dataset.getRtlAdapter(opts.rtl, this.left, this.width);
-        const labelFont = helpers_dataset.toFont(labelOpts.font);
-        const { padding  } = labelOpts;
-        const fontSize = labelFont.size;
-        const halfFontSize = fontSize / 2;
-        let cursor;
         this.drawTitle();
         ctx.textAlign = rtlHelper.textAlign('left');
         ctx.textBaseline = 'middle';
         ctx.lineWidth = 0.5;
         ctx.font = labelFont.string;
-        const { boxWidth , boxHeight , itemHeight  } = getBoxSize(labelOpts, fontSize);
         const drawLegendBox = function(x, y, legendItem) {
             if (isNaN(boxWidth) || boxWidth <= 0 || isNaN(boxHeight) || boxHeight < 0) {
                 return;
@@ -8521,31 +9487,27 @@ class Legend extends Element {
             ctx.lineWidth = lineWidth;
             ctx.strokeStyle = helpers_dataset.valueOrDefault(legendItem.strokeStyle, defaultColor);
             ctx.setLineDash(helpers_dataset.valueOrDefault(legendItem.lineDash, []));
-            if (labelOpts.usePointStyle) {
+            if (usePointStyle) {
                 const drawOptions = {
                     radius: boxHeight * Math.SQRT2 / 2,
                     pointStyle: legendItem.pointStyle,
                     rotation: legendItem.rotation,
                     borderWidth: lineWidth
                 };
-                const centerX = rtlHelper.xPlus(x, boxWidth / 2);
-                const centerY = y + halfFontSize;
-                helpers_dataset.drawPointLegend(ctx, drawOptions, centerX, centerY, labelOpts.pointStyleWidth && boxWidth);
+                helpers_dataset.drawPointLegend(ctx, drawOptions, x, y, pointStyleWidth && boxWidth);
             } else {
-                const yBoxTop = y + Math.max((fontSize - boxHeight) / 2, 0);
-                const xBoxLeft = rtlHelper.leftForLtr(x, boxWidth);
                 const borderRadius = helpers_dataset.toTRBLCorners(legendItem.borderRadius);
                 ctx.beginPath();
                 if (Object.values(borderRadius).some((v)=>v !== 0)) {
                     helpers_dataset.addRoundedRectPath(ctx, {
-                        x: xBoxLeft,
-                        y: yBoxTop,
+                        x,
+                        y,
                         w: boxWidth,
                         h: boxHeight,
                         radius: borderRadius
                     });
                 } else {
-                    ctx.rect(xBoxLeft, yBoxTop, boxWidth, boxHeight);
+                    ctx.rect(x, y, boxWidth, boxHeight);
                 }
                 ctx.fill();
                 if (lineWidth !== 0) {
@@ -8554,63 +9516,22 @@ class Legend extends Element {
             }
             ctx.restore();
         };
-        const fillText = function(x, y, legendItem) {
-            helpers_dataset.renderText(ctx, legendItem.text, x, y + itemHeight / 2, labelFont, {
-                strikethrough: legendItem.hidden,
-                textAlign: rtlHelper.textAlign(legendItem.textAlign)
-            });
-        };
-        const isHorizontal = this.isHorizontal();
-        const titleHeight = this._computeTitleHeight();
-        if (isHorizontal) {
-            cursor = {
-                x: helpers_dataset._alignStartEnd(align, this.left + padding, this.right - lineWidths[0]),
-                y: this.top + padding + titleHeight,
-                line: 0
-            };
-        } else {
-            cursor = {
-                x: this.left + padding,
-                y: helpers_dataset._alignStartEnd(align, this.top + titleHeight + padding, this.bottom - columnSizes[0].height),
-                line: 0
-            };
-        }
         helpers_dataset.overrideTextDirection(this.ctx, opts.textDirection);
-        const lineHeight = itemHeight + padding;
         this.legendItems.forEach((legendItem, i)=>{
+            const hitbox = hitboxes[i];
+            if (!hitbox) {
+                return;
+            }
+            const { _symbol: symbol, _text: text } = hitbox;
             ctx.strokeStyle = legendItem.fontColor;
             ctx.fillStyle = legendItem.fontColor;
-            const textWidth = ctx.measureText(legendItem.text).width;
-            const textAlign = rtlHelper.textAlign(legendItem.textAlign || (legendItem.textAlign = labelOpts.textAlign));
-            const width = boxWidth + halfFontSize + textWidth;
-            let x = cursor.x;
-            let y = cursor.y;
-            rtlHelper.setWidth(this.width);
-            if (isHorizontal) {
-                if (i > 0 && x + width + padding > this.right) {
-                    y = cursor.y += lineHeight;
-                    cursor.line++;
-                    x = cursor.x = helpers_dataset._alignStartEnd(align, this.left + padding, this.right - lineWidths[cursor.line]);
-                }
-            } else if (i > 0 && y + lineHeight > this.bottom) {
-                x = cursor.x = x + columnSizes[cursor.line].width + padding;
-                cursor.line++;
-                y = cursor.y = helpers_dataset._alignStartEnd(align, this.top + titleHeight + padding, this.bottom - columnSizes[cursor.line].height);
-            }
-            const realX = rtlHelper.x(x);
-            drawLegendBox(realX, y, legendItem);
-            x = helpers_dataset._textX(textAlign, x + boxWidth + halfFontSize, isHorizontal ? x + width : this.right, opts.rtl);
-            fillText(rtlHelper.x(x), y, legendItem);
-            if (isHorizontal) {
-                cursor.x += width + padding;
-            } else if (typeof legendItem.text !== 'string') {
-                const fontLineHeight = labelFont.lineHeight;
-                cursor.y += calculateLegendItemHeight(legendItem, fontLineHeight) + padding;
-            } else {
-                cursor.y += lineHeight;
-            }
+            drawLegendBox(symbol.x, symbol.y, legendItem);
+            helpers_dataset.renderText(ctx, legendItem.text, text.x, text.y, labelFont, {
+                strikethrough: legendItem.hidden,
+                textAlign: text.align
+            });
         });
-        helpers_dataset.restoreTextDirection(this.ctx, opts.textDirection);
+        helpers_dataset.restoreTextDirection(this.ctx);
     }
  drawTitle() {
         const opts = this.options;
@@ -8636,19 +9557,39 @@ class Legend extends Element {
             const maxHeight = this.columnSizes.reduce((acc, size)=>Math.max(acc, size.height), 0);
             y = topPaddingPlusHalfFontSize + helpers_dataset._alignStartEnd(opts.align, this.top, this.bottom - maxHeight - opts.labels.padding - this._computeTitleHeight());
         }
-        const x = helpers_dataset._alignStartEnd(position, left, left + maxWidth);
+        const x = helpers_dataset._alignStartEnd(position, left + titlePadding.left, left + maxWidth - titlePadding.right);
         ctx.textAlign = rtlHelper.textAlign(helpers_dataset._toLeftRightCenter(position));
         ctx.textBaseline = 'middle';
         ctx.strokeStyle = titleOpts.color;
         ctx.fillStyle = titleOpts.color;
         ctx.font = titleFont.string;
+        helpers_dataset.overrideTextDirection(ctx, opts.textDirection);
         helpers_dataset.renderText(ctx, titleOpts.text, x, y, titleFont);
+        helpers_dataset.restoreTextDirection(ctx);
     }
  _computeTitleHeight() {
         const titleOpts = this.options.title;
         const titleFont = helpers_dataset.toFont(titleOpts.font);
         const titlePadding = helpers_dataset.toPadding(titleOpts.padding);
-        return titleOpts.display ? titleFont.lineHeight + titlePadding.height : 0;
+        const lineCount = helpers_dataset.isArray(titleOpts.text) ? titleOpts.text.length : 1;
+        return titleOpts.display ? lineCount * titleFont.lineHeight + titlePadding.height : 0;
+    }
+ _computeTitleWidth() {
+        const { ctx, options: { title } } = this;
+        if (!title.display) {
+            return 0;
+        }
+        ctx.save();
+        ctx.font = helpers_dataset.toFont(title.font).string;
+        const lines = helpers_dataset.isArray(title.text) ? title.text : [
+            title.text
+        ];
+        let width = 0;
+        for (const line of lines){
+            width = Math.max(width, ctx.measureText(line).width);
+        }
+        ctx.restore();
+        return width + helpers_dataset.toPadding(title.padding).width;
     }
  _getLegendItemAt(x, y) {
         let i, hitBox, lh;
@@ -8657,7 +9598,7 @@ class Legend extends Element {
             for(i = 0; i < lh.length; ++i){
                 hitBox = lh[i];
                 if (helpers_dataset._isBetween(x, hitBox.left, hitBox.left + hitBox.width) && helpers_dataset._isBetween(y, hitBox.top, hitBox.top + hitBox.height)) {
-                    return this.legendItems[i];
+                    return this.legendItems[i] || null;
                 }
             }
         }
@@ -8665,10 +9606,10 @@ class Legend extends Element {
     }
  handleEvent(e) {
         const opts = this.options;
-        if (!isListened(e.type, opts)) {
+        if (!isListened(e, opts, this.chart)) {
             return;
         }
-        const hoveredItem = this._getLegendItemAt(e.x, e.y);
+        const hoveredItem = e.type === 'mouseout' ? null : this._getLegendItemAt(e.x, e.y);
         if (e.type === 'mousemove' || e.type === 'mouseout') {
             const previous = this._hoveredItem;
             const sameItem = itemsEqual(previous, hoveredItem);
@@ -8696,40 +9637,28 @@ class Legend extends Element {
         }
     }
 }
-function calculateItemSize(boxWidth, labelFont, ctx, legendItem, _itemHeight) {
-    const itemWidth = calculateItemWidth(legendItem, boxWidth, labelFont, ctx);
-    const itemHeight = calculateItemHeight(_itemHeight, legendItem, labelFont.lineHeight);
-    return {
-        itemWidth,
-        itemHeight
-    };
-}
-function calculateItemWidth(legendItem, boxWidth, labelFont, ctx) {
-    let legendItemText = legendItem.text;
-    if (legendItemText && typeof legendItemText !== 'string') {
-        legendItemText = legendItemText.reduce((a, b)=>a.length > b.length ? a : b);
+ function calculateTextWidth(legendItem, ctx) {
+    const legendItemText = legendItem.text;
+    if (!helpers_dataset.isArray(legendItemText)) {
+        return ctx.measureText(legendItemText).width;
     }
-    return boxWidth + labelFont.size / 2 + ctx.measureText(legendItemText).width;
-}
-function calculateItemHeight(_itemHeight, legendItem, fontLineHeight) {
-    let itemHeight = _itemHeight;
-    if (typeof legendItem.text !== 'string') {
-        itemHeight = calculateLegendItemHeight(legendItem, fontLineHeight);
+    let width = 0;
+    for (const line of legendItemText){
+        width = Math.max(width, ctx.measureText(line).width);
     }
-    return itemHeight;
+    return width;
 }
-function calculateLegendItemHeight(legendItem, fontLineHeight) {
-    const labelHeight = legendItem.text ? legendItem.text.length : 0;
-    return fontLineHeight * labelHeight;
+ function calculateItemHeight(_itemHeight, legendItem, fontLineHeight) {
+    const text = legendItem.text;
+    return helpers_dataset.isArray(text) ? Math.max(_itemHeight, fontLineHeight * text.length) : _itemHeight;
 }
-function isListened(type, opts) {
+function isListened(e, opts, chart) {
+    const type = e.type;
     if ((type === 'mousemove' || type === 'mouseout') && (opts.onHover || opts.onLeave)) {
         return true;
     }
-    if (opts.onClick && (type === 'click' || type === 'mouseup')) {
-        return true;
-    }
-    return false;
+    const events = opts.events || chart.options.events;
+    return Boolean(opts.onClick) && type !== 'contextmenu' && helpers_dataset._isClickEvent(e, events);
 }
 var plugin_legend = {
     id: 'legend',
@@ -8769,7 +9698,7 @@ var plugin_legend = {
         fullSize: true,
         reverse: false,
         weight: 1000,
-        onClick (e, legendItem, legend) {
+        onClick (_e, legendItem, legend) {
             const index = legendItem.datasetIndex;
             const ci = legend.chart;
             if (ci.isDatasetVisible(index)) {
@@ -8788,22 +9717,24 @@ var plugin_legend = {
             padding: 10,
             generateLabels (chart) {
                 const datasets = chart.data.datasets;
-                const { labels: { usePointStyle , pointStyle , textAlign , color , useBorderRadius , borderRadius  }  } = chart.legend.options;
+                const { labels: { usePointStyle, pointStyle, textAlign, color, useBorderRadius, borderRadius } } = chart.legend.options;
                 return chart._getSortedDatasetMetas().map((meta)=>{
                     const style = meta.controller.getStyle(usePointStyle ? 0 : undefined);
                     const borderWidth = helpers_dataset.toPadding(style.borderWidth);
+                    const itemPointStyle = pointStyle || style.pointStyle;
+                    const dashStyle = usePointStyle && itemPointStyle === 'line' ? meta.controller.getStyle(undefined) : style;
                     return {
                         text: datasets[meta.index].label,
                         fillStyle: style.backgroundColor,
                         fontColor: color,
                         hidden: !meta.visible,
                         lineCap: style.borderCapStyle,
-                        lineDash: style.borderDash,
-                        lineDashOffset: style.borderDashOffset,
+                        lineDash: dashStyle.borderDash,
+                        lineDashOffset: dashStyle.borderDashOffset,
                         lineJoin: style.borderJoinStyle,
                         lineWidth: (borderWidth.width + borderWidth.height) / 4,
                         strokeStyle: style.borderColor,
-                        pointStyle: pointStyle || style.pointStyle,
+                        pointStyle: itemPointStyle,
                         rotation: style.rotation,
                         textAlign: textAlign || style.textAlign,
                         borderRadius: useBorderRadius && (borderRadius || style.borderRadius),
@@ -8872,7 +9803,7 @@ class Title extends Element {
         return pos === 'top' || pos === 'bottom';
     }
     _drawArgs(offset) {
-        const { top , left , bottom , right , options  } = this;
+        const { top, left, bottom, right, options } = this;
         const align = options.align;
         let rotation = 0;
         let maxWidth, titleX, titleY;
@@ -8908,7 +9839,7 @@ class Title extends Element {
         const fontOpts = helpers_dataset.toFont(opts.font);
         const lineHeight = fontOpts.lineHeight;
         const offset = lineHeight / 2 + this._padding.top;
-        const { titleX , titleY , maxWidth , rotation  } = this._drawArgs(offset);
+        const { titleX, titleY, maxWidth, rotation } = this._drawArgs(offset);
         helpers_dataset.renderText(ctx, opts.text, 0, 0, fontOpts, {
             color: opts.color,
             maxWidth,
@@ -9012,11 +9943,32 @@ var plugin_subtitle = {
     }
 };
 
+function getChartArea(tooltip) {
+    return tooltip && tooltip.chart ? tooltip.chart.chartArea : undefined;
+}
+ function getMeasurePoint(el, chartArea) {
+    const areaCenter = chartArea && el._getAreaCenter && el._getAreaCenter(chartArea);
+    return areaCenter || el.getCenterPoint();
+}
+ function getAnchorPosition(el, chartArea) {
+    const position = el.tooltipPosition();
+    const areaCenter = chartArea && el._getAreaCenter && el._getAreaCenter(chartArea);
+    if (!areaCenter) {
+        return position;
+    }
+    const center = el.getCenterPoint();
+    const base = {
+        x: 2 * center.x - position.x,
+        y: 2 * center.y - position.y
+    };
+    return helpers_dataset._isPointInArea(position, chartArea) && helpers_dataset._isPointInArea(base, chartArea) ? position : areaCenter;
+}
 const positioners = {
  average (items) {
         if (!items.length) {
             return false;
         }
+        const chartArea = getChartArea(this);
         let i, len;
         let xSet = new Set();
         let y = 0;
@@ -9024,7 +9976,7 @@ const positioners = {
         for(i = 0, len = items.length; i < len; ++i){
             const el = items[i].element;
             if (el && el.hasValue()) {
-                const pos = el.tooltipPosition();
+                const pos = getAnchorPosition(el, chartArea);
                 xSet.add(pos.x);
                 y += pos.y;
                 ++count;
@@ -9045,6 +9997,7 @@ const positioners = {
         if (!items.length) {
             return false;
         }
+        const chartArea = getChartArea(this);
         let x = eventPosition.x;
         let y = eventPosition.y;
         let minDistance = Number.POSITIVE_INFINITY;
@@ -9052,7 +10005,7 @@ const positioners = {
         for(i = 0, len = items.length; i < len; ++i){
             const el = items[i].element;
             if (el && el.hasValue()) {
-                const center = el.getCenterPoint();
+                const center = getMeasurePoint(el, chartArea);
                 const d = helpers_dataset.distanceBetweenPoints(eventPosition, center);
                 if (d < minDistance) {
                     minDistance = d;
@@ -9061,7 +10014,7 @@ const positioners = {
             }
         }
         if (nearestElement) {
-            const tp = nearestElement.tooltipPosition();
+            const tp = getAnchorPosition(nearestElement, chartArea);
             x = tp.x;
             y = tp.y;
         }
@@ -9088,14 +10041,14 @@ function pushOrConcat(base, toPush) {
     return str;
 }
  function createTooltipItem(chart, item) {
-    const { element , datasetIndex , index  } = item;
+    const { element, datasetIndex, index } = item;
     const controller = chart.getDatasetMeta(datasetIndex).controller;
-    const { label , value  } = controller.getLabelAndValue(index);
+    const { label, value } = controller.getLabelAndValue(index);
     return {
         chart,
         label,
         parsed: controller.getParsed(index),
-        raw: chart.data.datasets[datasetIndex].data[index],
+        raw: getRaw(controller, index),
         formattedValue: value,
         dataset: controller.getDataset(),
         dataIndex: index,
@@ -9103,10 +10056,13 @@ function pushOrConcat(base, toPush) {
         element
     };
 }
+function getColorBoxSpace(options) {
+    return options.boxWidth + 2 + options.boxPadding;
+}
  function getTooltipSize(tooltip, options) {
     const ctx = tooltip.chart.ctx;
-    const { body , footer , title  } = tooltip;
-    const { boxWidth , boxHeight  } = options;
+    const { body, footer, title } = tooltip;
+    const { boxHeight } = options;
     const bodyFont = helpers_dataset.toFont(options.bodyFont);
     const titleFont = helpers_dataset.toFont(options.titleFont);
     const footerFont = helpers_dataset.toFont(options.footerFont);
@@ -9137,7 +10093,7 @@ function pushOrConcat(base, toPush) {
     helpers_dataset.each(tooltip.title, maxLineWidth);
     ctx.font = bodyFont.string;
     helpers_dataset.each(tooltip.beforeBody.concat(tooltip.afterBody), maxLineWidth);
-    widthPadding = options.displayColors ? boxWidth + 2 + options.boxPadding : 0;
+    widthPadding = options.displayColors ? getColorBoxSpace(options) : 0;
     helpers_dataset.each(body, (bodyItem)=>{
         helpers_dataset.each(bodyItem.before, maxLineWidth);
         helpers_dataset.each(bodyItem.lines, maxLineWidth);
@@ -9154,7 +10110,7 @@ function pushOrConcat(base, toPush) {
     };
 }
 function determineYAlign(chart, size) {
-    const { y , height  } = size;
+    const { y, height } = size;
     if (y < height / 2) {
         return 'top';
     } else if (y > chart.height - height / 2) {
@@ -9163,7 +10119,7 @@ function determineYAlign(chart, size) {
     return 'center';
 }
 function doesNotFitWithAlign(xAlign, chart, options, size) {
-    const { x , width  } = size;
+    const { x, width } = size;
     const caret = options.caretSize + options.caretPadding;
     if (xAlign === 'left' && x + width + caret > chart.width) {
         return true;
@@ -9173,8 +10129,8 @@ function doesNotFitWithAlign(xAlign, chart, options, size) {
     }
 }
 function determineXAlign(chart, options, size, yAlign) {
-    const { x , width  } = size;
-    const { width: chartWidth , chartArea: { left , right  }  } = chart;
+    const { x, width } = size;
+    const { width: chartWidth, chartArea: { left, right } } = chart;
     let xAlign = 'center';
     if (yAlign === 'center') {
         xAlign = x <= (left + right) / 2 ? 'left' : 'right';
@@ -9196,7 +10152,7 @@ function determineXAlign(chart, options, size, yAlign) {
     };
 }
 function alignX(size, xAlign) {
-    let { x , width  } = size;
+    let { x, width } = size;
     if (xAlign === 'right') {
         x -= width;
     } else if (xAlign === 'center') {
@@ -9205,7 +10161,7 @@ function alignX(size, xAlign) {
     return x;
 }
 function alignY(size, yAlign, paddingAndSize) {
-    let { y , height  } = size;
+    let { y, height } = size;
     if (yAlign === 'top') {
         y += paddingAndSize;
     } else if (yAlign === 'bottom') {
@@ -9216,10 +10172,10 @@ function alignY(size, yAlign, paddingAndSize) {
     return y;
 }
  function getBackgroundPoint(options, size, alignment, chart) {
-    const { caretSize , caretPadding , cornerRadius  } = options;
-    const { xAlign , yAlign  } = alignment;
+    const { caretSize, caretPadding, cornerRadius } = options;
+    const { xAlign, yAlign } = alignment;
     const paddingAndSize = caretSize + caretPadding;
-    const { topLeft , topRight , bottomLeft , bottomRight  } = helpers_dataset.toTRBLCorners(cornerRadius);
+    const { topLeft, topRight, bottomLeft, bottomRight } = helpers_dataset.toTRBLCorners(cornerRadius);
     let x = alignX(size, xAlign);
     const y = alignY(size, yAlign, paddingAndSize);
     if (yAlign === 'center') {
@@ -9240,7 +10196,7 @@ function alignY(size, yAlign, paddingAndSize) {
 }
 function getAlignedX(tooltip, align, options) {
     const padding = helpers_dataset.toPadding(options.padding);
-    return align === 'center' ? tooltip.x + tooltip.width / 2 : align === 'right' ? tooltip.x + tooltip.width - padding.right : tooltip.x + padding.left;
+    return align === 'center' ? tooltip.x + (tooltip.width + padding.left - padding.right) / 2 : align === 'right' ? tooltip.x + tooltip.width - padding.right : tooltip.x + padding.left;
 }
  function getBeforeAfterBodyLines(callback) {
     return pushOrConcat([], splitNewlines(callback));
@@ -9278,7 +10234,8 @@ const defaultCallbacks = {
     beforeLabel: helpers_dataset.noop,
     label (tooltipItem) {
         if (this && this.options && this.options.mode === 'dataset') {
-            return tooltipItem.label + ': ' + tooltipItem.formattedValue || tooltipItem.formattedValue;
+            const { label, formattedValue } = tooltipItem;
+            return helpers_dataset.isNullOrUndef(label) || label === '' ? formattedValue : label + ': ' + formattedValue;
         }
         let label = tooltipItem.dataset.label || '';
         if (label) {
@@ -9332,6 +10289,7 @@ class Tooltip extends Element {
         super();
         this.opacity = 0;
         this._active = [];
+        this._activeSetByCode = false;
         this._eventPosition = undefined;
         this._size = undefined;
         this._cachedAnimations = undefined;
@@ -9381,7 +10339,7 @@ class Tooltip extends Element {
         return this.$context || (this.$context = createTooltipContext(this.chart.getContext(), this, this._tooltipItems));
     }
     getTitle(context, options) {
-        const { callbacks  } = options;
+        const { callbacks } = options;
         const beforeTitle = invokeCallbackWithFallback(callbacks, 'beforeTitle', this, context);
         const title = invokeCallbackWithFallback(callbacks, 'title', this, context);
         const afterTitle = invokeCallbackWithFallback(callbacks, 'afterTitle', this, context);
@@ -9395,7 +10353,7 @@ class Tooltip extends Element {
         return getBeforeAfterBodyLines(invokeCallbackWithFallback(options.callbacks, 'beforeBody', this, tooltipItems));
     }
     getBody(tooltipItems, options) {
-        const { callbacks  } = options;
+        const { callbacks } = options;
         const bodyItems = [];
         helpers_dataset.each(tooltipItems, (context)=>{
             const bodyItem = {
@@ -9415,7 +10373,7 @@ class Tooltip extends Element {
         return getBeforeAfterBodyLines(invokeCallbackWithFallback(options.callbacks, 'afterBody', this, tooltipItems));
     }
     getFooter(tooltipItems, options) {
-        const { callbacks  } = options;
+        const { callbacks } = options;
         const beforeFooter = invokeCallbackWithFallback(callbacks, 'beforeFooter', this, tooltipItems);
         const footer = invokeCallbackWithFallback(callbacks, 'footer', this, tooltipItems);
         const afterFooter = invokeCallbackWithFallback(callbacks, 'afterFooter', this, tooltipItems);
@@ -9459,7 +10417,22 @@ class Tooltip extends Element {
         const active = this._active;
         let properties;
         let tooltipItems = [];
-        if (!active.length) {
+        if (active.length) {
+            tooltipItems = this._createItems(options);
+        }
+        if (!tooltipItems.length) {
+            if (active.length) {
+                this.title = [];
+                this.beforeBody = [];
+                this.body = [];
+                this.afterBody = [];
+                this.footer = [];
+                const position = positioners[options.position].call(this, active, this._eventPosition);
+                if (position !== false) {
+                    this.caretX = position.x;
+                    this.caretY = position.y;
+                }
+            }
             if (this.opacity !== 0) {
                 properties = {
                     opacity: 0
@@ -9467,7 +10440,6 @@ class Tooltip extends Element {
             }
         } else {
             const position = positioners[options.position].call(this, active, this._eventPosition);
-            tooltipItems = this._createItems(options);
             this.title = this.getTitle(tooltipItems, options);
             this.beforeBody = this.getBeforeBody(tooltipItems, options);
             this.body = this.getBody(tooltipItems, options);
@@ -9509,11 +10481,11 @@ class Tooltip extends Element {
         ctx.lineTo(caretPosition.x3, caretPosition.y3);
     }
     getCaretPosition(tooltipPoint, size, options) {
-        const { xAlign , yAlign  } = this;
-        const { caretSize , cornerRadius  } = options;
-        const { topLeft , topRight , bottomLeft , bottomRight  } = helpers_dataset.toTRBLCorners(cornerRadius);
-        const { x: ptX , y: ptY  } = tooltipPoint;
-        const { width , height  } = size;
+        const { xAlign, yAlign } = this;
+        const { caretSize, cornerRadius } = options;
+        const { topLeft, topRight, bottomLeft, bottomRight } = helpers_dataset.toTRBLCorners(cornerRadius);
+        const { x: ptX, y: ptY } = tooltipPoint;
+        const { width, height } = size;
         let x1, x2, x3, y1, y2, y3;
         if (yAlign === 'center') {
             y2 = ptY + height / 2;
@@ -9584,7 +10556,7 @@ class Tooltip extends Element {
  _drawColorBox(ctx, pt, i, rtlHelper, options) {
         const labelColor = this.labelColors[i];
         const labelPointStyle = this.labelPointStyles[i];
-        const { boxHeight , boxWidth  } = options;
+        const { boxHeight, boxWidth } = options;
         const bodyFont = helpers_dataset.toFont(options.bodyFont);
         const colorX = getAlignedX(this, 'left', options);
         const rtlColorX = rtlHelper.x(colorX);
@@ -9646,8 +10618,8 @@ class Tooltip extends Element {
         ctx.fillStyle = this.labelTextColors[i];
     }
     drawBody(pt, ctx, options) {
-        const { body  } = this;
-        const { bodySpacing , bodyAlign , displayColors , boxHeight , boxWidth , boxPadding  } = options;
+        const { body } = this;
+        const { bodySpacing, bodyAlign, displayColors, boxHeight } = options;
         const bodyFont = helpers_dataset.toFont(options.bodyFont);
         let bodyLineHeight = bodyFont.lineHeight;
         let xLinePadding = 0;
@@ -9664,7 +10636,10 @@ class Tooltip extends Element {
         pt.x = getAlignedX(this, bodyAlignForCalculation, options);
         ctx.fillStyle = options.bodyColor;
         helpers_dataset.each(this.beforeBody, fillLineOfText);
-        xLinePadding = displayColors && bodyAlignForCalculation !== 'right' ? bodyAlign === 'center' ? boxWidth / 2 + boxPadding : boxWidth + 2 + boxPadding : 0;
+        if (displayColors && bodyAlignForCalculation !== 'right') {
+            const space = getColorBoxSpace(options);
+            xLinePadding = bodyAlign === 'center' ? space / 2 : space;
+        }
         for(i = 0, ilen = body.length; i < ilen; ++i){
             bodyItem = body[i];
             textColor = this.labelTextColors[i];
@@ -9706,10 +10681,10 @@ class Tooltip extends Element {
         }
     }
     drawBackground(pt, ctx, tooltipSize, options) {
-        const { xAlign , yAlign  } = this;
-        const { x , y  } = pt;
-        const { width , height  } = tooltipSize;
-        const { topLeft , topRight , bottomLeft , bottomRight  } = helpers_dataset.toTRBLCorners(options.cornerRadius);
+        const { xAlign, yAlign } = this;
+        const { x, y } = pt;
+        const { width, height } = tooltipSize;
+        const { topLeft, topRight, bottomLeft, bottomRight } = helpers_dataset.toTRBLCorners(options.cornerRadius);
         ctx.fillStyle = options.backgroundColor;
         ctx.strokeStyle = options.borderColor;
         ctx.lineWidth = options.borderWidth;
@@ -9796,8 +10771,18 @@ class Tooltip extends Element {
             this.drawTitle(pt, ctx, options);
             this.drawBody(pt, ctx, options);
             this.drawFooter(pt, ctx, options);
-            helpers_dataset.restoreTextDirection(ctx, options.textDirection);
+            helpers_dataset.restoreTextDirection(ctx);
             ctx.restore();
+        }
+    }
+ _dropHiddenActive() {
+        const lastActive = this._active;
+        const active = this.chart._filterActive(lastActive);
+        if (active.length !== lastActive.length) {
+            this._active = active;
+            if (this.options.enabled || this.options.external) {
+                this.update(true);
+            }
         }
     }
  getActiveElements() {
@@ -9805,7 +10790,7 @@ class Tooltip extends Element {
     }
  setActiveElements(activeElements, eventPosition) {
         const lastActive = this._active;
-        const active = activeElements.map(({ datasetIndex , index  })=>{
+        const active = activeElements.map(({ datasetIndex, index })=>{
             const meta = this.chart.getDatasetMeta(datasetIndex);
             if (!meta) {
                 throw new Error('Cannot find a dataset at index ' + datasetIndex);
@@ -9815,7 +10800,8 @@ class Tooltip extends Element {
                 element: meta.data[index],
                 index
             };
-        });
+        }).filter(({ element })=>element);
+        this._activeSetByCode = true;
         const changed = !helpers_dataset._elementsEqual(lastActive, active);
         const positionChanged = this._positionChanged(active, eventPosition);
         if (changed || positionChanged) {
@@ -9834,7 +10820,11 @@ class Tooltip extends Element {
         const lastActive = this._active || [];
         const active = this._getActiveElements(e, lastActive, replay, inChartArea);
         const positionChanged = this._positionChanged(active, e);
-        const changed = replay || !helpers_dataset._elementsEqual(active, lastActive) || positionChanged;
+        const elementsChanged = !helpers_dataset._elementsEqual(active, lastActive);
+        const changed = replay || elementsChanged || positionChanged;
+        if (helpers_dataset._pointerOwnsActive(inChartArea, replay, elementsChanged)) {
+            this._activeSetByCode = false;
+        }
         if (changed) {
             this._active = active;
             if (options.enabled || options.external) {
@@ -9853,16 +10843,16 @@ class Tooltip extends Element {
             return [];
         }
         if (!inChartArea) {
-            return lastActive.filter((i)=>this.chart.data.datasets[i.datasetIndex] && this.chart.getDatasetMeta(i.datasetIndex).controller.getParsed(i.index) !== undefined);
+            return this._activeSetByCode ? this.chart._filterActive(lastActive) : [];
         }
-        const active = this.chart.getElementsAtEventForMode(e, options.mode, options, replay);
+        const active = this.chart._filterActive(this.chart.getElementsAtEventForMode(e, options.mode, options, replay));
         if (options.reverse) {
             active.reverse();
         }
         return active;
     }
  _positionChanged(active, e) {
-        const { caretX , caretY , options  } = this;
+        const { caretX, caretY, options } = this;
         const position = positioners[options.position].call(this, active, e);
         return position !== false && (caretX !== position.x || caretY !== position.y);
     }
@@ -9882,6 +10872,11 @@ var plugin_tooltip = {
     beforeUpdate (chart, _args, options) {
         if (chart.tooltip) {
             chart.tooltip.initialize(options);
+        }
+    },
+    afterUpdate (chart) {
+        if (chart.tooltip) {
+            chart.tooltip._dropHiddenActive();
         }
     },
     reset (chart, _args, options) {
@@ -10005,24 +11000,72 @@ Title: plugin_title,
 Tooltip: plugin_tooltip
 });
 
-const addIfString = (labels, raw, index, addedLabels)=>{
-    if (typeof raw === 'string') {
+const sameLabel = (a, b)=>a === b || helpers_dataset.isArray(a) && helpers_dataset.isArray(b) && a.length === b.length && a.every((line, i)=>line === b[i]);
+function findLabel(labels, raw, fromEnd) {
+    if (!helpers_dataset.isArray(raw)) {
+        return fromEnd ? labels.lastIndexOf(raw) : labels.indexOf(raw);
+    }
+    if (!fromEnd) {
+        return labels.findIndex((label)=>sameLabel(label, raw));
+    }
+    let i = labels.length - 1;
+    while(i >= 0 && !sameLabel(labels[i], raw)){
+        i--;
+    }
+    return i;
+}
+const SCANS_BEFORE_INDEX = 16;
+ class LabelIndex {
+    constructor(){
+        this._scans = 0;
+        this._labels = undefined;
+    }
+    _reset(labels) {
+        this._labels = labels;
+        this._size = 0;
+        this._first = new Map();
+        this._last = new Map();
+    }
+ prepare(labels, raw) {
+        if (Number.isNaN(raw) || helpers_dataset.isArray(raw) || this._scans++ < SCANS_BEFORE_INDEX) {
+            return false;
+        }
+        if (labels !== this._labels || labels.length < this._size || this._isStale(raw)) {
+            this._reset(labels);
+        }
+        for(let i = this._size; i < labels.length; i++){
+            (this._first.has(labels[i]) ? this._last : this._first).set(labels[i], i);
+        }
+        this._size = labels.length;
+        return true;
+    }
+    _isStale(raw) {
+        const first = this.first(raw);
+        return first !== -1 && (this._labels[first] !== raw || this._labels[this.last(raw)] !== raw);
+    }
+    first(raw) {
+        return helpers_dataset.valueOrDefault(this._first.get(raw), -1);
+    }
+    last(raw) {
+        return helpers_dataset.valueOrDefault(this._last.get(raw), this.first(raw));
+    }
+}
+const labelIndexes = new WeakMap();
+const addIfLabel = (labels, raw, index)=>{
+    if (typeof raw === 'string' || helpers_dataset.isArray(raw)) {
         index = labels.push(raw) - 1;
-        addedLabels.unshift({
-            index,
-            label: raw
-        });
     } else if (isNaN(raw)) {
         index = null;
     }
     return index;
 };
-function findOrAddLabel(labels, raw, index, addedLabels) {
-    const first = labels.indexOf(raw);
+function findOrAddLabel(labels, raw, index, labelIndex) {
+    const indexed = labelIndex && labelIndex.prepare(labels, raw);
+    const first = indexed ? labelIndex.first(raw) : findLabel(labels, raw);
     if (first === -1) {
-        return addIfString(labels, raw, index, addedLabels);
+        return addIfLabel(labels, raw, index);
     }
-    const last = labels.lastIndexOf(raw);
+    const last = indexed ? labelIndex.last(raw) : findLabel(labels, raw, true);
     return first !== last ? index : first;
 }
 const validIndex = (index, max)=>index === null ? null : helpers_dataset._limitValue(Math.round(index), 0, max);
@@ -10044,32 +11087,38 @@ class CategoryScale extends Scale {
         super(cfg);
          this._startValue = undefined;
         this._valueRange = 0;
-        this._addedLabels = [];
+         this._labels = undefined;
+         this._ticksAreSlots = true;
     }
     init(scaleOptions) {
-        const added = this._addedLabels;
-        if (added.length) {
-            const labels = this.getLabels();
-            for (const { index , label  } of added){
-                if (labels[index] === label) {
-                    labels.splice(index, 1);
-                }
-            }
-            this._addedLabels = [];
-        }
+        this._labels = undefined;
         super.init(scaleOptions);
+        this._labels = undefined;
+        labelIndexes.set(this, new LabelIndex());
+    }
+    getLabels() {
+        return this._labels || (this._labels = super.getLabels().slice());
+    }
+    beforeLayout() {
+        super.beforeLayout();
+        labelIndexes.delete(this);
+        const options = this.options;
+        this._userMin = this.parse(options.min);
+        this._userMax = this.parse(options.max);
+        this._suggestedMin = this.parse(options.suggestedMin);
+        this._suggestedMax = this.parse(options.suggestedMax);
     }
     parse(raw, index) {
         if (helpers_dataset.isNullOrUndef(raw)) {
             return null;
         }
         const labels = this.getLabels();
-        index = isFinite(index) && labels[index] === raw ? index : findOrAddLabel(labels, raw, helpers_dataset.valueOrDefault(index, raw), this._addedLabels);
+        index = isFinite(index) && sameLabel(labels[index], raw) ? index : findOrAddLabel(labels, raw, helpers_dataset.valueOrDefault(index, raw), labels === this._labels && labelIndexes.get(this));
         return validIndex(index, labels.length - 1);
     }
     determineDataLimits() {
-        const { minDefined , maxDefined  } = this.getUserBounds();
-        let { min , max  } = this.getMinMax(true);
+        const { minDefined, maxDefined } = this.getUserBounds();
+        let { min, max } = this.getMinMax(true);
         if (this.options.bounds === 'ticks') {
             if (!minDefined) {
                 min = 0;
@@ -10127,13 +11176,17 @@ class CategoryScale extends Scale {
     }
 }
 
-function generateTicks$1(generationOptions, dataRange) {
+function isWholeStepCount(lo, hi, step) {
+    const epsilon = Math.max((Math.abs(hi) + Math.abs(lo)) / step * 2 * Number.EPSILON, 1e-14);
+    return helpers_dataset.almostWhole((hi - lo) / step, epsilon);
+}
+ function generateTicks$1(generationOptions, dataRange) {
     const ticks = [];
     const MIN_SPACING = 1e-14;
-    const { bounds , step , min , max , precision , count , maxTicks , maxDigits , includeBounds  } = generationOptions;
+    const { bounds, step, min, max, precision, count, maxTicks, maxDigits, includeBounds } = generationOptions;
     const unit = step || 1;
     const maxSpaces = maxTicks - 1;
-    const { min: rmin , max: rmax  } = dataRange;
+    const { min: rmin, max: rmax } = dataRange;
     const minDefined = !helpers_dataset.isNullOrUndef(min);
     const maxDefined = !helpers_dataset.isNullOrUndef(max);
     const countDefined = !helpers_dataset.isNullOrUndef(count);
@@ -10159,13 +11212,14 @@ function generateTicks$1(generationOptions, dataRange) {
         spacing = Math.ceil(spacing * factor) / factor;
     }
     if (bounds === 'ticks') {
-        niceMin = Math.floor(rmin / spacing) * spacing;
-        niceMax = Math.ceil(rmax / spacing) * spacing;
+        const spacingFactor = Math.pow(10, helpers_dataset._decimalPlaces(spacing));
+        niceMin = helpers_dataset.finiteOrDefault(Math.round(Math.floor(rmin / spacing) * spacing * spacingFactor) / spacingFactor, rmin);
+        niceMax = helpers_dataset.finiteOrDefault(Math.round(Math.ceil(rmax / spacing) * spacing * spacingFactor) / spacingFactor, rmax);
     } else {
         niceMin = rmin;
         niceMax = rmax;
     }
-    if (minDefined && maxDefined && step && helpers_dataset.almostWhole((max - min) / step, spacing / 1000)) {
+    if (minDefined && maxDefined && step && isWholeStepCount(min, max, step)) {
         numSpaces = Math.round(Math.min((max - min) / spacing, maxTicks));
         spacing = (max - min) / numSpaces;
         niceMin = min;
@@ -10177,16 +11231,44 @@ function generateTicks$1(generationOptions, dataRange) {
         spacing = (niceMax - niceMin) / numSpaces;
     } else {
         numSpaces = (niceMax - niceMin) / spacing;
-        if (helpers_dataset.almostEquals(numSpaces, Math.round(numSpaces), spacing / 1000)) {
+        if (isWholeStepCount(niceMin, niceMax, spacing)) {
             numSpaces = Math.round(numSpaces);
         } else {
             numSpaces = Math.ceil(numSpaces);
         }
     }
+    if (!helpers_dataset.isNumberFinite(numSpaces) || !helpers_dataset.isNumberFinite(spacing)) {
+        return [
+            {
+                value: niceMin
+            },
+            {
+                value: niceMax
+            }
+        ];
+    }
     const decimalPlaces = Math.max(helpers_dataset._decimalPlaces(spacing), helpers_dataset._decimalPlaces(niceMin));
     factor = Math.pow(10, helpers_dataset.isNullOrUndef(precision) ? decimalPlaces : precision);
+    if (!helpers_dataset.isNumberFinite(Math.max(Math.abs(niceMin), Math.abs(niceMax)) * factor)) {
+        return [
+            {
+                value: niceMin
+            },
+            {
+                value: niceMax
+            }
+        ];
+    }
     niceMin = Math.round(niceMin * factor) / factor;
     niceMax = Math.round(niceMax * factor) / factor;
+    let lastValue = maxDefined ? max : Number.POSITIVE_INFINITY;
+    if (bounds === 'data' && niceMax - rmax > Math.max(spacing * 1e-9, Math.abs(rmax) * 1e-14)) {
+        const roundedDown = Math.floor(rmax * factor) / factor;
+        if (roundedDown > niceMin) {
+            niceMax = roundedDown;
+            lastValue = roundedDown;
+        }
+    }
     let j = 0;
     if (minDefined) {
         if (includeBounds && niceMin !== min) {
@@ -10205,7 +11287,7 @@ function generateTicks$1(generationOptions, dataRange) {
     }
     for(; j < numSpaces; ++j){
         const tickValue = Math.round((niceMin + j * spacing) * factor) / factor;
-        if (maxDefined && tickValue > max) {
+        if (tickValue > lastValue) {
             break;
         }
         ticks.push({
@@ -10221,13 +11303,15 @@ function generateTicks$1(generationOptions, dataRange) {
             });
         }
     } else if (!maxDefined || niceMax === max) {
-        ticks.push({
-            value: niceMax
-        });
+        if (!ticks.length || ticks[ticks.length - 1].value !== niceMax) {
+            ticks.push({
+                value: niceMax
+            });
+        }
     }
     return ticks;
 }
-function relativeLabelSize(value, minSpacing, { horizontal , minRotation  }) {
+function relativeLabelSize(value, minSpacing, { horizontal, minRotation }) {
     const rad = helpers_dataset.toRadians(minRotation);
     const ratio = (horizontal ? Math.sin(rad) : Math.cos(rad)) || 0.001;
     const length = 0.75 * minSpacing * ('' + value).length;
@@ -10246,15 +11330,15 @@ class LinearScaleBase extends Scale {
         if (helpers_dataset.isNullOrUndef(raw)) {
             return null;
         }
-        if ((typeof raw === 'number' || raw instanceof Number) && !isFinite(+raw)) {
+        if ((typeof raw === 'number' || raw instanceof Number) && !helpers_dataset.isNumberFinite(+raw)) {
             return null;
         }
         return +raw;
     }
     handleTickRangeOptions() {
-        const { beginAtZero  } = this.options;
-        const { minDefined , maxDefined  } = this.getUserBounds();
-        let { min , max  } = this;
+        const { beginAtZero } = this.options;
+        const { minDefined, maxDefined } = this.getUserBounds();
+        let { min, max } = this;
         const setMin = (v)=>min = minDefined ? min : v;
         const setMax = (v)=>max = maxDefined ? max : v;
         if (beginAtZero) {
@@ -10278,10 +11362,11 @@ class LinearScaleBase extends Scale {
     }
     getTickLimit() {
         const tickOpts = this.options.ticks;
-        let { maxTicksLimit , stepSize  } = tickOpts;
+        let { maxTicksLimit, stepSize } = tickOpts;
         let maxTicks;
         if (stepSize) {
-            maxTicks = Math.ceil(this.max / stepSize) - Math.floor(this.min / stepSize) + 1;
+            const { min, max } = this._range || this;
+            maxTicks = Math.ceil(max / stepSize) - Math.floor(min / stepSize) + 1;
             if (maxTicks > 1000) {
                 console.warn(`scales.${this.id}.ticks.stepSize: ${stepSize} would result generating up to ${maxTicks} ticks. Limiting to 1000.`);
                 maxTicks = 1000;
@@ -10320,6 +11405,9 @@ class LinearScaleBase extends Scale {
         const ticks = generateTicks$1(numericGeneratorOptions, dataRange);
         if (opts.bounds === 'ticks') {
             helpers_dataset._setMinAndMaxByKey(ticks, this, 'value');
+        } else if (opts.bounds === 'data' && opts.grace) {
+            this.min = Math.min(this.min, dataRange.min);
+            this.max = Math.max(this.max, dataRange.max);
         }
         if (opts.reverse) {
             ticks.reverse();
@@ -10358,7 +11446,7 @@ class LinearScale extends LinearScaleBase {
         }
     };
     determineDataLimits() {
-        const { min , max  } = this.getMinMax(true);
+        const { min, max } = this.getMinMax(true);
         this.min = helpers_dataset.isNumberFinite(min) ? min : 0;
         this.max = helpers_dataset.isNumberFinite(max) ? max : 1;
         this.handleTickRangeOptions();
@@ -10402,7 +11490,7 @@ function startExp(min, max) {
     }
     return Math.min(rangeExp, log10Floor(min));
 }
- function generateTicks(generationOptions, { min , max  }) {
+ function generateTicks(generationOptions, { min, max }) {
     min = helpers_dataset.finiteOrDefault(generationOptions.min, min);
     const ticks = [];
     const minExp = log10Floor(min);
@@ -10410,9 +11498,9 @@ function startExp(min, max) {
     let precision = exp < 0 ? Math.pow(10, Math.abs(exp)) : 1;
     const stepSize = Math.pow(10, exp);
     const base = minExp > exp ? Math.pow(10, minExp) : 0;
-    const start = Math.round((min - base) * precision) / precision;
+    const start = Math.round((min - base) * precision);
     const offset = Math.floor((min - base) / stepSize / 10) * stepSize * 10;
-    let significand = Math.floor((start - offset) / Math.pow(10, exp));
+    let significand = Math.floor((start - Math.round(offset * precision)) / Math.round(stepSize * precision));
     let value = helpers_dataset.finiteOrDefault(generationOptions.min, Math.round((base + offset + significand * Math.pow(10, exp)) * precision) / precision);
     while(value < max){
         ticks.push({
@@ -10463,25 +11551,22 @@ class LogarithmicScale extends Scale {
             index
         ]);
         if (value === 0) {
-            this._zero = true;
             return undefined;
         }
         return helpers_dataset.isNumberFinite(value) && value > 0 ? value : null;
     }
     determineDataLimits() {
-        const { min , max  } = this.getMinMax(true);
+        const { min, max } = this.getMinMax(true);
         this.min = helpers_dataset.isNumberFinite(min) ? Math.max(0, min) : null;
         this.max = helpers_dataset.isNumberFinite(max) ? Math.max(0, max) : null;
-        if (this.options.beginAtZero) {
-            this._zero = true;
-        }
-        if (this._zero && this.min !== this._suggestedMin && !helpers_dataset.isNumberFinite(this._userMin)) {
+        const hasZero = !helpers_dataset.isNumberFinite(this._userMin) && (this.options.beginAtZero || this._userMin === undefined || this._suggestedMin === undefined || this.getMatchingVisibleMetas().some(({ controller })=>controller._hasParsedZero(this)));
+        if (hasZero && this.min !== this._suggestedMin) {
             this.min = min === changeExponent(this.min, 0) ? changeExponent(this.min, -1) : changeExponent(this.min, 0);
         }
         this.handleTickRangeOptions();
     }
     handleTickRangeOptions() {
-        const { minDefined , maxDefined  } = this.getUserBounds();
+        const { minDefined, maxDefined } = this.getUserBounds();
         let min = this.min;
         let max = this.max;
         const setMin = (v)=>min = minDefined ? min : v;
@@ -10492,14 +11577,14 @@ class LogarithmicScale extends Scale {
                 setMax(10);
             } else {
                 setMin(changeExponent(min, -1));
-                setMax(changeExponent(max, +1));
+                setMax(changeExponent(max, 1));
             }
         }
         if (min <= 0) {
             setMin(changeExponent(max, -1));
         }
         if (max <= 0) {
-            setMax(changeExponent(min, +1));
+            setMax(changeExponent(min, 1));
         }
         this.min = min;
         this.max = max;
@@ -10510,9 +11595,14 @@ class LogarithmicScale extends Scale {
             min: this._userMin,
             max: this._userMax
         };
-        const ticks = generateTicks(generationOptions, this);
+        let ticks = generateTicks(generationOptions, this);
         if (opts.bounds === 'ticks') {
             helpers_dataset._setMinAndMaxByKey(ticks, this, 'value');
+        }
+        if (opts.bounds === 'data') {
+            const min = this.min * (1 - 1e-12);
+            const max = this.max * (1 + 1e-12);
+            ticks = ticks.filter((tick)=>tick.value >= min && tick.value <= max);
         }
         if (opts.reverse) {
             ticks.reverse();
@@ -10532,6 +11622,9 @@ class LogarithmicScale extends Scale {
         super.configure();
         this._startValue = helpers_dataset.log10(start);
         this._valueRange = helpers_dataset.log10(this.max) - helpers_dataset.log10(start);
+    }
+ _valueToAxis(value) {
+        return helpers_dataset.log10(value);
     }
     getPixelForValue(value) {
         if (value === undefined || value === 0) {
@@ -10619,7 +11712,8 @@ function updateLimits(limits, orig, angle, hLimits, vLimits) {
     if (hLimits.start < orig.l) {
         x = (orig.l - hLimits.start) / sin;
         limits.l = Math.min(limits.l, orig.l - x);
-    } else if (hLimits.end > orig.r) {
+    }
+    if (hLimits.end > orig.r) {
         x = (hLimits.end - orig.r) / sin;
         limits.r = Math.max(limits.r, orig.r + x);
     }
@@ -10633,7 +11727,7 @@ function updateLimits(limits, orig, angle, hLimits, vLimits) {
 }
 function createPointLabelItem(scale, index, itemOpts) {
     const outerDistance = scale.drawingArea;
-    const { extra , additionalAngle , padding , size  } = itemOpts;
+    const { extra, additionalAngle, padding, size } = itemOpts;
     const pointLabelPosition = scale.getPointPosition(index, outerDistance + extra + padding, additionalAngle);
     const angle = Math.round(helpers_dataset.toDegrees(helpers_dataset._normalizeAngle(pointLabelPosition.angle + helpers_dataset.HALF_PI)));
     const y = yForAngle(pointLabelPosition.y, size.h, angle);
@@ -10654,7 +11748,7 @@ function isNotOverlapped(item, area) {
     if (!area) {
         return true;
     }
-    const { left , top , right , bottom  } = item;
+    const { left, top, right, bottom } = item;
     const apexesInArea = helpers_dataset._isPointInArea({
         x: left,
         y: top
@@ -10674,7 +11768,7 @@ function buildPointLabelItems(scale, labelSizes, padding) {
     const items = [];
     const valueCount = scale._pointLabels.length;
     const opts = scale.options;
-    const { centerPointLabels , display  } = opts.pointLabels;
+    const { centerPointLabels, display } = opts.pointLabels;
     const itemOpts = {
         extra: getTickBackdropHeight(opts) / 2,
         additionalAngle: centerPointLabels ? helpers_dataset.PI / valueCount : 0
@@ -10719,8 +11813,8 @@ function yForAngle(y, h, angle) {
     return y;
 }
 function drawPointLabelBox(ctx, opts, item) {
-    const { left , top , right , bottom  } = item;
-    const { backdropColor  } = opts;
+    const { left, top, right, bottom } = item;
+    const { backdropColor } = opts;
     if (!helpers_dataset.isNullOrUndef(backdropColor)) {
         const borderRadius = helpers_dataset.toTRBLCorners(opts.borderRadius);
         const padding = helpers_dataset.toPadding(opts.backdropPadding);
@@ -10745,7 +11839,7 @@ function drawPointLabelBox(ctx, opts, item) {
     }
 }
 function drawPointLabels(scale, labelCount) {
-    const { ctx , options: { pointLabels  }  } = scale;
+    const { ctx, options: { pointLabels } } = scale;
     for(let i = labelCount - 1; i >= 0; i--){
         const item = scale._pointLabelItems[i];
         if (!item.visible) {
@@ -10754,7 +11848,7 @@ function drawPointLabels(scale, labelCount) {
         const optsAtIndex = pointLabels.setContext(scale.getPointLabelContext(i));
         drawPointLabelBox(ctx, optsAtIndex, item);
         const plFont = helpers_dataset.toFont(optsAtIndex.font);
-        const { x , y , textAlign  } = item;
+        const { x, y, textAlign } = item;
         helpers_dataset.renderText(ctx, scale._pointLabels[i], x, y + plFont.lineHeight / 2, plFont, {
             color: optsAtIndex.color,
             textAlign: textAlign,
@@ -10763,7 +11857,7 @@ function drawPointLabels(scale, labelCount) {
     }
 }
 function pathRadiusLine(scale, radius, circular, labelCount) {
-    const { ctx  } = scale;
+    const { ctx } = scale;
     if (circular) {
         ctx.arc(scale.xCenter, scale.yCenter, radius, 0, helpers_dataset.TAU);
     } else {
@@ -10778,7 +11872,7 @@ function pathRadiusLine(scale, radius, circular, labelCount) {
 function drawRadiusLine(scale, gridLineOpts, radius, labelCount, borderOpts) {
     const ctx = scale.ctx;
     const circular = gridLineOpts.circular;
-    const { color , lineWidth  } = gridLineOpts;
+    const { color, lineWidth } = gridLineOpts;
     if (!circular && !labelCount || !color || !lineWidth || radius < 0) {
         return;
     }
@@ -10861,7 +11955,7 @@ class RadialLinearScale extends LinearScaleBase {
         this.drawingArea = Math.floor(Math.min(w, h) / 2);
     }
     determineDataLimits() {
-        const { min , max  } = this.getMinMax(false);
+        const { min, max } = this.getMinMax(false);
         this.min = helpers_dataset.isNumberFinite(min) && !isNaN(min) ? min : 0;
         this.max = helpers_dataset.isNumberFinite(max) && !isNaN(max) ? max : 0;
         this.handleTickRangeOptions();
@@ -10888,9 +11982,13 @@ class RadialLinearScale extends LinearScaleBase {
         }
     }
     setCenterPoint(leftMovement, rightMovement, topMovement, bottomMovement) {
-        this.xCenter += Math.floor((leftMovement - rightMovement) / 2);
-        this.yCenter += Math.floor((topMovement - bottomMovement) / 2);
         this.drawingArea -= Math.min(this.drawingArea / 2, Math.max(leftMovement, rightMovement, topMovement, bottomMovement));
+        const maxX = this.width / 2 - this.drawingArea;
+        const maxY = this.height / 2 - this.drawingArea;
+        const x = (Math.min(leftMovement, this.width) - Math.min(rightMovement, this.width)) / 2;
+        const y = (Math.min(topMovement, this.height) - Math.min(bottomMovement, this.height)) / 2;
+        this.xCenter += Math.floor(helpers_dataset._limitValue(x, -maxX, maxX));
+        this.yCenter += Math.floor(helpers_dataset._limitValue(y, -maxY, maxY));
     }
     getIndexAngle(index) {
         const angleMultiplier = helpers_dataset.TAU / (this._pointLabels.length || 1);
@@ -10936,7 +12034,7 @@ class RadialLinearScale extends LinearScaleBase {
         return this.getPointPositionForValue(index || 0, this.getBaseValue());
     }
     getPointLabelPosition(index) {
-        const { left , top , right , bottom  } = this._pointLabelItems[index];
+        const { left, top, right, bottom } = this._pointLabelItems[index];
         return {
             left,
             top,
@@ -10945,12 +12043,13 @@ class RadialLinearScale extends LinearScaleBase {
         };
     }
  drawBackground() {
-        const { backgroundColor , grid: { circular  }  } = this.options;
+        const { backgroundColor, grid: { circular }, reverse } = this.options;
         if (backgroundColor) {
             const ctx = this.ctx;
+            const radius = this.getDistanceFromCenterForValue(reverse ? this._startValue : this._endValue);
             ctx.save();
             ctx.beginPath();
-            pathRadiusLine(this, this.getDistanceFromCenterForValue(this._endValue), circular, this._pointLabels.length);
+            pathRadiusLine(this, radius, circular, this._pointLabels.length);
             ctx.closePath();
             ctx.fillStyle = backgroundColor;
             ctx.fill();
@@ -10960,7 +12059,7 @@ class RadialLinearScale extends LinearScaleBase {
  drawGrid() {
         const ctx = this.ctx;
         const opts = this.options;
-        const { angleLines , grid , border  } = opts;
+        const { angleLines, grid, border } = opts;
         const labelCount = this._pointLabels.length;
         let i, offset, position;
         if (opts.pointLabels.display) {
@@ -10968,8 +12067,8 @@ class RadialLinearScale extends LinearScaleBase {
         }
         if (grid.display) {
             this.ticks.forEach((tick, index)=>{
-                if (index !== 0 || index === 0 && this.min < 0) {
-                    offset = this.getDistanceFromCenterForValue(tick.value);
+                offset = this.getDistanceFromCenterForValue(tick.value);
+                if (offset >= 1) {
                     const context = this.getContext(index);
                     const optsAtIndex = grid.setContext(context);
                     const optsAtIndexBorder = border.setContext(context);
@@ -10981,7 +12080,7 @@ class RadialLinearScale extends LinearScaleBase {
             ctx.save();
             for(i = labelCount - 1; i >= 0; i--){
                 const optsAtIndex = angleLines.setContext(this.getPointLabelContext(i));
-                const { color , lineWidth  } = optsAtIndex;
+                const { color, lineWidth } = optsAtIndex;
                 if (!lineWidth || !color) {
                     continue;
                 }
@@ -11015,12 +12114,12 @@ class RadialLinearScale extends LinearScaleBase {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         this.ticks.forEach((tick, index)=>{
-            if (index === 0 && this.min >= 0 && !opts.reverse) {
+            offset = this.getDistanceFromCenterForValue(tick.value);
+            if (offset < 1 && this.min >= 0 && !opts.reverse) {
                 return;
             }
             const optsAtIndex = tickOpts.setContext(this.getContext(index));
             const tickFont = helpers_dataset.toFont(optsAtIndex.font);
-            offset = this.getDistanceFromCenterForValue(this.ticks[index].value);
             if (optsAtIndex.showLabelBackdrop) {
                 ctx.font = tickFont.string;
                 width = ctx.measureText(tick.label).width;
@@ -11094,7 +12193,7 @@ const INTERVALS = {
         return null;
     }
     const adapter = scale._adapter;
-    const { parser , round , isoWeekday  } = scale._parseOpts;
+    const { parser, round, isoWeekday } = scale._parseOpts;
     let value = input;
     if (typeof parser === 'function') {
         value = parser(value);
@@ -11138,41 +12237,67 @@ const INTERVALS = {
     }
 }
  function addTick(ticks, time, timestamps) {
-    if (!timestamps) {
-        ticks[time] = true;
-    } else if (timestamps.length) {
-        const { lo , hi  } = helpers_dataset._lookup(timestamps, time);
-        const timestamp = timestamps[lo] >= time ? timestamps[lo] : timestamps[hi];
-        ticks[timestamp] = true;
+    let timestamp = time;
+    if (timestamps) {
+        if (!timestamps.length) {
+            return;
+        }
+        const { lo, hi } = helpers_dataset._lookup(timestamps, time);
+        timestamp = timestamps[lo] >= time ? timestamps[lo] : timestamps[hi];
+    }
+    if (ticks[ticks.length - 1] !== timestamp) {
+        ticks.push(timestamp);
     }
 }
- function setMajorTicks(scale, ticks, map, majorUnit) {
+ function setMajorTicks(scale, ticks, majorUnit) {
     const adapter = scale._adapter;
-    const first = +adapter.startOf(ticks[0].value, majorUnit);
-    const last = ticks[ticks.length - 1].value;
-    let major, index;
-    for(major = first; major <= last; major = +adapter.add(major, 1, majorUnit)){
-        index = map[major];
-        if (index >= 0) {
-            ticks[index].major = true;
+    let major = +adapter.startOf(ticks[0].value, majorUnit);
+    for (const tick of ticks){
+        if (major < tick.value) {
+            major = +adapter.add(major, 1, majorUnit);
+            if (major < tick.value) {
+                major = +adapter.startOf(tick.value, majorUnit);
+            }
         }
+        tick.major = major === tick.value;
     }
     return ticks;
 }
  function ticksFromTimestamps(scale, values, majorUnit) {
-    const ticks = [];
-     const map = {};
     const ilen = values.length;
-    let i, value;
+    const ticks = new Array(ilen);
+    let i;
     for(i = 0; i < ilen; ++i){
-        value = values[i];
-        map[value] = i;
-        ticks.push({
-            value,
+        ticks[i] = {
+            value: values[i],
             major: false
-        });
+        };
     }
-    return ilen === 0 || !majorUnit ? ticks : setMajorTicks(scale, ticks, map, majorUnit);
+    if (ilen === 0 || !majorUnit) {
+        return ticks;
+    }
+    return setMajorTicks(scale, ticks, majorUnit);
+}
+ function padRange(min, max, minDefined, maxDefined) {
+    if (min === max && minDefined === maxDefined) {
+        return {
+            min: min - 1,
+            max: max + 1
+        };
+    }
+    if (min >= max && minDefined !== maxDefined) {
+        return minDefined ? {
+            min,
+            max: min + 1
+        } : {
+            min: max - 1,
+            max
+        };
+    }
+    return {
+        min,
+        max
+    };
 }
 class TimeScale extends Scale {
     static id = 'time';
@@ -11207,6 +12332,7 @@ class TimeScale extends Scale {
         this._offsets = {};
         this._normalized = false;
         this._parseOpts = undefined;
+         this._paddedValue = undefined;
     }
     init(scaleOpts, opts = {}) {
         const time = scaleOpts.time || (scaleOpts.time = {});
@@ -11239,7 +12365,7 @@ class TimeScale extends Scale {
         const options = this.options;
         const adapter = this._adapter;
         const unit = options.time.unit || 'day';
-        let { min , max , minDefined , maxDefined  } = this.getUserBounds();
+        let { min, max, minDefined, maxDefined } = this.getUserBounds();
  function _applyBounds(bounds) {
             if (!minDefined && !isNaN(bounds.min)) {
                 min = Math.min(min, bounds.min);
@@ -11256,8 +12382,12 @@ class TimeScale extends Scale {
         }
         min = helpers_dataset.isNumberFinite(min) && !isNaN(min) ? min : +adapter.startOf(Date.now(), unit);
         max = helpers_dataset.isNumberFinite(max) && !isNaN(max) ? max : +adapter.endOf(Date.now(), unit) + 1;
-        this.min = Math.min(min, max - 1);
-        this.max = Math.max(min + 1, max);
+        const singleBound = minDefined !== maxDefined;
+        const barAtBound = singleBound && options.offset && options.bounds === 'data' && min === max && this.getDataTimestamps().includes(min);
+        const keepBound = singleBound && !barAtBound;
+        this.min = keepBound && minDefined ? min : Math.min(min, max - 1);
+        this.max = keepBound && maxDefined ? max : Math.max(min + 1, max);
+        this._paddedValue = min === max ? min : undefined;
     }
  _getLabelBounds() {
         const arr = this.getLabelTimestamps();
@@ -11277,24 +12407,24 @@ class TimeScale extends Scale {
         const timeOpts = options.time;
         const tickOpts = options.ticks;
         const timestamps = tickOpts.source === 'labels' ? this.getLabelTimestamps() : this._generate();
+        let { min, max } = this;
         if (options.bounds === 'ticks' && timestamps.length) {
-            this.min = this._userMin || timestamps[0];
-            this.max = this._userMax || timestamps[timestamps.length - 1];
+            const { minDefined, maxDefined } = this.getUserBounds();
+            min = helpers_dataset.finiteOrDefault(this._userMin, timestamps[0]);
+            max = helpers_dataset.finiteOrDefault(this._userMax, timestamps[timestamps.length - 1]);
+            Object.assign(this, padRange(min, max, minDefined, maxDefined));
         }
-        const min = this.min;
-        const max = this.max;
         const ticks = helpers_dataset._filterBetween(timestamps, min, max);
         this._unit = timeOpts.unit || (tickOpts.autoSkip ? determineUnitForAutoTicks(timeOpts.minUnit, this.min, this.max, this._getLabelCapacity(min)) : determineUnitForFormatting(this, ticks.length, timeOpts.minUnit, this.min, this.max));
         this._majorUnit = !tickOpts.major.enabled || this._unit === 'year' ? undefined : determineMajorUnit(this._unit);
         this.initOffsets(timestamps);
-        if (options.reverse) {
-            ticks.reverse();
-        }
-        return ticksFromTimestamps(this, ticks, this._majorUnit);
+        const result = ticksFromTimestamps(this, ticks, this._majorUnit);
+        return options.reverse ? result.reverse() : result;
     }
     afterAutoSkip() {
         if (this.options.offsetAfterAutoskip) {
-            this.initOffsets(this.ticks.map((tick)=>+tick.value));
+            const timestamps = this.ticks.map((tick)=>+tick.value).sort(sorter);
+            this.initOffsets(timestamps);
         }
     }
  initOffsets(timestamps = []) {
@@ -11334,7 +12464,7 @@ class TimeScale extends Scale {
         const stepSize = helpers_dataset.valueOrDefault(options.ticks.stepSize, 1);
         const weekday = minor === 'week' ? timeOpts.isoWeekday : false;
         const hasWeekday = helpers_dataset.isNumber(weekday) || weekday === true;
-        const ticks = {};
+        const ticks = [];
         let first = min;
         let time, count;
         if (hasWeekday) {
@@ -11351,7 +12481,7 @@ class TimeScale extends Scale {
         if (time === max || options.bounds === 'ticks' || count === 1) {
             addTick(ticks, time, timestamps);
         }
-        return Object.keys(ticks).sort(sorter).map((x)=>+x);
+        return ticks;
     }
  getLabelForValue(value) {
         const adapter = this._adapter;
@@ -11388,10 +12518,15 @@ class TimeScale extends Scale {
         return this._adapter.format(time, format || (major ? majorFormat : minorFormat));
     }
  generateTickLabels(ticks) {
+        const formatter = this.options.ticks.callback;
         let i, ilen, tick;
         for(i = 0, ilen = ticks.length; i < ilen; ++i){
             tick = ticks[i];
-            tick.label = this._tickFormatFunction(tick.value, i, ticks);
+            tick.label = formatter ? helpers_dataset.callback(formatter, [
+                tick.value,
+                i,
+                ticks
+            ], this) : this._tickFormatFunction(tick.value, i, ticks);
         }
     }
  getDecimalForValue(value) {
@@ -11404,7 +12539,7 @@ class TimeScale extends Scale {
     }
  getValueForPixel(pixel) {
         const offsets = this._offsets;
-        const pos = this.getDecimalForPixel(pixel) / offsets.factor - offsets.end;
+        const pos = this.getDecimalForPixel(pixel) / offsets.factor - offsets.start;
         return this.min + pos * (this.max - this.min);
     }
  _getLabelSize(label) {
@@ -11431,17 +12566,21 @@ class TimeScale extends Scale {
         return capacity > 0 ? capacity : 1;
     }
  getDataTimestamps() {
-        let timestamps = this._cache.data || [];
+        const cached = this._cache.data;
         let i, ilen;
-        if (timestamps.length) {
-            return timestamps;
+        if (cached && cached.length) {
+            return cached;
         }
         const metas = this.getMatchingVisibleMetas();
         if (this._normalized && metas.length) {
             return this._cache.data = metas[0].controller.getAllParsedValues(this);
         }
+        const timestamps = [];
         for(i = 0, ilen = metas.length; i < ilen; ++i){
-            timestamps = timestamps.concat(metas[i].controller.getAllParsedValues(this));
+            const values = metas[i].controller.getAllParsedValues(this);
+            for(let j = 0; j < values.length; ++j){
+                timestamps.push(values[j]);
+            }
         }
         return this._cache.data = this.normalize(timestamps);
     }
@@ -11453,7 +12592,10 @@ class TimeScale extends Scale {
         }
         const labels = this.getLabels();
         for(i = 0, ilen = labels.length; i < ilen; ++i){
-            timestamps.push(parse(this, labels[i]));
+            const timestamp = parse(this, labels[i]);
+            if (helpers_dataset.isNumberFinite(timestamp)) {
+                timestamps.push(timestamp);
+            }
         }
         return this._cache.labels = this._normalized ? timestamps : this.normalize(timestamps);
     }
@@ -11468,16 +12610,16 @@ function interpolate(table, val, reverse) {
     let prevSource, nextSource, prevTarget, nextTarget;
     if (reverse) {
         if (val >= table[lo].pos && val <= table[hi].pos) {
-            ({ lo , hi  } = helpers_dataset._lookupByKey(table, 'pos', val));
+            ({ lo, hi } = helpers_dataset._lookupByKey(table, 'pos', val));
         }
-        ({ pos: prevSource , time: prevTarget  } = table[lo]);
-        ({ pos: nextSource , time: nextTarget  } = table[hi]);
+        ({ pos: prevSource, time: prevTarget } = table[lo]);
+        ({ pos: nextSource, time: nextTarget } = table[hi]);
     } else {
         if (val >= table[lo].time && val <= table[hi].time) {
-            ({ lo , hi  } = helpers_dataset._lookupByKey(table, 'time', val));
+            ({ lo, hi } = helpers_dataset._lookupByKey(table, 'time', val));
         }
-        ({ time: prevSource , pos: prevTarget  } = table[lo]);
-        ({ time: nextSource , pos: nextTarget  } = table[hi]);
+        ({ time: prevSource, pos: prevTarget } = table[lo]);
+        ({ time: nextSource, pos: nextTarget } = table[hi]);
     }
     const span = nextSource - prevSource;
     return span ? prevTarget + (nextTarget - prevTarget) * (val - prevSource) / span : prevTarget;
@@ -11499,7 +12641,7 @@ class TimeSeriesScale extends TimeScale {
         super.initOffsets(timestamps);
     }
  buildLookupTable(timestamps) {
-        const { min , max  } = this;
+        const { min, max } = this;
         const items = [];
         const table = [];
         let i, ilen, prev, curr, next;
@@ -11525,7 +12667,7 @@ class TimeSeriesScale extends TimeScale {
             next = items[i + 1];
             prev = items[i - 1];
             curr = items[i];
-            if (Math.round((next + prev) / 2) !== curr) {
+            if (curr - prev !== next - curr) {
                 table.push({
                     time: curr,
                     pos: i / (ilen - 1)
@@ -11535,13 +12677,14 @@ class TimeSeriesScale extends TimeScale {
         return table;
     }
  _generate() {
-        const min = this.min;
-        const max = this.max;
-        let timestamps = super.getDataTimestamps();
-        if (!timestamps.includes(min) || !timestamps.length) {
+        const value = this._paddedValue;
+        const min = this.min === value - 1 ? value : this.min;
+        const max = this.max === value + 1 ? value : this.max;
+        const timestamps = super.getDataTimestamps();
+        if (!timestamps.includes(min)) {
             timestamps.splice(0, 0, min);
         }
-        if (!timestamps.includes(max) || timestamps.length === 1) {
+        if (!timestamps.includes(max)) {
             timestamps.push(max);
         }
         return timestamps.sort((a, b)=>a - b);
@@ -11562,11 +12705,11 @@ class TimeSeriesScale extends TimeScale {
         return timestamps;
     }
  getDecimalForValue(value) {
-        return (interpolate(this._table, value) - this._minPos) / this._tableRange;
+        return value === null ? NaN : (interpolate(this._table, value) - this._minPos) / this._tableRange;
     }
  getValueForPixel(pixel) {
         const offsets = this._offsets;
-        const decimal = this.getDecimalForPixel(pixel) / offsets.factor - offsets.end;
+        const decimal = this.getDecimalForPixel(pixel) / offsets.factor - offsets.start;
         return interpolate(this._table, decimal * this._tableRange + this._minPos, true);
     }
 }

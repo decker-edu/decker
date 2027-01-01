@@ -3,7 +3,7 @@ export declare function fontString(pixelSize: number, fontStyle: string, fontFam
 /**
 * Request animation polyfill
 */
-export declare const requestAnimFrame: (((callback: FrameRequestCallback) => number) & typeof requestAnimationFrame) | ((callback: any) => any);
+export declare const requestAnimFrame: (callback: FrameRequestCallback) => any;
 /**
  * Throttles calling `fn` once per animation frame
  * Latest arguments are used on the actual call
@@ -12,7 +12,10 @@ export declare function throttled<TArgs extends Array<any>>(fn: (...args: TArgs)
 /**
  * Debounces calling `fn` for `delay` ms
  */
-export declare function debounce<TArgs extends Array<any>>(fn: (...args: TArgs) => void, delay: number): (...args: TArgs) => number;
+export declare function debounce<TArgs extends Array<any>>(fn: (...args: TArgs) => void, delay: number): {
+    (...args: TArgs): number;
+    cancel(): void;
+};
 /**
  * Converts 'start' to 'left', 'end' to 'right' and others to 'center'
  * @private
