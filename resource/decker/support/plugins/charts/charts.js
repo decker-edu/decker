@@ -10,9 +10,6 @@
  **
  ******************************************************************/
 
-// let chartjs properly handle Reveals zoom
-import "./plugin-csszoom.js";
-
 // reference to Reveal deck
 let Reveal;
 
