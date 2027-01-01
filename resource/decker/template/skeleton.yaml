@@ -67,12 +67,15 @@ explain:
 
 ## Jingles Plugin:
 
-# A list of paths to video files that can be played by pressing CTRL + SHIFT + ALT + Number 1 - 5
-# More than 5 jingles are ignored
+# Videos played on top of the slides by pressing CTRL + SHIFT + ALT + Number 1 - 9.
+# The same shortcut again or ESC stops a jingle. More than 9 jingles are ignored.
+# Paths are relative to the deck's HTML file.
 
-# jingle:
-#    - path
-#    - path
+# jingles:
+#   - vid: path/to/video.webm
+#     css: "top:auto; right:auto"   # optional: extra CSS for the video element
+#     vol: 0.5                      # optional: volume between 0 and 1 (default 1)
+#   - vid: path/to/other.webm
 
 ## Live-Captioning Plugin
 
