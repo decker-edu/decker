@@ -60,7 +60,7 @@ function setupGUI() {
     tooltip: "Show QR code",
     onclick: toggleQR
   });
-  anchors.addBottomCenterButton(qrButton);
+  anchors.placeButton(qrButton, "BOTTOM_CENTER");
 
   const pollButton = createElement({
     type: "button",
@@ -68,14 +68,14 @@ function setupGUI() {
     tooltip: "Start/stop poll",
     onclick: switchPollState
   });
-  anchors.addBottomCenterButton(pollButton);
+  anchors.placeButton(pollButton, "BOTTOM_CENTER");
 
   votes_div = createElement({
     type: "div",
     id: "poll-votes",
     classes: "poll-only presenter-only"
   });
-  anchors.addBottomCenterButton(votes_div);
+  anchors.placeButton(votes_div, "BOTTOM_CENTER");
 
   chart_div = createElement({
     type: "div",
