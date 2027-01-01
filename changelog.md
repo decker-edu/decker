@@ -10,6 +10,7 @@
     - d2 diagrams are no longer drawn in sketch mode by default, since sketch textures make PDFs huge and slow. Add `--sketch` to `external-tools.d2.arguments` to get the old look.
     - In accessibility mode, formula speech is off by default, also when slides are opened with `?a11y`. Select a formula with **Tab** and press **s** to start speech output.
     - The CSS variable `--header-color` is now `--heading-color`. The old name still wins if a deck sets it.
+    - Zooming into slide elements is triggered by triple-click (new default) or Alt-click (`zoom.trigger: tripleClick | altClick`). Double-click no longer zooms, since it blocked selecting words; decks configured with `doubleClick` fall back to triple-click with a warning in the browser console.
 
 - Math:
     - Upgrade to MathJax 4.1.3.
@@ -56,6 +57,8 @@
     - The image comparison slider follows the pointer also over captions and on scaled slides.
     - Decks work with browser storage blocked; the last slide and progress are then not kept.
     - Toggling presenter mode no longer fails in print mode or without the navigation menu.
+    - Zoom: **Esc** zooms out, and so does resizing the window. Clicks in text fields, buttons, editable code and on the active whiteboard never zoom.
+    - Whiteboard: while zoomed in, laser strokes, the eraser lasso and the lightsaber follow the pointer instead of appearing far off.
 
 - Feedback:
     - The feedback panel is a native modal dialog: the page behind it is inert, **Esc** closes it and focus returns to where it was.

@@ -53,7 +53,7 @@ let isLaserStroke = false;
 let laserLayer = null;
 
 // eraser with Alt: closed lasso, erases all strokes inside it
-// ({ path on laser layer, board points, client points })
+// ({ path on laser layer, board points, laser layer points })
 let lasso = null;
 
 // Shift + pointer up keeps the stroke open as a polygon:
@@ -182,13 +182,27 @@ function isPointInPolygon([x, y], polygon) {
 }
 
 /*
+ * position of a pointer event on the laser layer: its client position,
+ * mapped through the layer's transform (the zoom plugin scales the body);
+ * also places the lightsaber, which lives in the same viewport
+ */
+export function laserPoint(evt) {
+  const ctm = laserLayer.getScreenCTM();
+  if (!ctm) return [evt.clientX, evt.clientY];
+  const p = new DOMPoint(evt.clientX, evt.clientY).matrixTransform(
+    ctm.inverse()
+  );
+  return [p.x, p.y];
+}
+
+/*
  * stroke coordinates of a pointer event:
- * laser in client coordinates, pen in board coordinates clamped to the board
+ * laser on the laser layer, pen in board coordinates clamped to the board
  * (the captured pointer may leave the board, but pen strokes must not:
  * they would be invisible, and points below the board would add pages)
  */
 function eventPoint(evt) {
-  if (isLaserStroke) return [evt.clientX, evt.clientY];
+  if (isLaserStroke) return laserPoint(evt);
   const boardHeight = parseFloat(svg.style.height) || ctx.page.height;
   return [
     clamp(evt.offsetX, 0, ctx.page.width),
@@ -544,7 +558,7 @@ export function startEraserLasso(evt) {
   const path = document.createElementNS(SVG_NS, "path");
   path.classList.add("lasso");
   laserLayer.appendChild(path);
-  lasso = { path: path, board: [], client: [] };
+  lasso = { path: path, board: [], laser: [] };
   extendEraserLasso(evt);
 }
 
@@ -552,9 +566,9 @@ export function extendEraserLasso(evt) {
   if (!lasso) return;
   for (const e of coalescedEvents(evt)) {
     lasso.board.push(eventPoint(e));
-    lasso.client.push([e.clientX, e.clientY]);
+    lasso.laser.push(laserPoint(e));
   }
-  const d = lasso.client.map(printPoint).join(" L ");
+  const d = lasso.laser.map(printPoint).join(" L ");
   lasso.path.setAttribute("d", "M " + d + " Z");
 }
 

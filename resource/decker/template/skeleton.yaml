@@ -133,7 +133,7 @@ math:
 ## Zoom Plugin
 
 # zoom:
-#   trigger: 'doubleClick' | 'tripleClick' | 'altClick' # plugin default: 'doubleClick'
+#   trigger: 'tripleClick' | 'altClick' # plugin default: 'tripleClick'
 #   max: number # max zoom scale (between 1 and any large number) # plugin default: 100
 
 # Compiler Config #

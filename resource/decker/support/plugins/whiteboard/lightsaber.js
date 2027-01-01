@@ -18,6 +18,9 @@ let saber = null;
 // slide scale (function), the saber's size scales like the slide
 let slideScale = () => 1;
 
+// position of a pointer event in the viewport's coordinates (function)
+let viewportPoint = (evt) => [evt.clientX, evt.clientY];
+
 // pointer position, applied to the saber only while it is visible
 // (no style changes on every pointer move while it is hidden)
 let saberX = 0;
@@ -25,10 +28,13 @@ let saberY = 0;
 
 /*
  * create the saber (hidden) on the viewport and load its style;
- * scale: function returning the current slide scale
+ * scale: function returning the current slide scale,
+ * point: function mapping a pointer event to viewport coordinates
+ * (they differ from client coordinates while the zoom plugin scales the body)
  */
-export function init(viewport, scale) {
+export function init(viewport, scale, point) {
   slideScale = scale;
+  if (point) viewportPoint = point;
 
   // style next to this module, wherever the plugin is served from
   const link = document.createElement("link");
@@ -58,8 +64,7 @@ export function init(viewport, scale) {
 // follow the pointer (blade tip at the pointer position)
 export function move(evt) {
   if (!saber) return;
-  saberX = evt.clientX;
-  saberY = evt.clientY;
+  [saberX, saberY] = viewportPoint(evt);
   if (saber.classList.contains("visible")) place();
 }
 

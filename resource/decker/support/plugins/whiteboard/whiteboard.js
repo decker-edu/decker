@@ -1721,7 +1721,11 @@ const Plugin = {
     createGUI();
     board.createLaserLayer(Reveal.getViewportElement());
     if (lightsaber) {
-      saber.init(Reveal.getViewportElement(), () => Reveal.getScale());
+      saber.init(
+        Reveal.getViewportElement(),
+        () => Reveal.getScale(),
+        board.laserPoint
+      );
     }
     createGridPattern();
     setupCallbacks();

@@ -1,7 +1,7 @@
 //
 // Based on zoom.js plugin of reveal.js
 // modified to correctly handle reveal's scaling
-//          to react on dblclick
+//          to react on triple-click or alt-click
 //          to remove (unused) panning code
 //
 
@@ -16,8 +16,17 @@
 // The current zoom level (scale)
 let zoomLevel = 1;
 
-// maximum allowed zoom factor
-let maxZoomLevel = 2;
+// maximum allowed zoom factor (config: zoom.max)
+let maxZoomLevel = 100;
+
+// triggers (config: zoom.trigger)
+const TRIGGERS = ["tripleClick", "altClick"];
+const DEFAULT_TRIGGER = "tripleClick";
+
+// Clicks on these elements edit or operate something: they never zoom.
+// The whiteboard's drawing layer only receives clicks while it is active.
+const NO_ZOOM =
+  "input, textarea, select, button, [contenteditable]:not([contenteditable='false']), svg.whiteboard";
 
 /**
  * Applies the CSS required to zoom in
@@ -51,49 +60,43 @@ function magnify(rect, scale) {
   zoomLevel = scale;
 }
 
+function isZoomed() {
+  return zoomLevel !== 1;
+}
+
 /**
- * Zooms in on an HTML element.
+ * Zooms in on an HTML element, or out if already zoomed in.
  *
  * @param element: HTML element to zoom in on
  */
 function zoomTo(element) {
   // Due to an implementation limitation we can't zoom in
   // to another element without zooming out first
-  if (zoomLevel !== 1) {
+  if (isZoomed()) {
     zoomOut();
-  } else {
-    // Space around the zoomed in element to leave on screen
-    const padding = 5;
-    const bounds = element.getBoundingClientRect();
-
-    // are slides zoomed up, and is this done using CSS zoom?
-    // then incorporate this zoom!
-    // const currentZoom = document.querySelector(".reveal .slides").style.zoom;
-    // const currentScale = currentZoom < 1 ? 1 : currentZoom;
-
-    // with current Chrome (>=129) zoom-value should not be taken into account below
-    const currentScale = 1.0;
-
-    const rect = {
-      x: Math.round(bounds.left * currentScale - padding),
-      y: Math.round(bounds.top * currentScale - padding),
-      width: Math.round(bounds.width * currentScale + padding * 2),
-      height: Math.round(bounds.height * currentScale + padding * 2),
-    };
-
-    const scale = Math.max(
-      Math.min(
-        window.innerWidth / rect.width,
-        window.innerHeight / rect.height,
-        maxZoomLevel
-      ),
-      1
-    );
-
-    if (scale > 1) {
-      magnify(rect, scale);
-    }
+    return;
   }
+
+  // Space around the zoomed in element to leave on screen
+  const padding = 5;
+  const bounds = element.getBoundingClientRect();
+  const rect = {
+    x: Math.round(bounds.left - padding),
+    y: Math.round(bounds.top - padding),
+    width: Math.round(bounds.width + padding * 2),
+    height: Math.round(bounds.height + padding * 2),
+  };
+
+  const scale = Math.max(
+    Math.min(
+      window.innerWidth / rect.width,
+      window.innerHeight / rect.height,
+      maxZoomLevel
+    ),
+    1
+  );
+
+  if (scale > 1) magnify(rect, scale);
 }
 
 // zoom out to normal scale
@@ -110,45 +113,52 @@ const Plugin = {
 
     // read config
     const config = Decker.meta.zoom;
-    const trigger = config?.trigger || "doubleClick";
+    let trigger = config?.trigger || DEFAULT_TRIGGER;
+    if (!TRIGGERS.includes(trigger)) {
+      console.warn(
+        `Zoom plugin: unsupported trigger "${trigger}", using "${DEFAULT_TRIGGER}" ` +
+          `(supported: ${TRIGGERS.join(", ")})`
+      );
+      trigger = DEFAULT_TRIGGER;
+    }
     maxZoomLevel = config?.max || 100;
 
-    const triggerZoom = (event) => {
-      // which element to zoom to
-      let element = event.target;
+    reveal.getSlidesElement().addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      const triggered =
+        trigger === "tripleClick" ? event.detail === 3 : event.altKey;
+      if (!triggered || event.target.closest(NO_ZOOM)) return;
 
-      // is it a part of an SVG (or MathJax formula)? then zoom to the SVG
-      const svg = element.closest("svg");
-      if (svg) element = svg;
-
-      zoomTo(element);
+      // zoom to the clicked element; for a part of an SVG (or MathJax
+      // formula) zoom to the whole SVG
+      zoomTo(event.target.closest("svg") || event.target);
 
       // stop default behavior (select line/paragraph)
       event.preventDefault();
       event.stopPropagation();
-      return false;
-    };
+    });
 
-    if (trigger == "tripleClick") {
-      reveal.getSlidesElement().addEventListener("mousedown", function (event) {
-        if (event.detail === 3) triggerZoom(event);
-      });
-    } else if (trigger == "altClick") {
-      reveal.getSlidesElement().addEventListener("mousedown", function (event) {
-        if (event.altKey) triggerZoom(event);
-      });
-    } else if (trigger == "doubleClick") {
-      reveal.getSlidesElement().addEventListener("dblclick", function (event) {
-        triggerZoom(event);
-      });
-    } else {
-      console.error("Zoom plugin: wrong options");
-    }
+    // ESC zooms out. Registered for the capture phase, i.e., before Reveal's
+    // key handling, such that it does not also toggle the overview.
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "Escape" && isZoomed()) {
+          zoomOut();
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      },
+      true
+    );
 
-    reveal.addEventListener("slidechanged", function () {
-      if (zoomLevel !== 1) {
-        zoomOut();
-      }
+    // the zoomed view was computed for the old window size
+    reveal.on("resize", () => {
+      if (isZoomed()) zoomOut();
+    });
+
+    reveal.on("slidechanged", () => {
+      if (isZoomed()) zoomOut();
     });
   },
 };
