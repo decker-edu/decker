@@ -21,6 +21,18 @@ const printMode = /print-pdf/i.test(window.location.search);
 let chartConfig;
 let pixelRatio = 1;
 
+// chart types, each selected by the class <type>-chart on a code block
+const TYPES = [
+  "bar",
+  "horizontalBar",
+  "stackedBar",
+  "line",
+  "radar",
+  "doughnut",
+  "pie",
+  "polarArea",
+];
+
 // color palette: when not defined in chart config, use deck palette
 // NOTE: colors have to be specified in hex form as #RRGGBB
 // NOTE: color plugin of Chart.js has to be turned off explicitly for
@@ -33,354 +45,278 @@ function getColorRGBA(i) {
   return palette[i % palette.length] + "99";
 }
 
-function parseJSON(str) {
-  let json;
+// parses a JSON config comment; reports errors with the chart's slide
+function parseJSON(str, canvas) {
   try {
-    json = JSON.parse(str);
+    return JSON.parse(str);
   } catch (e) {
-    let idx = Reveal.getIndices();
+    const idx = Reveal.getIndices(canvas.closest("section"));
     console.log("chart error on slide " + idx.h + "." + idx.v + ":\n" + e);
     console.log(str);
     return null;
   }
-  return json;
 }
 
 /*
- * Recursively merge properties of two objects
+ * Recursively merge properties of obj2 into obj1
  */
 function mergeRecursive(obj1, obj2) {
-  for (var p in obj2) {
-    try {
-      // Property in destination object set; update its value.
-      if (
-        obj1[p] !== null &&
-        typeof obj1[p] === "object" &&
-        typeof obj2[p] === "object"
-      ) {
-        obj1[p] = mergeRecursive(obj1[p], obj2[p]);
-      } else {
-        obj1[p] = obj2[p];
-      }
-    } catch (e) {
-      // Property in destination object not set; create it and set its value.
+  for (const p in obj2) {
+    if (
+      obj1[p] !== null &&
+      typeof obj1[p] === "object" &&
+      typeof obj2[p] === "object"
+    ) {
+      obj1[p] = mergeRecursive(obj1[p], obj2[p]);
+    } else {
       obj1[p] = obj2[p];
     }
   }
-
   return obj1;
+}
+
+// CSV value to number; empty cells become null (a gap in the chart)
+function parseValue(value) {
+  return value.trim() === "" ? null : Number(value);
 }
 
 function createChart(canvas, CSV, comments) {
   canvas.chart = null;
-  let ctx = canvas.getContext("2d");
-  let chartOptions = { responsive: true };
-  // let chartOptions = { responsive: false };
-  let chartData = { labels: null, datasets: [] };
-  if (comments !== null)
-    for (let j = 0; j < comments.length; j++) {
-      comments[j] = comments[j].replace(/<!--/, "");
-      comments[j] = comments[j].replace(/-->/, "");
-      let config = parseJSON(comments[j]);
-      if (config) {
-        if (config.data) {
-          mergeRecursive(chartData, config.data);
-        }
-        if (config.options) {
-          mergeRecursive(chartOptions, config.options);
-        }
-      }
-    }
+  const type = canvas.getAttribute("data-chart");
+  const chartOptions = { responsive: true };
+  const chartData = { labels: null, datasets: [] };
 
-  // MARIO: set title
-  if (canvas.hasAttribute("data-title")) {
-    chartOptions.plugins = {
-      title: {
-        display: true,
-        text: canvas.getAttribute("data-title"),
-      },
-    };
+  // config from <!-- {...} --> comments
+  for (const comment of comments) {
+    const config = parseJSON(
+      comment.replace(/^<!--/, "").replace(/-->$/, ""),
+      canvas
+    );
+    if (config?.data) mergeRecursive(chartData, config.data);
+    if (config?.options) mergeRecursive(chartOptions, config.options);
   }
 
-  // MARIO: set pixel ratio
-  chartOptions.devicePixelRatio = pixelRatio;
+  // title
+  if (canvas.hasAttribute("data-title")) {
+    mergeRecursive(chartOptions, {
+      plugins: {
+        title: { display: true, text: canvas.getAttribute("data-title") },
+      },
+    });
+  }
 
-  // MARIO: set width & height -> maintainAspectRatio=false
+  // width & height given -> fill the container
   if (canvas.parentElement.style.width && canvas.parentElement.style.height) {
     chartOptions.maintainAspectRatio = false;
   }
 
-  let lines = CSV.split("\n").filter(function (v) {
-    return v !== "";
-  });
+  const lines = CSV.split(/\r?\n/).filter((v) => v.trim() !== "");
 
   // if labels are not defined, get them from first line
   if (chartData.labels === null && lines.length > 0) {
-    chartData.labels = lines[0].split(",");
-
-    // MARIO: remove whitespace around labels
-    for (let i = 0; i < chartData.labels.length; i++)
-      chartData.labels[i] = chartData.labels[i].trim();
-
-    // MARIO: do NOT remove first element
-    // chartData.labels.shift();
-    lines.shift();
+    chartData.labels = lines.shift().split(",").map((l) => l.trim());
   }
 
-  // get data values
-  for (let j = 0; j < lines.length; j++) {
-    if (chartData.datasets.length <= j) chartData.datasets[j] = {};
-    chartData.datasets[j].data = lines[j].split(","); //.filter(function(v){return v!==''});
-    chartData.datasets[j].label = chartData.datasets[j].data[0];
-    chartData.datasets[j].data.shift();
-    for (let k = 0; k < chartData.datasets[j].data.length; k++) {
-      chartData.datasets[j].data[k] = Number(chartData.datasets[j].data[k]);
-    }
-  }
+  // get data values: each line is a dataset, its first entry the label
+  lines.forEach((line, j) => {
+    const values = line.split(",");
+    const dataset = (chartData.datasets[j] ??= {});
+    dataset.label = values.shift().trim();
+    dataset.data = values.map(parseValue);
+  });
 
-  // add chart options
-  let config = chartConfig[canvas.getAttribute("data-chart")];
+  // dataset options per chart type from the deck's chart config
+  const config = chartConfig[type];
   if (config) {
-    for (let j = 0; j < chartData.datasets.length; j++) {
-      for (let attrname in config) {
-        if (!chartData.datasets[j][attrname]) {
-          chartData.datasets[j][attrname] =
-            config[attrname][j % config[attrname].length];
-        }
+    chartData.datasets.forEach((dataset, j) => {
+      for (const attrname in config) {
+        if (!dataset[attrname])
+          dataset[attrname] = config[attrname][j % config[attrname].length];
       }
-    }
+    });
   }
 
-  // MARIO: assign colors (unless they are specified already
+  // assign colors (unless they are specified already)
   // and only if color-plugin of Chart.js is disabled
   if (palette) {
-    const type = canvas.getAttribute("data-chart");
-    for (let i = 0; i < chartData.datasets.length; i++) {
-      let dataset = chartData.datasets[i];
-      if (!dataset.backgroundColor && !dataset.borderColor) {
-        switch (type) {
-          // one color per dataset (solid border, solid fill)
-          case "bar":
-          case "stackedBar":
-          case "horizontalBar": {
-            dataset.borderColor = getColorRGB(i);
-            dataset.backgroundColor = getColorRGB(i);
-            break;
-          }
+    chartData.datasets.forEach((dataset, i) => {
+      if (dataset.backgroundColor || dataset.borderColor) return;
+      switch (type) {
+        // one color per dataset (solid border, solid fill)
+        case "bar":
+        case "stackedBar":
+        case "horizontalBar":
+          dataset.borderColor = getColorRGB(i);
+          dataset.backgroundColor = getColorRGB(i);
+          break;
 
-          // one color per dataset (solid border, semi-transparent fill)
-          case "line":
-          case "radar": {
-            dataset.borderColor = getColorRGB(i);
-            dataset.backgroundColor = getColorRGBA(i);
-            break;
-          }
+        // one color per dataset (solid border, semi-transparent fill)
+        case "line":
+        case "radar":
+          dataset.borderColor = getColorRGB(i);
+          dataset.backgroundColor = getColorRGBA(i);
+          break;
 
-          // many colors per dataset (no border, solid fill)
-          case "doughnut":
-          case "pie": {
-            let j = i;
-            dataset.backgroundColor = dataset.data.map(() => getColorRGB(j++));
-            break;
-          }
+        // many colors per dataset (no border, solid fill)
+        case "doughnut":
+        case "pie":
+          dataset.backgroundColor = dataset.data.map((_, k) =>
+            getColorRGB(i + k)
+          );
+          break;
 
-          // many colors per dataset (no border, semi-transparent fill)
-          case "polarArea": {
-            let j = i;
-            dataset.backgroundColor = dataset.data.map(() => getColorRGBA(j++));
-            break;
-          }
-        }
+        // many colors per dataset (no border, semi-transparent fill)
+        case "polarArea":
+          dataset.backgroundColor = dataset.data.map((_, k) =>
+            getColorRGBA(i + k)
+          );
+          break;
       }
-    }
+    });
   }
 
-  // non-filled chart?
-  if (canvas.hasAttribute("data-nofill")) {
-    for (let j = 0; j < chartData.datasets.length; j++) {
-      chartData.datasets[j].fill = false;
-    }
-  }
-  // filled chart?
-  if (canvas.hasAttribute("data-fill")) {
-    for (let j = 0; j < chartData.datasets.length; j++) {
-      chartData.datasets[j].fill = true;
-    }
-  }
+  // non-filled or filled chart?
+  if (canvas.hasAttribute("data-nofill"))
+    chartData.datasets.forEach((dataset) => (dataset.fill = false));
+  if (canvas.hasAttribute("data-fill"))
+    chartData.datasets.forEach((dataset) => (dataset.fill = true));
 
-  // horizontal bar charts?
-  if (canvas.getAttribute("data-chart") == "horizontalBar") {
-    canvas.setAttribute("data-chart", "bar");
+  // horizontal and stacked bar charts are bar charts with options
+  let chartType = type;
+  if (type === "horizontalBar") {
+    chartType = "bar";
     chartOptions.indexAxis = "y";
   }
-
-  // stacked bar charts?
-  if (canvas.getAttribute("data-chart") == "stackedBar") {
-    canvas.setAttribute("data-chart", "bar");
-    chartOptions.scales = { x: { stacked: true }, y: { stacked: true } };
+  if (type === "stackedBar") {
+    chartType = "bar";
+    mergeRecursive(chartOptions, {
+      scales: { x: { stacked: true }, y: { stacked: true } },
+    });
   }
 
-  // log-scale on y-axis? (note: log-log doesn't work, since entries are always equally spaced on x-axis)
+  // log-scale on the value axis (note: log-log doesn't work, since entries
+  // are always equally spaced on the index axis)
   if (canvas.hasAttribute("data-log")) {
-    chartOptions.scales = {
-      y: { type: "logarithmic" },
-    };
+    const valueAxis = chartOptions.indexAxis === "y" ? "x" : "y";
+    mergeRecursive(chartOptions, {
+      scales: { [valueAxis]: { type: "logarithmic" } },
+    });
   }
 
-  // inject pixel ratio (to be sure)
   chartOptions.devicePixelRatio = pixelRatio;
 
   // don't animate (to be sure)
   if (printMode) chartOptions.animation = false;
 
-  // DEBUG: output final data and options
-  // console.log(chartData);
-  // console.log(chartOptions);
-
-  canvas.chart = new Chart(ctx, {
-    type: canvas.getAttribute("data-chart"),
+  canvas.chart = new Chart(canvas.getContext("2d"), {
+    type: chartType,
     data: chartData,
     options: chartOptions,
   });
 }
 
-let initializeCharts = function () {
-  // MARIO: extract chart data from pre.code elements and convert to canvas
-  let types = [
-    "bar",
-    "horizontalBar",
-    "stackedBar",
-    "line",
-    "radar",
-    "doughnut",
-    "pie",
-    "polarArea",
-  ];
-  // let classes = types.map((s) => (s + "-chart").toLowerCase());
-  let classes = types.map((s) => s + "-chart");
-  let selectors = classes.map((s) => "pre." + s).join();
+// Replaces the chart code blocks (pre.<type>-chart) by canvas elements. The
+// chart definition is kept as text in canvas.chartSource.
+function convertCodeBlocks() {
+  const selectors = TYPES.map((type) => `pre.${type}-chart`).join();
 
-  let charts = document.querySelectorAll(selectors);
-  for (let i = 0; i < charts.length; i++) {
-    let pre = charts[i];
-    let fig = pre.parentElement;
+  for (const pre of document.querySelectorAll(selectors)) {
+    const fig = pre.parentElement;
 
-    // MARIO: create enclosing parent (for setting size)
-    let container = document.createElement("div");
+    // enclosing container (for setting size)
+    const container = document.createElement("div");
     container.classList.add("chart-container");
     container.style.position = "relative";
     container.style.margin = "auto";
 
-    // create canvas element
-    let canvas = document.createElement("canvas");
-
-    // determine chart type
-    let type;
-    for (let j = 0; j < classes.length; j++) {
-      if (pre.classList.contains(classes[j])) {
-        type = types[j];
-        break;
-      }
-    }
+    const canvas = document.createElement("canvas");
+    const type = TYPES.find((type) => pre.classList.contains(type + "-chart"));
     canvas.setAttribute("data-chart", type);
 
-    // MARIO: title
-    if (pre.hasAttribute("data-title")) {
+    if (pre.hasAttribute("data-title"))
       canvas.setAttribute("data-title", pre.getAttribute("data-title"));
-    }
 
-    // MARIO: width is defined on enclosing figure element
-    if (fig.style.width && fig.style.width != "auto") {
-      container.style.width = fig.style.width;
-    }
-    // MARIO: height is defined on pre element
-    if (pre.style.height && pre.style.height != "auto") {
+    // width is defined on the enclosing figure element, which already has
+    // that size: fill it
+    if (fig.style.width && fig.style.width !== "auto")
+      container.style.width = "100%";
+
+    // height is defined on pre element
+    if (pre.style.height && pre.style.height !== "auto")
       container.style.height = pre.style.height;
-    }
 
-    // MARIO: empty (no-fill) chart
-    if (pre.classList.contains("nofill")) {
-      canvas.setAttribute("data-nofill", true);
-    }
+    if (pre.classList.contains("nofill")) canvas.setAttribute("data-nofill", "");
+    if (pre.classList.contains("fill")) canvas.setAttribute("data-fill", "");
+    if (pre.classList.contains("log")) canvas.setAttribute("data-log", "");
 
-    // MARIO: filled chart
-    if (pre.classList.contains("fill")) {
-      canvas.setAttribute("data-fill", true);
-    }
+    // chart definition as text; the data as fallback content of the canvas
+    canvas.chartSource = pre.textContent;
+    canvas.textContent = pre.textContent.replace(/<!--[\s\S]*?-->/g, "");
 
-    // MARIO: log scale?
-    if (pre.classList.contains("log")) {
-      canvas.setAttribute("data-log", true);
-    }
-
-    // copy chart definition to canvas
-    let content = pre.firstChild.innerText; // don't use innerHTML, it's escaped
-    canvas.innerHTML = content;
-
-    // replace pre element by canvas element
-    let parent = pre.parentElement;
-    parent.insertBefore(container, pre);
+    pre.replaceWith(container);
     container.appendChild(canvas);
-    parent.removeChild(pre);
   }
+}
 
-  // Get all canvases
-  let canvases = document.querySelectorAll("canvas");
-  for (let i = 0; i < canvases.length; i++) {
-    // check if canvas has data-chart attribute
-    if (canvases[i].hasAttribute("data-chart")) {
-      let CSV = canvases[i].innerHTML.trim();
-      let comments = CSV.match(/<!--[\s\S]*?-->/g);
-      CSV = CSV.replace(/<!--[\s\S]*?-->/g, "").replace(/^\s*\n/gm, "");
-      if (!canvases[i].hasAttribute("data-chart-src")) {
-        createChart(canvases[i], CSV, comments);
-      } else {
-        let canvas = canvases[i];
-        let xhr = new XMLHttpRequest();
-        xhr.onload = function () {
-          if (xhr.readyState === 4) {
-            createChart(canvas, xhr.responseText, comments);
-          } else {
-            console.warn(
-              "Failed to get file " +
-                canvas.getAttribute("data-chart-src") +
-                ". ReadyState: " +
-                xhr.readyState +
-                ", Status: " +
-                xhr.status
-            );
-          }
-        };
+// Loads the CSV of a chart with data-chart-src; null on failure
+async function loadChartSource(canvas) {
+  const src = canvas.getAttribute("data-chart-src");
+  try {
+    const response = await fetch(src);
+    if (!response.ok) throw new Error(`HTTP status ${response.status}`);
+    return await response.text();
+  } catch (error) {
+    console.warn(`Failed to get chart data ${src}: ${error}`);
+    return null;
+  }
+}
 
-        xhr.open("GET", canvas.getAttribute("data-chart-src"), false);
-        try {
-          xhr.send();
-        } catch (error) {
-          console.warn(
-            "Failed to get file " +
-              canvas.getAttribute("data-chart-src") +
-              ". Make sure that the presentation and the file are served by a HTTP server and the file can be found there. " +
-              error
-          );
-        }
-      }
+// Creates the charts of all canvas[data-chart] elements. The definition comes
+// from canvas.chartSource (converted code blocks) or the canvas' HTML content
+// (canvas elements in the deck's HTML).
+async function initializeCharts() {
+  convertCodeBlocks();
+
+  const creations = [];
+  for (const canvas of document.querySelectorAll("canvas[data-chart]")) {
+    const source = (canvas.chartSource ?? canvas.innerHTML).trim();
+    const comments = source.match(/<!--[\s\S]*?-->/g) || [];
+    const CSV = source.replace(/<!--[\s\S]*?-->/g, "");
+
+    if (!canvas.hasAttribute("data-chart-src")) {
+      createChart(canvas, CSV, comments);
+    } else {
+      creations.push(
+        loadChartSource(canvas).then((csv) => {
+          if (csv !== null) createChart(canvas, csv, comments);
+        })
+      );
     }
   }
-};
+  await Promise.all(creations);
+}
+
+function allCharts() {
+  return [...document.querySelectorAll("canvas[data-chart]")]
+    .map((canvas) => canvas.chart)
+    .filter(Boolean);
+}
 
 function recreateChart(canvas) {
-  let config = canvas.chart.config;
+  const config = canvas.chart.config;
 
-  // MARIO: inject correct pixel ratio, since global setting will not be used on *recreation*
+  // inject correct pixel ratio, since global setting will not be used on *recreation*
   config.options.devicePixelRatio = pixelRatio;
 
   canvas.chart.destroy();
   canvas.chart = new Chart(canvas, config);
 }
 
-// MARIO: when Reveal's scale is >1, i.e., when it is enlarging the slides
+// When Reveal's scale is >1, i.e., when it is enlarging the slides
 // increase the pixelRatio for canvas elements to get crisper results.
+// Returns whether the ratio changed.
 function adjustPixelRatio() {
+  const previous = pixelRatio;
   if (printMode) pixelRatio = 2;
   else if (Reveal.getScale() > 1)
     pixelRatio = Math.max(window.devicePixelRatio, 2);
@@ -389,37 +325,48 @@ function adjustPixelRatio() {
   // set default pixel ratio. this one is used for *initially* creating
   // charts, *not* for recreateChart.
   Chart.defaults.devicePixelRatio = pixelRatio;
+  return pixelRatio !== previous;
 }
 
 const Plugin = {
   id: "charts",
-  init: (deck) => {
-    return new Promise((resolve) => {
-      Reveal = deck;
+  init: async (deck) => {
+    Reveal = deck;
 
-      chartConfig = Reveal.getConfig().chart || {};
-      let config = chartConfig["defaults"];
-      if (config) mergeRecursive(Chart.defaults, config);
+    chartConfig = Reveal.getConfig().chart || {};
+    if (chartConfig.defaults) mergeRecursive(Chart.defaults, chartConfig.defaults);
 
-      if (printMode) Chart.defaults.animation = false;
-      adjustPixelRatio();
-      initializeCharts();
+    if (printMode) Chart.defaults.animation = false;
+    adjustPixelRatio();
+    await initializeCharts();
 
-      Reveal.addEventListener("ready", function () {
-        Reveal.addEventListener("slidechanged", function () {
-          let canvases =
-            Reveal.getCurrentSlide().querySelectorAll("canvas[data-chart]");
-          for (let i = 0; i < canvases.length; i++) {
-            if (canvases[i].chart && canvases[i].chart.options.animation)
-              recreateChart(canvases[i]);
-          }
-        });
+    // The charts are created before the slides are laid out, i.e., with size
+    // 0. Chart.js resizes them asynchronously, which for PDF export is too
+    // late: resize them when the print layout is done (without animation
+    // they are redrawn immediately).
+    if (printMode) {
+      const resizeAll = () => allCharts().forEach((chart) => chart.resize());
+      Reveal.on("ready", resizeAll);
+      Reveal.on("pdf-ready", resizeAll);
+    }
 
-        Reveal.addEventListener("resize", adjustPixelRatio);
+    Reveal.on("ready", () => {
+      // replay the animation when a chart's slide is shown
+      Reveal.on("slidechanged", () => {
+        const canvases =
+          Reveal.getCurrentSlide().querySelectorAll("canvas[data-chart]");
+        for (const canvas of canvases) {
+          if (canvas.chart?.options.animation) recreateChart(canvas);
+        }
       });
 
-      if (printMode) setTimeout(resolve, 1000);
-      else resolve();
+      // a new pixel ratio applies to the existing charts, too
+      Reveal.on("resize", () => {
+        if (adjustPixelRatio())
+          document
+            .querySelectorAll("canvas[data-chart]")
+            .forEach((canvas) => canvas.chart && recreateChart(canvas));
+      });
     });
   },
 };
