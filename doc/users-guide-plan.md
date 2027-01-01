@@ -356,9 +356,9 @@ only the Pandoc command was run, with Pandoc 3.11, while the runner gets the ver
 Links to command headings now use Pandoc's anchors (`#decker-publish`), so they do not work
 when reading the file on GitHub.
 
-Checked in Chrome: a `.sage` cell in a `mario` deck, evaluated on `sagecell.sagemath.org`. In
-`tudo` the cell only loaded and was not evaluated. The languages `python`, `rr` and `octave`
-are from the code.
+Checked in Chrome: `.sage` cells in `mario` and `tudo` decks, evaluated on
+`sagecell.sagemath.org`; `python` and `rr` cells run in their own language. `octave` is from
+the code.
 
 **Removed from the guide, because it cannot be shown working:** ThebeLab. The library was
 removed in 2021 (`8fad3d69`), and no template of any pack loads

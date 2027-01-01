@@ -1,8 +1,12 @@
-// reference to Reveal object
-let Reveal;
+// localized labels
+const LABELS = {
+  en: { evaluate: "Evaluate", title: "Interactive demo with SageMath" },
+  de: { evaluate: "Auswerten", title: "Interaktive Demo mit SageMath" },
+};
+const l10n = LABELS[Decker.uiLanguage()] ?? LABELS.en;
 
 /*
- * Convert HTML code containing SAGE cells into a data-URL
+ * Convert HTML code containing SAGE cells into a blob URL
  * containing the whole SAGE page (HTML, CSS, JS)
  */
 function build_sage_url(html) {
@@ -43,26 +47,30 @@ function build_sage_url(html) {
     .sagecell .CodeMirror-scroll {
         max-height: 100em !important;
     }
+    /* code as plain text until SageMathCell replaces it by its editor */
+    div.compute:not(.sagecell) {
+        visibility: hidden;
+    }
     </style>
     <script src="https://sagecell.sagemath.org/static/embedded_sagecell.js"></script>
     <script>
     sagecell.makeSagecell({ inputLocation: 'div.compute.sage',
-                            evalButtonText: 'Evaluate',
+                            evalButtonText: '${l10n.evaluate}',
                             linked: true,
                             languages: ['sage', 'python', 'r', 'octave'],
                             hide: ['fullScreen'] });
     sagecell.makeSagecell({ inputLocation: 'div.compute.python',
-                            evalButtonText: 'Evaluate',
+                            evalButtonText: '${l10n.evaluate}',
                             linked: true,
                             languages: ['python', 'sage', 'r', 'octave'],
                             hide: ['fullScreen'] });
     sagecell.makeSagecell({ inputLocation: 'div.compute.rr',
-                            evalButtonText: 'Evaluate',
+                            evalButtonText: '${l10n.evaluate}',
                             linked: true,
                             languages: ['r', 'sage', 'python', 'octave'],
                             hide: ['fullScreen'] });
     sagecell.makeSagecell({ inputLocation: 'div.compute.octave',
-                            evalButtonText: 'Evaluate',
+                            evalButtonText: '${l10n.evaluate}',
                             linked: true,
                             languages: ['octave', 'sage', 'python', 'r'],
                             hide: ['fullScreen'] });
@@ -76,9 +84,11 @@ ${html}
 }
 
 /*
- * Change <pre><code> blocks intro <div><script> blocks, as expected
- * by SAGE. Has to be done before highlight.js processes the code!
- * Then move SAGE cells to an iframe using data-URLs.
+ * Change <pre><code> blocks into <div> blocks with the code as text, as
+ * expected by SageMathCell (which reads the div's text if it has no
+ * <script> child; unlike a <script>, the serialized text is escaped, such
+ * that code containing "</script>" does not break the page).
+ * Then move SAGE cells to an iframe using blob URLs.
  */
 function prepareSAGE() {
   for (let sageCell of document.querySelectorAll("div.sageCell")) {
@@ -88,31 +98,27 @@ function prepareSAGE() {
       e.classList.remove("math");
     }
 
-    // replace <pre> by <div>.compute
-    // replace <code> by <script>
+    // replace <pre><code> by <div>.compute with the code as text
+    // (textContent: the code itself, without highlighting markup)
     for (let code of sageCell.querySelectorAll("pre>code")) {
       let pre = code.parentElement;
 
-      let script = document.createElement("script");
-      script.innerHTML = code.innerText; // don't use code.innerHTML, it's escaped
-      script.type = "text/x-sage";
-
       let div = document.createElement("div");
-      div.classList = pre.classList;
+      div.className = pre.className;
       div.classList.add("compute");
-      div.appendChild(script);
+      div.textContent = code.textContent;
 
       pre.replaceWith(div);
     }
 
-    // construct data-url for whole SAGE page
+    // construct blob URL for whole SAGE page
     let url = build_sage_url(sageCell.innerHTML);
 
-    // construct iframe with data-url as data-src, such that
-    // it be lazy-loaded by Reveal
+    // construct iframe with the blob URL as data-src, such that
+    // it be lazy-loaded by Reveal (no sandbox: the blob URL has the deck's
+    // origin, and SageMathCell needs scripts, so it could not restrict anything)
     let iframe = document.createElement("iframe");
-    iframe.sandbox = "allow-scripts allow-same-origin";
-    iframe.title = "Interactive demo with SAGE";
+    iframe.title = l10n.title;
     iframe.setAttribute("data-src", url);
 
     // construct enclosing div.media and figure
@@ -135,13 +141,7 @@ function prepareSAGE() {
 
 const Plugin = {
   id: "sage",
-  init: (deck) => {
-    Reveal = deck;
-    return new Promise(function (resolve) {
-      prepareSAGE();
-      resolve();
-    });
-  },
+  init: () => prepareSAGE(),
 };
 
 export default Plugin;
