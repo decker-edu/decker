@@ -1,3 +1,5 @@
+import * as colorScheme from "../../js/color-scheme.js";
+
 // reference to Reveal object
 let Reveal;
 
@@ -290,19 +292,6 @@ function signalPdfReady() {
   document.dispatchEvent(new Event("decker-pdf-ready"));
 }
 
-// Corrects the color mode for pdf export by applying the correct classes to the document.
-function correctColorMode() {
-  if (sessionStorage.getItem("color-mode") == "dark") {
-    document.documentElement.classList.remove("light");
-    document.documentElement.classList.add("dark");
-    sessionStorage.setItem("color-mode", "dark");
-  } else {
-    document.documentElement.classList.remove("dark");
-    document.documentElement.classList.add("light");
-    sessionStorage.setItem("color-mode", "light");
-  }
-}
-
 // export the plugin
 const Plugin = {
   id: "print",
@@ -334,7 +323,7 @@ const Plugin = {
       await setupVideos();
       setupTitle();
       setupMargin();
-      correctColorMode();
+      colorScheme.updateHTML();
 
       // automatically press the print button when not in headless mode
       if (!navigator.webdriver && !Decker.isElectron()) {

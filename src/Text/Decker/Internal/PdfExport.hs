@@ -168,12 +168,12 @@ exportPdfWebsocketHandler style url targetID conn = do
     case connectionData of
         Just (sessionId, frameId) -> do
             let mId = 2
-            executionContexts <- setupChromeContext url sessionId mId conn -- three messages
+            executionContexts <- setupChromeContext url sessionId mId conn -- four messages
             putStrLn $ "[PDF-Export] [" ++ url ++ "] Chrome executionContexts detected!"
-            let mId = 5
+            let mId = 6
             nextExecContext <- navigateToSite frameId url sessionId mId conn -- one message
             putStrLn $ "[PDF-Export] [" ++ url ++ "] Chrome navigated to site!"
-            let mId = 6
+            let mId = 7
             nextMessageId <- waitForPdfReady (pdfReadyFunction style) (nextExecContext : executionContexts) sessionId mId conn
             putStrLn $ "[PDF-Export] [" ++ url ++ "] Side ready for pdf export!"
             result <- websocketRequestPdf (pdfPrintParams style) sessionId nextMessageId conn
@@ -245,7 +245,7 @@ decodeWebsocketResult obj = do
     return (WebsocketResult{mId = mId, result = result, sessionId = sessionId})
 
 -- Setup the browser context and returns a list of all executionContextIds and the corresponding frameIds
--- This makes 3 requests
+-- This makes 4 requests
 setupChromeContext :: String -> String -> Int -> WS.ClientApp [(Int, String)]
 setupChromeContext url sessionId mId conn = do
     -- Enable runtime event reporting
@@ -264,6 +264,12 @@ setupChromeContext url sessionId mId conn = do
     let pageReportingEnabled = AE.encode (object ["method" .= ("Page.enable" :: String), "id" .= (mId + 2), "sessionId" .= sessionId])
     WS.sendTextData conn pageReportingEnabled
     waitForMessage (messageResponse (mId + 2)) conn
+
+    -- Export in light mode, independent of the system's color scheme (headless
+    -- Chrome follows it). A fixed `colorscheme` in the deck's meta still wins.
+    let lightMode = AE.encode (object ["method" .= ("Emulation.setEmulatedMedia" :: String), "params" .= object ["features" .= [object ["name" .= ("prefers-color-scheme" :: String), "value" .= ("light" :: String)]]], "id" .= (mId + 3), "sessionId" .= sessionId])
+    WS.sendTextData conn lightMode
+    waitForMessage (messageResponse (mId + 3)) conn
 
     return executionContextMessage
 

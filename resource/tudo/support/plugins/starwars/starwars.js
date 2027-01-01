@@ -46,6 +46,8 @@
  *   # Episode X: Some Title {.starwars}
  */
 
+import * as colorScheme from "../../js/color-scheme.js";
+
 /*
  * Theme defaults. This module is evaluated when Decker imports its plugins,
  * i.e., after Decker.meta has been loaded and color-scheme.js has run, but
@@ -109,13 +111,12 @@ if (ENABLED) {
 }
 
 // dark mode, overriding `colorscheme` from decker.yaml and the user's color
-// mode; colorscheme "dark" also disables the color toggle in the menu and
-// keeps color-scheme.js on dark when the system preference changes. Nothing
+// mode; colorscheme "dark" also disables the color toggle and keeps
+// color-scheme.js on dark when the system preference changes. Nothing
 // is stored in sessionStorage, so other decks keep their color mode.
 if (ENABLED) {
   Decker.meta.colorscheme = "dark";
-  document.documentElement.classList.add("dark");
-  document.documentElement.classList.remove("light");
+  colorScheme.updateHTML();
 }
 
 // load the plugin's stylesheet (next to this file); resolves when loaded

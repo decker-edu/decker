@@ -6,60 +6,66 @@
  * @author Mario Botsch
  */
 
-// Determine current color preference and then set
-// either "light" or "dark" as class on <html> element.
-// A fixed color scheme (colorscheme: light / dark) wins, also when a plugin
-// sets it after initialization (e.g., the starwars plugin forces dark mode).
-function updateHTML() {
+// Fixed color scheme from meta data (colorscheme: light / dark), or null for
+// auto. Read on every call, since a plugin may fix it after initialization
+// (e.g., the starwars plugin forces dark mode and then calls updateHTML).
+function fixedMode() {
   const setting = window.Decker?.meta?.colorscheme;
-  const fixed = setting === "light" || setting === "dark" ? setting : null;
-  const system =
-    window.matchMedia &&
-    window.matchMedia("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  const storage = sessionStorage.getItem("color-mode");
-  const mode = fixed || storage || system;
-  if (mode === "dark") {
-    document.documentElement.classList.add("dark");
-    document.documentElement.classList.remove("light");
-  } else {
-    document.documentElement.classList.add("light");
-    document.documentElement.classList.remove("dark");
+  return setting === "light" || setting === "dark" ? setting : null;
+}
+
+function systemMode() {
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
+
+// sessionStorage may throw (e.g., in sandboxed iframes)
+function storedMode() {
+  try {
+    const mode = sessionStorage.getItem("color-mode");
+    return mode === "light" || mode === "dark" ? mode : null;
+  } catch {
+    return null;
   }
 }
 
+function storeMode(mode) {
+  try {
+    sessionStorage.setItem("color-mode", mode);
+  } catch {}
+}
+
+// Set "light" or "dark" as class on <html>, and the native color-scheme,
+// such that scrollbars, form controls, and dialogs follow as well.
+function applyMode(mode) {
+  const root = document.documentElement;
+  root.classList.toggle("dark", mode === "dark");
+  root.classList.toggle("light", mode !== "dark");
+  root.style.colorScheme = mode;
+}
+
+// Apply the current color mode: fixed setting > user's choice > system.
+export function updateHTML() {
+  applyMode(fixedMode() || storedMode() || systemMode());
+}
+
+// Toggle between light and dark mode, unless the color scheme is fixed.
 export function toggleColor() {
-  if (document.documentElement.classList.contains("dark")) {
-    document.documentElement.classList.remove("dark");
-    document.documentElement.classList.add("light");
-    sessionStorage.setItem("color-mode", "light");
-  } else {
-    document.documentElement.classList.remove("light");
-    document.documentElement.classList.add("dark");
-    sessionStorage.setItem("color-mode", "dark");
-  }
+  if (fixedMode()) return;
+  const mode = document.documentElement.classList.contains("dark")
+    ? "light"
+    : "dark";
+  storeMode(mode);
+  applyMode(mode);
 }
 
 // Set up color scheme handling.
 export function initialize() {
-  // get setting (light, dark, auto)
-  const setting = window.Decker?.meta?.colorscheme || "auto";
-  switch (setting) {
-    case "light":
-    case "dark":
-      document.documentElement.classList.add(setting);
-      break;
-
-    case "auto":
-    default:
-      if (window.matchMedia) {
-        const query = window.matchMedia("(prefers-color-scheme: dark)");
-        query.addEventListener("change", updateHTML);
-      }
-      updateHTML();
-      break;
-  }
+  window
+    .matchMedia?.("(prefers-color-scheme: dark)")
+    .addEventListener("change", updateHTML);
+  updateHTML();
 }
 
 // finally call initialize
