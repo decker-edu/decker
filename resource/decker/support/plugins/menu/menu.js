@@ -3,6 +3,8 @@
  * made by Greg Denehy but leaving out a lot of configuration options and adding
  * accessibility features. The menu is a native modal <dialog>, which makes the
  * rest of the page inert, keeps focus inside, closes on ESC and restores focus.
+ * Key events do not leave the open menu, such that neither Reveal nor other
+ * plugins act on them behind it.
  *
  * Other plugins use getSlideList(), getListItemByID(), updateCurrentSlideMark()
  * and addPluginButton(), which init() attaches to the plugin object once the
@@ -20,8 +22,10 @@ const LABELS = {
   en: {
     open_button_label: "Open Navigation Menu",
     home_button_label: "Go to Index Page",
-    search_button_label: "Toggle Searchbar",
+    search_button_label: "Search in Slides",
     print_pdf_label: "Print PDF",
+    print_button: "Export",
+    cancel_button: "Cancel",
     toggle_colors_label: "Toggle Color Mode",
     toggle_fullscreen_label: "Toggle Fullscreen Mode",
     close_label: "Close Navigation Menu",
@@ -33,8 +37,10 @@ const LABELS = {
   de: {
     open_button_label: "Navigationsmenü öffnen",
     home_button_label: "Zurück zur Materialübersicht",
-    search_button_label: "Suchleiste an-/ausschalten",
+    search_button_label: "In den Folien suchen",
     print_pdf_label: "Als PDF drucken",
+    print_button: "Exportieren",
+    cancel_button: "Abbrechen",
     toggle_colors_label: "Farbmodus umschalten",
     toggle_fullscreen_label: "Vollbildmodus an-/ausschalten",
     close_label: "Navigationsmenü schließen",
@@ -73,7 +79,6 @@ function toggleMenu() {
 function openMenu() {
   if (isOpen()) return;
   dialog.showModal();
-  reveal.configure({ keyboard: false });
   openButton.setAttribute("aria-expanded", "true");
   closeButton.setAttribute("tabindex", "0");
   closeButton.focus();
@@ -104,10 +109,16 @@ function onClose() {
     button.setAttribute("tabindex", "-1");
   }
   openButton.setAttribute("aria-expanded", "false");
-  // Do not enable keybinds again when we leave in handout mode
-  if (!document.documentElement.classList.contains("handout")) {
-    reveal.configure({ keyboard: true });
-  }
+}
+
+/**
+ * Keeps key events inside the open menu: Reveal's navigation and the
+ * shortcuts of other plugins must not act behind it. (Reveal's keyboard is
+ * not switched off via configure(), which would re-sync the whole deck.)
+ * Native ESC handling is a default action and still closes the dialog.
+ */
+function keepKeysInside(event) {
+  if (isOpen()) event.stopPropagation();
 }
 
 /**
@@ -139,23 +150,36 @@ function goToIndex() {
 }
 
 /**
- * Closes the menu and toggles the searchbar of the search plugin.
+ * Closes the menu and opens (or focuses) the searchbar of the search plugin.
  */
-function toggleSearchbar() {
+function openSearchbar() {
   closeMenu();
-  reveal.getPlugin("search")?.toggle();
+  reveal.getPlugin("search")?.open();
 }
 
 /**
- * Reopens the tab with ?print-pdf to allow PDF printing.
+ * Reopens the tab with ?print-pdf to allow PDF printing, after confirmation
+ * in Decker's dialog (the browser's confirm() as fallback).
  */
-function printPDF() {
-  if (confirm(l10n.print_confirmation)) {
+async function printPDF() {
+  closeMenu();
+  let confirmed;
+  if (window.showDialog) {
+    const note = document.createElement("p");
+    note.textContent = l10n.print_confirmation;
+    const choice = await window.showDialog(l10n.print_pdf_label, note, [
+      { text: l10n.print_button, value: "PRINT" },
+      { text: l10n.cancel_button, value: "CANCEL" }
+    ]);
+    confirmed = choice.submit === "PRINT";
+  } else {
+    confirmed = confirm(l10n.print_confirmation);
+  }
+  if (confirmed) {
     const url =
       location.protocol + "//" + location.host + location.pathname + "?print-pdf";
     window.open(url, "_self");
   }
-  closeMenu();
 }
 
 function toggleFullscreen() {
@@ -286,7 +310,10 @@ function createListItem(slide, h, v) {
 
   const link = document.createElement("a");
   link.className = "slide-link";
-  link.href = "#" + slide.id;
+  // slides without id: Reveal's index URL (#/h or #/h/v, zero-based)
+  link.href = slide.id
+    ? "#" + slide.id
+    : `#/${h}${v !== undefined ? "/" + v : ""}`;
   link.target = "_self";
   link.textContent = title;
   link.addEventListener("click", closeMenu);
@@ -358,6 +385,18 @@ function getListItemByID(slideid) {
 }
 
 /**
+ * The list item of a slide, by its id or, if it has none, by its indices.
+ */
+function getListItem(slide) {
+  if (!slide) return undefined;
+  if (slide.id) return getListItemByID(slide.id);
+  const { h, v } = reveal.getIndices(slide);
+  return [...slideList.querySelectorAll(`li[data-slide-h="${h}"]`)].find(
+    (li) => li.dataset.slideV === undefined || Number(li.dataset.slideV) === v
+  );
+}
+
+/**
  * Marks the given (or Reveal's current) slide as current in the list.
  */
 function updateCurrentSlideMark(slide) {
@@ -367,7 +406,7 @@ function updateCurrentSlideMark(slide) {
     link.setAttribute("tabindex", "-1");
   }
   slide ??= reveal.getCurrentSlide();
-  const link = getListItemByID(slide?.id)?.querySelector("a");
+  const link = getListItem(slide)?.querySelector("a");
   if (link) {
     link.setAttribute("aria-current", "page");
     link.setAttribute("tabindex", "0");
@@ -424,6 +463,8 @@ function createMenu() {
   dialog.setAttribute("aria-label", l10n.navigationmenu_label);
   dialog.addEventListener("close", onClose);
   dialog.addEventListener("click", onDialogClick);
+  dialog.addEventListener("keydown", keepKeysInside);
+  dialog.addEventListener("keypress", keepKeysInside);
 
   header = document.createElement("div");
   header.className = "menu-header";
@@ -447,7 +488,7 @@ function createMenu() {
     "decker-menu-search-button",
     "fas fa-search",
     l10n.search_button_label,
-    toggleSearchbar
+    openSearchbar
   );
   const colorButton = addMenuButton(
     "decker-menu-color-button",

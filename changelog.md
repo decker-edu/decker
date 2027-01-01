@@ -51,7 +51,7 @@
     - Speaker notes headers (`## Title {.notes}`) are now also recognized after a `. . .` pause and inside fenced divs, and a notes section ends at the next pause.
     - Videos and iframes on pages are loaded lazily in all resource packs, and iframes unload when scrolled out of view.
     - Interface labels follow the browser's language (`de-DE`, `de-AT`, … now get German labels) and no longer mix German and English within one deck.
-    - The navigation menu is a native modal dialog: the page behind it is inert, **Esc** closes it and focus returns to where it was. In the slide list, **Home**/**End** jump to the first/last slide.
+    - The navigation menu is a native modal dialog: the page behind it is inert, **Esc** closes it and focus returns to where it was. In the slide list, **Home**/**End** jump to the first/last slide. Opening or closing it no longer re-syncs the deck (slide backgrounds were rebuilt, a deck's own `keyboard` setting was lost), its search button opens the search bar instead of toggling it, and **Print PDF** asks in Decker's own dialog.
     - Videos with a start time (`start=`) no longer jump back to it when resumed after a pause; start times may have fractions or minutes (`1.5`, `1:30`).
     - Links to slides of the same deck (`#id`) open in the same tab instead of a new one.
     - "Continue on slide …?": **Space** no longer skips a slide, **Esc** closes the dialog, and it also closes when scrolling to another slide in handout mode.
