@@ -55,6 +55,10 @@ function initializeDecker(metaUrl) {
       return false;
     },
 
+    // Is the page served by the local development server?
+    // (it sends reload requests and stores uploaded files)
+    isLocalServer: () => LOCAL_HOSTS.includes(location.hostname),
+
     // Adds a reload inhibitor.
     addReloadInhibitor: (predicate) => {
       reloadInhibitors.push(predicate);
@@ -104,7 +108,7 @@ function initializeDecker(metaUrl) {
   // Finally, opens a web socket connection and listens to reload requests from the server.
   // If all of the registered inhibitors return true, the reload is performed.
   window.addEventListener("load", () => {
-    if (LOCAL_HOSTS.includes(location.hostname)) {
+    if (window.Decker.isLocalServer()) {
       const source = new EventSource("/reload");
       // Meta data booleans may arrive as strings.
       const banner = String(meta["compiling-banner"]) !== "false";

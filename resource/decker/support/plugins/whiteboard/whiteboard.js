@@ -113,6 +113,8 @@ function readConfig() {
 
   // reveal elements
   slides = document.querySelector(".reveal .slides");
+  // width of slides container, see fitScrollbar()
+  slides.style.setProperty("--whiteboard-slides-width", pageWidth + "px");
   board.setScale(Reveal.getScale());
 
   // autosave is on by default
@@ -352,11 +354,8 @@ function createGUI() {
   });
   // pen radius buttons
   for (let r = 2; r < 17; r += 2) {
-    const slideScale = Reveal.getScale();
-    const radius = r * slideScale + "px";
     let b = document.createElement("button");
     b.className = "fa-button whiteboard fas fa-circle";
-    b.style.fontSize = radius;
     b.onclick = (evt) => {
       selectPenRadius(r);
       evt.stopImmediatePropagation();
@@ -364,10 +363,19 @@ function createGUI() {
     b.dataset.radius = r;
     b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(r === penWidth));
-    b.title = l10n.pick_radius + ": " + radius;
-    b.setAttribute("aria-label", l10n.pick_radius + ": " + radius);
+    b.title = l10n.pick_radius + ": " + r;
+    b.setAttribute("aria-label", l10n.pick_radius + ": " + r);
     colorPicker.appendChild(b);
   }
+  updateRadiusButtons();
+}
+
+// pen width buttons show dots of the pen's size (scaled like the slide)
+function updateRadiusButtons() {
+  const slideScale = Reveal.getScale();
+  colorPicker.querySelectorAll("[data-radius]").forEach((b) => {
+    b.style.fontSize = b.dataset.radius * slideScale + "px";
+  });
 }
 
 /* Set slides to full height, such that they contain the full-height whiteboard.
@@ -559,6 +567,18 @@ function createEraserCursor() {
     "url(" + cursorCanvas.toDataURL() + ") " + radius + " " + radius + ", auto";
 }
 
+// cursor of the selected tool
+function toolCursor() {
+  switch (tool) {
+    case PEN:
+      return penCursor;
+    case ERASER:
+      return eraserCursor;
+    case LASER:
+      return laserCursor;
+  }
+}
+
 // select a cursor
 function selectCursor(cur) {
   currentCursor = cur;
@@ -687,6 +707,7 @@ function enableWhiteboard() {
 
   // show scrollbar
   slides.classList.add("whiteboard-active");
+  fitScrollbar();
 
   // show buttons, whiteboard button now closes the whiteboard
   buttons.classList.add("active");
@@ -705,6 +726,7 @@ function disableWhiteboard() {
 
   // hide scrollbar
   slides.classList.remove("whiteboard-active");
+  fitScrollbar();
 
   // hide buttons, whiteboard button now opens the whiteboard
   buttons.classList.remove("active");
@@ -826,6 +848,22 @@ function adjustWhiteboardHeight() {
   setWhiteboardHeight(height);
 }
 
+/*
+ * the scrollbar (slide with extra pages) must not narrow the slide:
+ * widen the slides container by its width, via a CSS variable used for
+ * .needScrollbar (Reveal's layout resets the inline width on slide changes);
+ * the scrollbar is styled, i.e., wider, while the whiteboard is active
+ */
+function fitScrollbar() {
+  const scrollbar = slides.classList.contains("needScrollbar")
+    ? slides.offsetWidth - slides.clientWidth
+    : 0;
+  slides.style.setProperty(
+    "--whiteboard-slides-width",
+    pageWidth + scrollbar + "px"
+  );
+}
+
 function setWhiteboardHeight(svgHeight) {
   const needScrollbar = svgHeight > pageHeight;
 
@@ -843,12 +881,8 @@ function setWhiteboardHeight(svgHeight) {
     slides.classList.remove("needScrollbar");
   }
 
-  // adjust with of slides container to accomodate scrollbar
-  let currentWidth = slides.clientWidth;
-  if (currentWidth != pageWidth) {
-    const width = 2 * pageWidth - currentWidth;
-    slides.style.width = width + "px";
-  }
+  // widen slides container by the scrollbar
+  fitScrollbar();
 
   // activate/deactivate pulsing border indicator
   if (needScrollbar) {
@@ -1119,7 +1153,27 @@ function annotationBlob() {
 }
 
 /*
- * save annotations to decker server
+ * save annotations to the browser's downloads folder
+ */
+function downloadAnnotations(blob, url) {
+  let a = document.createElement("a");
+  a.classList.add("whiteboard"); // otherwise a.click() is prevented/cancelled by global listener
+  document.body.appendChild(a);
+  try {
+    a.download = annotationFilename(url);
+    a.href = window.URL.createObjectURL(blob);
+    a.click();
+    const href = a.href;
+    setTimeout(() => window.URL.revokeObjectURL(href), 0);
+  } catch (error) {
+    console.error("whiteboard annotations could not be downloaded: " + error);
+  }
+  document.body.removeChild(a);
+}
+
+/*
+ * save annotations: upload to the decker server, and download them
+ * unless the local decker server stored them
  * (force: save even if there are no unsaved changes)
  */
 async function saveAnnotations(force = false) {
@@ -1136,47 +1190,35 @@ async function saveAnnotations(force = false) {
   saveFailed = false;
   needToSave(false);
 
-  // also save to downloads folder (just to be save(r))
-  let a = document.createElement("a");
-  a.classList.add("whiteboard"); // otherwise a.click() is prevented/cancelled by global listener
-  document.body.appendChild(a);
-  try {
-    a.download = annotationFilename(url);
-    a.href = window.URL.createObjectURL(blob);
-    a.click();
-    const href = a.href;
-    setTimeout(() => window.URL.revokeObjectURL(href), 0);
-  } catch (error) {
-    console.error("whiteboard annotations could not be downloaded: " + error);
-  }
-  document.body.removeChild(a);
+  // without the local decker server, download right away: when leaving
+  // the page, there is no time to wait for the upload to fail
+  const localServer = !!window.Decker?.isLocalServer?.();
+  if (!localServer) downloadAnnotations(blob, url);
 
-  // save to decker server
+  // upload to decker server
   // (keepalive lets the request survive page unload, but browsers reject
   // keepalive requests with bodies above 64 KiB, so use it only below that)
+  let error = null;
   try {
     const response = await fetch(url, {
       method: "PUT",
       body: blob,
       keepalive: blob.size < 64 * 1024
     });
-    if (response.ok) {
-      console.log("whiteboard annotations saved to deck directory");
-    } else {
-      saveFailed = true;
-      needToSave(true);
-      console.warn(
-        "whiteboard annotations could not be saved to decker: HTTP " +
-          response.status
-      );
-    }
-  } catch (error) {
-    saveFailed = true;
-    needToSave(true);
-    console.warn(
-      "whiteboard annotations could not be saved to decker: " + error
-    );
+    if (!response.ok) error = "HTTP " + response.status;
+  } catch (err) {
+    error = err;
   }
+
+  if (!error) {
+    console.log("whiteboard annotations saved to deck directory");
+    return;
+  }
+  saveFailed = true;
+  needToSave(true);
+  console.warn("whiteboard annotations could not be saved to decker: " + error);
+  // keep them in the downloads folder instead
+  if (localServer) downloadAnnotations(blob, url);
 }
 
 /*****************************************************************
@@ -1410,19 +1452,7 @@ function pointerup(evt) {
   if (evt.type == "pointerout") saber.hide();
 
   // select cursor based on tool (NOT pointerMode!)
-  switch (tool) {
-    case PEN:
-      selectCursor(penCursor);
-      break;
-
-    case LASER:
-      selectCursor(laserCursor);
-      break;
-
-    case ERASER:
-      selectCursor(eraserCursor);
-      break;
-  }
+  selectCursor(toolCursor());
 
   // re-activate cursor hiding
   triggerHideCursor();
@@ -1624,12 +1654,15 @@ function setupCallbacks() {
   Reveal.addEventListener("fragmentshown", fragmentChanged);
   Reveal.addEventListener("fragmenthidden", fragmentChanged);
 
-  // eraser cursor has to be updated on resize (i.e. scale change)
+  // pen and eraser cursors have to be updated on resize (i.e. scale change)
   Reveal.addEventListener("resize", () => {
     // hide pen dialog
     hideColorPicker();
-    // size of eraser cursor has to be adjusted
+    // size of pen and eraser cursors and of width buttons has to be adjusted
     createEraserCursor();
+    createPenCursor();
+    selectCursor(toolCursor());
+    updateRadiusButtons();
     // slide scale changes (laser stroke width)
     board.setScale(Reveal.getScale());
   });
@@ -1666,10 +1699,12 @@ function setupKeyBindings() {
       {
         keyCode: 49 + i,
         key: String.fromCharCode(49 + i),
-        description: l10n.keybinds.color + i
+        description: l10n.keybinds.color + (i + 1)
       },
       () => {
-        selectPenColor(penColors[i === 0 ? 0 : i + 8]);
+        // (ignored if there is no such color, see option colors)
+        const color = penColors[i === 0 ? 0 : i + 8];
+        if (color) selectPenColor(color);
       }
     );
   }

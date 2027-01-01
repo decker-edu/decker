@@ -34,6 +34,8 @@
     - Drawing modes: **Shift** draws straight lines and polygons (double-click closes), **Alt** draws closed, filled strokes. The eraser with **Alt** erases everything inside a lasso, also hits fills, and no longer skips thin strokes on fast swipes.
     - Laser strokes are no longer clipped at the slide border. `whiteboard.lasercolor` sets the laser color (default red); `whiteboard.lightsaber: true` replaces the laser cursor with a 3D lightsaber.
     - Annotations are only loaded and saved for decks; strokes drawn during an upload stay marked as unsaved.
+    - Saving no longer fills the downloads folder: with the local Decker server, annotations are downloaded only if the upload fails.
+    - The eraser no longer removes strokes hidden until a later fragment. Slides with extra pages keep their full width next to the scrollbar. Pen and eraser cursors follow window resizes. Keys `1` to `7` ignore colors missing from a custom `whiteboard.colors`.
 
 - Quizzes:
     - Quizzer: balanced grid of choice buttons with letter tabs, tinted answer colors, and solution popovers anchored at the quiz element. Assignment quizzes show their categories as drop zones; free-text answers show the reason of the entered answer.

@@ -14,7 +14,7 @@ Using this plugin, you can draw on your to add annotations, and you can append e
 - Quadratic splines with endpoint interpolation yield smooth pen strokes.
 - Support for multiple pen colors and stroke widths.
 - Annotations can be exported to PDF (see [reveal.js PDF export](https://github.com/hakimel/reveal.js/#pdf-export)). 
-- Automatic hiding of mouse cursor after 3 seconds.
+- Automatic hiding of mouse cursor after 1 second.
 - Automatic saving when leaving the presentation, or a warning about unsaved annotations.
 
 
@@ -59,7 +59,7 @@ We also have the following keyboard shortcuts:
 - Starting the eraser with `Alt` draws a closed outline instead, and erases all strokes that lie completely inside it.
 - `Delete` asks whether to delete the annotations on the current slide or on all slides.
 
-Saving puts `<deck>-annot.json` into your browser's download directory. With a Decker server, it also uploads the file next to the source of the deck, from where the next build copies it to `public/`. Without one, you have to copy the file there yourself.
+Saving uploads `<deck>-annot.json` to the Decker server, which puts it next to the source of the deck, from where the next build copies it to `public/`. Without the local Decker server (`decker --server`), or if the upload fails, the file goes to your browser's download directory instead, and you have to copy it there yourself.
 
 With automatic saving (option `autosave`, on by default), this happens when you leave the presentation, not on every change. Without it, the browser warns about unsaved annotations when you leave.
 
@@ -67,7 +67,7 @@ With automatic saving (option `autosave`, on by default), this happens when you 
 
 Set these below the meta data key `whiteboard`:
 
-- `colors`: the list of pen colors. The keys `1` to `7` expect the 16 default colors.
+- `colors`: the list of pen colors. Key `1` picks the first color, keys `2` to `7` the 10th to 15th; keys without such a color do nothing.
 - `autosave`: save when leaving the presentation, default is `true`.
 - `autotoggle`: turn on when a stylus hovers over the slide, default is `false`.
 - `lasercolor`: color of the laser pointer, its strokes and the lightsaber, any CSS color (also `var(...)`), default is `red`.

@@ -473,6 +473,13 @@ export function closePolygon() {
  * Eraser
  ******************************************************************/
 
+// strokes the eraser can hit: not those hidden until a later fragment
+function visibleStrokes() {
+  return Array.from(svg.querySelectorAll("path")).filter(
+    (stroke) => stroke.style.visibility !== "hidden"
+  );
+}
+
 // cached bounding box and length of a finished stroke
 function geometryOf(path) {
   let g = strokeGeometry.get(path);
@@ -530,7 +537,7 @@ export function erase(evt, eraserRadius) {
     const from = eraserPoint ?? point;
     eraserPoint = point;
 
-    svg.querySelectorAll("path").forEach((stroke) => {
+    visibleStrokes().forEach((stroke) => {
       if (isStrokeErased(stroke, from, point, eraserRadius)) {
         if (!eraserUndo) {
           pushUndoHistory("erase_stroke");
@@ -579,7 +586,7 @@ export function finishEraserLasso() {
   if (polygon.length < 3) return;
 
   let erased = false;
-  svg.querySelectorAll("path").forEach((stroke) => {
+  visibleStrokes().forEach((stroke) => {
     if (isStrokeInPolygon(stroke, polygon)) {
       if (!erased) {
         pushUndoHistory("erase_stroke");

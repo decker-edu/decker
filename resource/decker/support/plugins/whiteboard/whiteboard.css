@@ -21,8 +21,13 @@
 
 /* adjust Reveal slide container when we need a scrollbar */
 .reveal .slides.needScrollbar {
+  /* page width plus scrollbar, set by the plugin (Reveal resets the inline width) */
+  width: var(--whiteboard-slides-width) !important;
   overflow-x: hidden;
   overflow-y: auto;
+  /* reserve the scrollbar's space right away, such that the plugin can
+     measure it before the slide's content is laid out */
+  scrollbar-gutter: stable;
   box-sizing: border-box;
 
   /* enable scrolling */
