@@ -272,21 +272,31 @@ div.block[popup="center-down"] {
   }
 }
 
-div#continue-dialog {
-  display: flex;
-  justify-content: space-evenly;
-  align-items: center;
-  gap: 1em;
+/* "Continue on slide ...?" at the bottom (a non-modal dialog) */
+dialog#continue-dialog {
   position: fixed;
-  left: 50%;
-  bottom: 1em;
+  z-index: 50;
+  inset: auto auto 1em 50%;
   transform: translate(-50%, 0px);
+  margin: 0;
+  max-width: calc(100vw - 2em);
   padding: 1em;
+  color: inherit;
   background-color: var(--background-color);
   border: 2px solid var(--primary-color);
   border-radius: 0.5em;
   font-size: 1rem;
-  z-index: 50;
+
+  &[open] {
+    display: flex;
+    justify-content: space-evenly;
+    align-items: center;
+    gap: 1em;
+  }
+
+  & button {
+    font: inherit;
+  }
 }
 
 .reveal-viewport:not(.presenter-mode) .presenter-only {

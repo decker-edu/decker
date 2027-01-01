@@ -477,9 +477,10 @@ function setCurrentSlide(slide) {
   const menuPlugin = Reveal.getPlugin("decker-menu");
   if (menuPlugin) menuPlugin.updateCurrentSlideMark(centralSlide);
 
-  // Inform decker plugin: update last visited slide and progress percentage
+  // Inform decker plugin: update last visited slide and progress percentage,
+  // hide the "continue on slide ...?" dialog
   const deckerPlugin = Reveal.getPlugin("decker");
-  if (deckerPlugin) deckerPlugin.updateProgress(centralSlide);
+  if (deckerPlugin) deckerPlugin.slideChanged(centralSlide);
 
   // Inform feedback plugin: update list of questions
   const feedbackPlugin = Reveal.getPlugin("feedback");

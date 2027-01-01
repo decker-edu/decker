@@ -48,8 +48,24 @@
     - Speaker notes headers (`## Title {.notes}`) are now also recognized after a `. . .` pause and inside fenced divs, and a notes section ends at the next pause.
     - Videos and iframes on pages are loaded lazily in all resource packs, and iframes unload when scrolled out of view.
     - Interface labels follow the browser's language (`de-DE`, `de-AT`, … now get German labels) and no longer mix German and English within one deck.
-    - Navigation menu and feedback panel are native modal dialogs: the page behind them is inert, **Esc** closes them and focus returns to where it was. In the slide list, **Home**/**End** jump to the first/last slide.
-    - Feedback: editing or answering can be canceled, deleting questions and answers asks for confirmation, and failed requests show an error.
+    - The navigation menu is a native modal dialog: the page behind it is inert, **Esc** closes it and focus returns to where it was. In the slide list, **Home**/**End** jump to the first/last slide.
+    - Videos with a start time (`start=`) no longer jump back to it when resumed after a pause; start times may have fractions or minutes (`1.5`, `1:30`).
+    - Links to slides of the same deck (`#id`) open in the same tab instead of a new one.
+    - "Continue on slide …?": **Space** no longer skips a slide, **Esc** closes the dialog, and it also closes when scrolling to another slide in handout mode.
+    - `date: today` shows the local date instead of the UTC date.
+    - The image comparison slider follows the pointer also over captions and on scaled slides.
+    - Decks work with browser storage blocked; the last slide and progress are then not kept.
+    - Toggling presenter mode no longer fails in print mode or without the navigation menu.
+
+- Feedback:
+    - The feedback panel is a native modal dialog: the page behind it is inert, **Esc** closes it and focus returns to where it was.
+    - Editing or answering can be canceled; deleting questions and answers asks for confirmation; failed requests show an error, and a failed send keeps the text.
+    - Questions and answers are sanitized; answer links must be http(s).
+    - Admin login is a regular form (password managers, **Enter** submits); one button logs in and out.
+    - Screen-reader labels for the input, answer links and vote counts; non-admins see the answered state as a label instead of an inactive button.
+    - Slide menu badges update after marking questions answered or deleting answers.
+    - Fewer server requests; the handout loads all questions at once and updates them after changes.
+    - Fixed questions being stored under a different deck when the URL had a query (e.g. `?a11y`).
 
 - PDF export:
     - Pages can be exported to PDF (`*-page.pdf`, `decker page-pdf`).
