@@ -3,8 +3,12 @@ import * as colorScheme from "../../js/color-scheme.js";
 // reference to Reveal object
 let Reveal;
 
-/* this function is called inbetween just before Reveal's setupPDF.
- * We setup the minimum height of slide elements to Reveal's page height.
+// headless Chrome, e.g. the PDF exporter of `decker pdf`
+const headless =
+  /HeadlessChrome/.test(navigator.userAgent) || navigator.webdriver;
+
+/* Called on "ready", in all modes: for non-centered decks, set the height of
+ * all slides to Reveal's slide height.
  */
 function setHeight() {
   if (!Reveal.getConfig().center) {
@@ -29,8 +33,8 @@ function fixFooters() {
       console.error("No decker wrapper found.", slide);
       continue;
     }
-    const footers = slide.getElementsByClassName("footer");
-    for (const footer of footers) {
+    // static list: moving footers must not reorder it while iterating
+    for (const footer of slide.querySelectorAll(".footer")) {
       const parent = footer.parentElement;
       if (parent.nodeName === "P") {
         deckerWrapper.appendChild(footer);
@@ -91,97 +95,51 @@ function setupIframes() {
  * Show video frame at t=1s to avoid black frames at t=0s.
  */
 async function setupVideos() {
-  const headless =
-    /HeadlessChrome/.test(window.navigator.userAgent) || navigator.webdriver;
-  let numVideos = 0;
-  // TODO: IS THIS NEEDED ANYMORE?
-  const maxVideos = 99; // headless Chrome might stall for too many videos
-
-  // go through all slides
-  for (let slide of document.getElementsByTagName("section")) {
-    // do we have a background video?
-    if (slide.hasAttribute("data-background-video")) {
-      // avoid headless Chrome bug
-      if (headless && numVideos >= maxVideos) {
-        slide.removeAttribute("data-background-video");
-      } else {
-        // play video to 0.5s to get a poster frame
-        let src = slide.getAttribute("data-background-video");
-        if (!src.includes("#t=")) {
-          src = src + "#t=1.0";
-          slide.setAttribute("data-background-video", src);
-        }
-      }
-      numVideos++;
-    }
-
-    // do we have videos on this slide?
-    for (let video of slide.getElementsByTagName("video")) {
-      // play video to 0.5s to get a poster frame,
-      // but only if we don't have a poster already
-      if (video.hasAttribute("data-src") && !video.hasAttribute("poster")) {
-        // avoid headless Chrome bug
-        if (headless && numVideos >= maxVideos) {
-          video.src = "";
-          // video.style.border = "3px solid red";
-        } else {
-          await showPosterFrame(video);
-          // video.style.border = "3px solid lightgreen";
-        }
-      }
-      video.removeAttribute("data-src");
-      video.removeAttribute("controls");
-      video.removeAttribute("data-autoplay");
-      video.removeAttribute("autoplay");
-      numVideos++;
-    }
+  // background videos
+  for (const slide of document.querySelectorAll(
+    ".reveal section[data-background-video]"
+  )) {
+    const src = slide.getAttribute("data-background-video");
+    if (!src.includes("#t="))
+      slide.setAttribute("data-background-video", src + "#t=1.0");
   }
+
+  // videos on slides: load the frame at 1s, unless they have a poster
+  const posterFrames = [];
+  for (const video of document.querySelectorAll(".reveal section video")) {
+    if (video.hasAttribute("data-src") && !video.hasAttribute("poster"))
+      posterFrames.push(showPosterFrame(video));
+    video.removeAttribute("data-src");
+    video.removeAttribute("controls");
+    video.removeAttribute("data-autoplay");
+    video.removeAttribute("autoplay");
+  }
+  await Promise.all(posterFrames);
 }
 
+// Loads the video at t=1s. Resolves when the frame can be shown, on error, or
+// after 2s at the latest.
 function showPosterFrame(video) {
-  return new Promise((resolve, reject) => {
-    try {
-      let src = video.getAttribute("data-src");
-      if (!src.includes("#t=")) src = src + "#t=1.0";
-
-      // Check if the video is not already ready, than we can skip the rest.
-      if (video.readyState >= video.HAVE_FUTURE_DATA) {
-        resolve();
-        return;
-      }
-
-      // Wait for the video to render the thumbnail at 1.0 seconds by checking if it's ready to play
-      video.oncanplay = () => {
-        resolve();
-      };
-      video.src = src;
-
-      // If the video takes longer than two seconds to load, their might be an error in the video so we should skip it!
-      setTimeout(resolve, 2000);
-    } catch (err) {
-      reject(err);
-    }
+  return new Promise((resolve) => {
+    let src = video.getAttribute("data-src");
+    if (!src.includes("#t=")) src += "#t=1.0";
+    video.addEventListener("canplay", resolve, { once: true });
+    video.addEventListener("error", resolve, { once: true });
+    video.src = src;
+    setTimeout(resolve, 2000);
   });
 }
 
 // set title, such that the exported PDF has the same filename
 function setupTitle() {
-  const url = window.location.pathname;
-  const filename = url.substring(url.lastIndexOf("/") + 1);
-  const basename = filename.substring(0, url.lastIndexOf("."));
-  document.title = basename + "pdf";
+  const filename = window.location.pathname.split("/").pop();
+  document.title = filename.replace(/\.html$/, "") + ".pdf";
 }
 
-// copied from reveal.js
-function injectStyleSheet(value) {
-  var tag = document.createElement("style");
-  tag.type = "text/css";
-  if (tag.styleSheet) {
-    tag.styleSheet.cssText = value;
-  } else {
-    tag.appendChild(document.createTextNode(value));
-  }
-  document.getElementsByTagName("head")[0].appendChild(tag);
+function injectStyleSheet(css) {
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
 }
 
 // Reveal messes up the page margin when printing multi-page slides.
@@ -299,15 +257,14 @@ const Plugin = {
   init: async function (deck) {
     Reveal = deck;
 
-    Reveal.addEventListener("ready", fixFooters);
-    Reveal.addEventListener("ready", setHeight);
+    Reveal.on("ready", fixFooters);
+    Reveal.on("ready", setHeight);
     if (Reveal.getConfig().checkOverflow) {
-      Reveal.addEventListener("slidechanged", checkHeight);
+      Reveal.on("slidechanged", checkHeight);
     }
 
     /* are we exporting a PDF? */
-    var pdf = !!window.location.search.match(/print-pdf/gi);
-    if (pdf) {
+    if (/print-pdf/i.test(window.location.search)) {
       // Reveal fires "pdf-ready" and "ready" in either order. The final layout
       // is known only after both.
       const revealReady = new Promise((r) => Reveal.on("ready", r));
@@ -325,8 +282,9 @@ const Plugin = {
       setupMargin();
       colorScheme.updateHTML();
 
-      // automatically press the print button when not in headless mode
-      if (!navigator.webdriver && !Decker.isElectron()) {
+      // automatically open the print dialog, but not in headless Chrome (e.g.
+      // `decker pdf`, where it would collide with the exporter's printing)
+      if (!headless && !Decker.isElectron()) {
         document.addEventListener("decker-pdf-ready", function () {
           setTimeout(window.print, 2000);
         });
