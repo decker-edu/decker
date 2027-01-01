@@ -228,18 +228,31 @@ function fitOverfullSlides() {
     const oy = centered ? y0 + cr.height / 2 : y0;
 
     const s = Math.min(fitScale(x0, x1, ox, W), fitScale(y0, y1, oy, H));
-    if (s >= 0.999) continue;
+    const scale = s < 0.999;
 
-    content.style.transformOrigin = `${ox - x0}px ${oy - y0}px`;
-    content.style.transform = `scale(${s})`;
+    if (scale) {
+      content.style.transformOrigin = `${ox - x0}px ${oy - y0}px`;
+      content.style.transform = `scale(${s})`;
+      // Without clipping the wrapper, Chrome's PDF output lost parts of the
+      // scaled content (text below some point, whole chart canvases),
+      // although it fits on the page.
+      content.parentElement.style.overflow = "clip";
 
-    // Reveal may have allocated multiple pages for the overflowing content.
-    page.style.height = pageHeight + "px";
-    slide.style.top = Math.max((pageHeight - size.height) / 2, 0) + "px";
+      console.log(
+        `[PRINT] scaled overfull slide '${slide.id}' by ${s.toFixed(3)}`
+      );
+    }
 
-    console.log(
-      `[PRINT] scaled overfull slide '${slide.id}' by ${s.toFixed(3)}`
-    );
+    // Reveal allocates ceil(section.scrollHeight / page height) pages per
+    // slide. Besides overflowing content, a slide whose section ends only
+    // slightly below the page (while its content fits) also gets a second,
+    // blank page with just the slide number. Keep the slide on one page.
+    if (scale || page.offsetHeight > pageHeight) {
+      page.style.height = pageHeight + "px";
+      slide.style.top = Math.max((pageHeight - size.height) / 2, 0) + "px";
+      if (!scale)
+        console.log(`[PRINT] slide '${slide.id}' fits: reduced to one page`);
+    }
   }
 }
 
