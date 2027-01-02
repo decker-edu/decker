@@ -30,6 +30,8 @@ const LABELS = {
     send_comment_html: "Send<br>Message",
     send_error: "Your message could not be sent. Please try again.",
     action_error: "The action failed. Please try again.",
+    delete_button: "Delete",
+    cancel_button: "Cancel",
     interface: {
       open_label: "Open Feedback Menu",
       menu_title: "Questions",
@@ -73,6 +75,8 @@ const LABELS = {
     send_error:
       "Die Nachricht konnte nicht gesendet werden. Bitte erneut versuchen.",
     action_error: "Die Aktion ist fehlgeschlagen. Bitte erneut versuchen.",
+    delete_button: "Löschen",
+    cancel_button: "Abbrechen",
     interface: {
       open_label: "Fragemenü öffnen",
       menu_title: "Fragen",
@@ -287,7 +291,6 @@ function openMenu() {
   if (isOpen()) return;
   dialog.showModal();
   requestMenuContent();
-  reveal.configure({ keyboard: false });
   openButton.setAttribute("aria-expanded", "true");
   closeButton.focus();
 }
@@ -309,9 +312,15 @@ function onClose() {
   // close event is async: skip if the dialog was reopened in the meantime
   if (isOpen()) return;
   openButton.setAttribute("aria-expanded", "false");
-  if (!document.documentElement.classList.contains("handout")) {
-    reveal.configure({ keyboard: true });
-  }
+}
+
+/**
+ * Keeps key events inside the open menu, so that Reveal and other plugins
+ * (e.g. the handout's scrolling) do not react to them. Reveal is not
+ * reconfigured for that, which would rebuild its slide backgrounds.
+ */
+function keepKeysInside(event) {
+  if (isOpen()) event.stopPropagation();
 }
 
 /**
@@ -534,11 +543,25 @@ async function runAction(action, { refreshSlideMenu = true } = {}) {
 }
 
 /**
+ * Asks for confirmation of a deletion in Decker's dialog (the browser's
+ * confirm() as fallback).
+ * @returns A promise that resolves to true if confirmed
+ */
+async function confirmDelete(message) {
+  if (!window.showDialog) return confirm(message);
+  const choice = await window.showDialog(message, null, [
+    { text: l10n.delete_button, value: "DELETE" },
+    { text: l10n.cancel_button, value: "CANCEL" },
+  ]);
+  return choice.submit === "DELETE";
+}
+
+/**
  * Deletes the passed comment, after confirmation.
  * @param {*} comment
  */
-function deleteQuestion(comment) {
-  if (!confirm(l10n.question_container.confirm_delete)) return;
+async function deleteQuestion(comment) {
+  if (!(await confirmDelete(l10n.question_container.confirm_delete))) return;
   return runAction(async () => {
     const token = engine.token.admin || usertoken;
     await engine.api.deleteComment(comment.id, token);
@@ -553,8 +576,8 @@ function deleteQuestion(comment) {
  * failure.
  * @param {*} comment
  */
-function resetAnswers(comment) {
-  if (!confirm(l10n.question_container.confirm_reset)) return;
+async function resetAnswers(comment) {
+  if (!(await confirmDelete(l10n.question_container.confirm_reset))) return;
   return runAction(async () => {
     for (const answer of comment.answers) {
       await engine.api.deleteAnswer(answer.id, engine.token.admin);
@@ -566,8 +589,8 @@ function resetAnswers(comment) {
  * Deletes the passed answer, after confirmation.
  * @param {*} answer
  */
-function deleteAnswer(answer) {
-  if (!confirm(l10n.answer_container.confirm_delete)) return;
+async function deleteAnswer(answer) {
+  if (!(await confirmDelete(l10n.answer_container.confirm_delete))) return;
   return runAction(() =>
     engine.api.deleteAnswer(answer.id, engine.token.admin)
   );
@@ -1075,6 +1098,8 @@ function createMenu() {
   });
 
   feedbackList.addEventListener("keydown", onListKeydown);
+  dialog.addEventListener("keydown", keepKeysInside);
+  dialog.addEventListener("keypress", keepKeysInside);
 
   /* Trap focus inside Menu: wrap from the last element to the first */
 

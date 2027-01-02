@@ -76,12 +76,13 @@
 
 - Feedback:
     - The feedback panel is a native modal dialog: the page behind it is inert, **Esc** closes it and focus returns to where it was.
-    - Editing or answering can be canceled; deleting questions and answers asks for confirmation; failed requests show an error, and a failed send keeps the text.
+    - Editing or answering can be canceled; deleting questions and answers asks for confirmation in Decker's dialog; failed requests show an error, and a failed send keeps the text.
     - Questions and answers are sanitized; answer links must be http(s).
     - Admin login is a regular form (password managers, **Enter** submits); one button logs in and out.
     - Screen-reader labels for the input, answer links and vote counts; non-admins see the answered state as a label instead of an inactive button.
     - Slide menu badges update after marking questions answered or deleting answers.
     - Fewer server requests; the handout loads all questions at once and updates them after changes.
+    - Opening or closing the panel no longer re-syncs the deck (slide backgrounds were rebuilt, a deck's own `keyboard` setting was lost), and keys used in the panel no longer scroll the handout behind it.
     - Fixed questions being stored under a different deck when the URL had a query (e.g. `?a11y`).
 
 - PDF export:
