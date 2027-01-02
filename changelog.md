@@ -56,6 +56,9 @@
     - Math in Sage cells is rendered by Decker's MathJax, with the `math` settings and macros of the deck, instead of a MathJax loaded from a CDN. The Google Analytics script that SageMathCell inserts is blocked.
     - `r` selects R, besides `rr`. A code block in another language runs as Sage and is reported as `sage-unknown-language`.
 
+- GeoGebra:
+    - Upgrade the bundled GeoGebra apps to 5.4.940. Only the build that Decker uses is shipped, so the support files are about 50 MB smaller.
+
 - Slides and pages:
     - Layout areas (e.g. `{.left}`) declared more than once on a slide are now concatenated instead of only the first being used.
     - Speaker notes headers (`## Title {.notes}`) are now also recognized after a `. . .` pause and inside fenced divs, and a notes section ends at the next pause.
