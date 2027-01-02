@@ -802,6 +802,7 @@ them as diagnostics with a stable code:
 | `citation-without-bibliography` | `[@key]` is used without a configured `bibliography`.         |
 | `fragment-templates-disabled`   | A fragment template is invoked, but `experiments.fragment-templates` is off. |
 | `quest-unknown-field`           | A question file has a field the parser ignores (a typo).      |
+| `sage-unknown-language`         | A code block in a Sage cell has an unsupported language (see [Sage](#sage)). |
 | `setext-heading`                | Hint: a dash line directly below text makes it a heading (see [Slides](#slides)). |
 | `pandoc-*`                      | Any other pandoc warning, e.g. `pandoc-duplicate-note-reference`. |
 
@@ -3338,11 +3339,12 @@ Import the snippet in the block that proxies to codapi, before the
 
 ## Sage
 
-The packs [`mario`](#mario) and [`tudo`](#tudo) load a plugin that makes code blocks
-editable and runs them on the public [SageMathCell](https://sagecell.sagemath.org)
-server. So the browser needs a connection to that server during the presentation.
-A div with the class `sageCell` holds the code. The class of the code block selects
-the language: `sage`, `python`, `rr` (for R) or `octave`.
+A div with the class `sageCell` becomes an interactive cell that runs its code on the
+public [SageMathCell](https://sagecell.sagemath.org) server. So the browser needs a
+connection to that server during the presentation. The class of a code block selects
+the language: `sage` (also for a block without class), `python`, `r` (or `rr`) or
+`octave`. A block in any other language runs as Sage, and Decker reports
+`sage-unknown-language`.
 
 ```` markdown {.decker-example file="a-deck.md" project="sage"}
 ---
@@ -3352,21 +3354,37 @@ title: Sage cells
 # Evaluate this
 
 ::: {.sageCell width="100%" height="400px"}
+The answer is $6 \cdot 7$:
+
 ``` sage
 print(6*7)
+```
+
+``` python
+print("linked to the cell above")
 ```
 :::
 ````
 
-The pack is selected in `decker.yaml`:
+Each code block has an *Evaluate* button and a menu to change the language. The code
+blocks of one div share a session, and the text and math between them is shown as
+well, in the fonts of the slide. Math, in the text and in the results, is rendered with
+the `math` settings of the deck (see [Appearance](#appearance)). `width` and `height` set the size of the cell,
+the defaults are `100%` and `500px`. The cell is shown in an iframe, in decks (also in
+handout mode) and on pages of all resource packs. With the class `print`, the cell is
+also loaded when the deck is exported to PDF.
 
-``` yaml {.decker-example file="decker.yaml" project="sage"}
-resource-pack: exe:mario
+The code runs on the server that `sage.server` names, by default
+`https://sagecell.sagemath.org`. A university may run its own
+[SageMathCell](https://github.com/sagemath/sagecell) server, so that the browsers of
+the audience contact only that one:
+
+``` yaml
+sage:
+  server: https://sagecell.example.org
 ```
 
-The cell has an *Evaluate* button and a menu to change the language. `width` and
-`height` set the size of the cell, the defaults are `100%` and `500px`. With other
-packs, on pages and in handouts, the block stays a plain code block.
+If the server cannot be reached, the cell shows a message and the code as text.
 
 # During a presentation
 

@@ -32,6 +32,7 @@ import Text.Decker.Filter.Macro
 import Text.Decker.Filter.Paths
 import Text.Decker.Filter.Poll
 import Text.Decker.Filter.Quiz
+import Text.Decker.Filter.Sage (compileSageCells)
 import Text.Decker.Filter.Select (chattyContent, filterSelectedSlides)
 import Text.Decker.Filter.ShortLink
 import Text.Decker.Filter.Template (expandTemplateMacros)
@@ -65,6 +66,7 @@ readAndFilterMarkdownFile disp globalMeta docPath = do
     >>= runNewFilter disp examinerFilter docPath
     >>= runNewFilter disp expandTemplateMacros docPath
     >>= runNewFilter disp expandFragmentTemplates docPath
+    >>= runNewFilter disp compileSageCells docPath
     >>= deckerMediaFilter disp docPath
     >>= processPandoc (deckerPipeline disp) docBase disp
     >>= runDynamicFilters After docBase

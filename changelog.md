@@ -46,6 +46,16 @@
     - The new `result` attribute places the result of a live code block without growing the slide: `split`, `flip`, `overlay`, `float`, `reserve` (with `result-height`) or `below` (the old behavior). The default `auto` splits code boxes of six or more lines and flips smaller ones.
     - Fixed line breaks in results.
 
+- Sage cells:
+    - Sage cells (`.sageCell`) are compiled by Decker instead of a plugin of the `mario` and `tudo` packs, so they work with all resource packs, on pages and in handout mode.
+    - Code containing `<`, `&` or `</script>` is shown and run unchanged. Math in the text between the code blocks is rendered.
+    - The *Evaluate* button and the iframe title follow the deck's language (`lang`).
+    - Text and code in Sage cells use the fonts of the slide or page around them.
+    - `sage.server` selects the SageMathCell server, e.g. one run by the university (defaults to `https://sagecell.sagemath.org`).
+    - If the server cannot be reached, a cell shows its code as text below a message, instead of an empty box.
+    - Math in Sage cells is rendered by Decker's MathJax, with the `math` settings and macros of the deck, instead of a MathJax loaded from a CDN. The Google Analytics script that SageMathCell inserts is blocked.
+    - `r` selects R, besides `rr`. A code block in another language runs as Sage and is reported as `sage-unknown-language`.
+
 - Slides and pages:
     - Layout areas (e.g. `{.left}`) declared more than once on a slide are now concatenated instead of only the first being used.
     - Speaker notes headers (`## Title {.notes}`) are now also recognized after a `. . .` pause and inside fenced divs, and a notes section ends at the next pause.

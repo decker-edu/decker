@@ -88,6 +88,7 @@ targets of every source.
 | `citation-without-bibliography` | `[@key]` is used, but no `bibliography` is configured; the key is printed literally. |
 | `fragment-templates-disabled`   | `[§name](...)` or a `.name-` code block is used, but `experiments.fragment-templates` is off; it is not expanded. |
 | `quest-unknown-field`           | A question file has a field the parser ignores (usually a typo).          |
+| `sage-unknown-language`         | A code block in a `.sageCell` div is not in `sage`, `python`, `r` or `octave`; it runs as Sage. |
 | `setext-heading`                | *Hint only*: a dash line directly below text makes that text a level-2 heading instead of a slide break. Never fails a build. |
 | `pandoc-*`                      | Any other pandoc warning, e.g. `pandoc-duplicate-identifier`.              |
 
