@@ -1,68 +1,80 @@
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" class="dark">
   <head>
     <meta charset="utf-8" />
 
-    <title>reveal.js - Live Captioning</title>
-    <link rel="stylesheet" href="/support/vendor/fontawesome/css/all.css" />
-    <style>
+    <title>Decker - Live Captioning</title>
+    <!-- the deck's style sheets are inserted here (palette, fonts, buttons);
+         these are the fallbacks for a window without a deck -->
+    <link rel="stylesheet" href="../../vendor/fontawesome/css/all.css" />
+    <link rel="stylesheet" href="../../css/buttons.css" />
+    <style id="caption-style">
+      :root {
+        --caption-size: 4rem;
+        --icon-size: 1.5rem;
+      }
       html {
         width: 100%;
         height: 100%;
-        background: black;
-        color: white;
-        font-family: Tahoma, Verdana, Segoe, sans-serif;
         margin: 0;
         padding: 0;
+        background: var(--background-color, black);
+        color: var(--foreground-color, white);
+      }
+      :root.light {
+        background: var(--background-color, white);
+        color: var(--foreground-color, black);
       }
       body {
-        width: auto;
+        width: 100%;
         height: 100%;
-        font-size: 4rem;
         margin: 0;
         padding: 0;
+        font-family: var(--caption-font, sans-serif);
+        font-size: var(--caption-size);
+        line-height: 1.3;
+        background: inherit;
+        color: inherit;
       }
-      .fullscreen {
+      .toolbar {
         position: fixed;
         top: 1rem;
         right: 1rem;
-        border: none;
-        background: transparent;
-        font-size: 2rem;
-        color: white;
-      }
-      .fullscreen:hover {
-        color: gray;
-      }
-      .fullscreen:active {
-        color: lightskyblue;
+        display: flex;
+        gap: 0.25rem;
       }
       .indicator {
         position: fixed;
-        font-size: 2rem;
-        top: 1rem;
-        left: 1rem;
-        border: none;
-        background: transparent;
-        color: red;
+        top: 1.5rem;
+        left: 1.5rem;
+        font-size: var(--icon-size);
+        color: var(--redish, red);
       }
       .indicator.inactive {
-        color: gray;
+        color: var(--icon-inactive-color, gray);
       }
       .current {
-        color: cyan;
+        color: var(--icon-active-color, #4ba0e0);
       }
+      /* the top padding keeps the text clear of indicator and toolbar */
       .area {
-        width: calc(100% - 2rem);
-        height: calc(100% - 2rem);
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
         overflow: auto;
-        padding: 1rem;
+        padding: 5rem 1.5rem 1.5rem;
       }
     </style>
   </head>
   <body>
     <div class="area"></div>
-    <button class="fullscreen"><i class="fas fa-expand"></i></button>
-    <i class="indicator inactive fas fa-circle"></i>
+    <div class="toolbar">
+      <button class="fa-button fas fa-minus smaller"></button>
+      <button class="fa-button fas fa-plus larger"></button>
+      <button class="fa-button fas fa-sun theme"></button>
+      <button class="fa-button fas fa-expand fullscreen"></button>
+    </div>
+    <i class="indicator inactive fas fa-circle" aria-hidden="true"></i>
   </body>
   <script>
     (function () {
@@ -70,9 +82,129 @@
       let area = document.querySelector(".area");
       let fullscreen = document.querySelector(".fullscreen");
       let indicator = document.querySelector(".indicator");
+      let smaller = document.querySelector(".smaller");
+      let larger = document.querySelector(".larger");
+      let theme = document.querySelector(".theme");
+      const root = document.documentElement;
+
+      // the look of the deck that opened this window: its style sheets
+      // (palette, variables, fonts, buttons) and its text font
+      const deck = window.opener?.document;
+      if (deck) {
+        const own = document.getElementById("caption-style");
+        for (const sheet of deck.head.querySelectorAll(
+          'link[rel="stylesheet"], style'
+        )) {
+          const copy = sheet.cloneNode(true);
+          if (sheet.href) copy.href = sheet.href; // relative to the deck
+          own.before(copy);
+        }
+        const text = deck.querySelector(".reveal .slides") ?? deck.body;
+        root.style.setProperty(
+          "--caption-font",
+          window.opener.getComputedStyle(text).fontFamily
+        );
+      }
+
+      const labels = navigator.language.startsWith("de")
+        ? {
+            smaller: "Schrift verkleinern (-)",
+            larger: "Schrift vergrößern (+)",
+            light: "Helle Darstellung",
+            dark: "Dunkle Darstellung",
+            fullscreen: "Vollbild"
+          }
+        : {
+            smaller: "Smaller text (-)",
+            larger: "Larger text (+)",
+            light: "Light mode",
+            dark: "Dark mode",
+            fullscreen: "Fullscreen"
+          };
+
+      function label(button, text) {
+        button.title = text;
+        button.setAttribute("aria-label", text);
+      }
+      label(smaller, labels.smaller);
+      label(larger, labels.larger);
+      label(fullscreen, labels.fullscreen);
+
+      // settings survive reopening the window (if storage is available)
+      const storage = {
+        get(key) {
+          try {
+            return localStorage.getItem(key);
+          } catch {
+            return null;
+          }
+        },
+        set(key, value) {
+          try {
+            localStorage.setItem(key, value);
+          } catch {}
+        }
+      };
+
+      // text size in rem
+      const MIN_SIZE = 1.5;
+      const MAX_SIZE = 10;
+      const SIZE_STEP = 0.5;
+      let size = Number(storage.get("decker-captioning-size")) || 4;
+
+      function setDisabled(button, disabled) {
+        button.setAttribute("aria-disabled", disabled ? "true" : "false");
+      }
+
+      function setSize(value) {
+        size = Math.min(MAX_SIZE, Math.max(MIN_SIZE, value));
+        root.style.setProperty("--caption-size", `${size}rem`);
+        setDisabled(smaller, size <= MIN_SIZE);
+        setDisabled(larger, size >= MAX_SIZE);
+        storage.set("decker-captioning-size", size);
+        area.scrollTo(0, area.scrollHeight);
+      }
+
+      // the same classes as Decker's color scheme (color-scheme.js), so the
+      // deck's palette follows
+      function setLight(light) {
+        root.classList.toggle("dark", !light);
+        root.classList.toggle("light", light);
+        root.style.colorScheme = light ? "light" : "dark";
+        theme.classList.toggle("fa-sun", !light);
+        theme.classList.toggle("fa-moon", light);
+        label(theme, light ? labels.dark : labels.light);
+      }
+
+      const stored = storage.get("decker-captioning-theme");
+      setSize(size);
+      setLight(
+        stored
+          ? stored === "light"
+          : !!deck && !deck.documentElement.classList.contains("dark")
+      );
+
+      smaller.addEventListener("click", () => {
+        if (size > MIN_SIZE) setSize(size - SIZE_STEP);
+      });
+      larger.addEventListener("click", () => {
+        if (size < MAX_SIZE) setSize(size + SIZE_STEP);
+      });
+      theme.addEventListener("click", () => {
+        const light = !root.classList.contains("light");
+        setLight(light);
+        storage.set("decker-captioning-theme", light ? "light" : "dark");
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.key === "+" || event.key === "=") larger.click();
+        else if (event.key === "-") smaller.click();
+      });
 
       window.addEventListener("message", function (event) {
-        console.log(event);
+        // only from the deck that opened this window
+        if (event.source !== window.opener) return;
         let data = JSON.parse(event.data);
         if (data.type === "update") {
           if (!currentSpan) createSpan();
@@ -108,14 +240,10 @@
         }
       });
 
-      document.body.addEventListener("fullscreenchange", (event) => {
-        if (document.fullscreenElement) {
-          fullscreen.firstElementChild.classList.remove("fa-expand");
-          fullscreen.firstElementChild.classList.add("fa-compress");
-        } else {
-          fullscreen.firstElementChild.classList.remove("fa-compress");
-          fullscreen.firstElementChild.classList.add("fa-expand");
-        }
+      document.addEventListener("fullscreenchange", () => {
+        const on = !!document.fullscreenElement;
+        fullscreen.classList.toggle("fa-expand", !on);
+        fullscreen.classList.toggle("fa-compress", on);
       });
     })();
   </script>

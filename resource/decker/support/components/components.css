@@ -87,6 +87,12 @@
 .multi-dialog-fieldset {
   padding: 0.5rem;
   border: none;
+  /* a fieldset is at least as wide as its content by default */
+  min-inline-size: 0;
+}
+
+.multi-dialog-fieldset :is(img, canvas, svg, video) {
+  max-width: 100%;
 }
 
 /* centered, clear of the icon */

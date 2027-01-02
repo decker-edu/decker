@@ -121,7 +121,7 @@ function openDialog({ title, content, options, severity }) {
       if (event.key === "Enter") {
         // a focused button or link handles Enter itself, a text area inserts
         // a line break
-        if (target.closest("button, a[href], textarea")) return;
+        if (target.closest("button:not(:disabled), a[href], textarea")) return;
         event.preventDefault();
         finish(first);
       } else if (event.key === "Escape") {
