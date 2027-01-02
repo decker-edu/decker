@@ -1,222 +1,195 @@
-/* default: en */
-let localization = {
-  submit: "Submit",
-  deny: "Cancel",
+/*
+ * Modal dialogs with a title, optional content and a row of buttons:
+ *
+ *   const choice = await window.showWarningDialog(title, content, options);
+ *   if (choice.submit === "DELETE") ...
+ *
+ * - showInfoDialog, showErrorDialog: default option OK (value "OK")
+ * - showWarningDialog, showQuestionDialog: default options OK and Cancel
+ *   (values "SUBMIT" and "CANCEL")
+ * - The kind of dialog sets the border color and the icon.
+ * - content: an element (e.g. form fields) or null
+ * - options: [{ text, value }, ...], the first is the default action (focused
+ *   unless the content has a form field), the last the cancel action
+ * - The promise resolves to the values of form fields in the content, plus
+ *   `submit`: the value of the chosen button.
+ * - Enter activates the focused button or link; elsewhere (e.g. in an input
+ *   field) the first option. Escape, or closing the dialog by other means,
+ *   picks the last option.
+ *
+ * showDialog(title, content, options, severity) also offers the severities
+ * "alert" and "success"; showInformation and showChoice are deprecated.
+ *
+ * A plain <dialog>, not a customized built-in element (<dialog is=...>),
+ * which Safari does not support.
+ */
+
+const LABELS = {
+  en: { submit: "OK", deny: "Cancel" },
+  de: { submit: "OK", deny: "Abbrechen" },
 };
 
-class CustomDialog extends HTMLDialogElement {
-  constructor({ title, content, options, severity, callback }) {
-    super();
-    options = options
-      ? options
-      : [
-          { text: localization.submit, value: "SUBMIT" },
-          { text: localization.deny, value: "CANCEL" },
-        ];
-    if (options.length < 1) {
-      throw "Options need to have at least one entry.";
-    }
-    this.severity = severity ? severity : "default";
-    switch (this.severity) {
-      case "error":
-        this.classList.add("error");
-        break;
-      case "warning":
-        this.classList.add("warning");
-        break;
-      case "alert":
-        this.classList.add("alert");
-        break;
-      case "information":
-        this.classList.add("information");
-        break;
-    }
-    this.classList.add("multi-dialog-container");
-    this.role = "dialog";
+let dialogCount = 0;
 
-    /* I am creating the elements manually here as the fixed HTML I can use here only *
-     * consists of two lines of code, so using the template way seems fruitless here  */
-    this.form = document.createElement("form");
-    this.form.method = "dialog";
-    this.appendChild(this.form);
-
-    this.form.fieldset = document.createElement("fieldset");
-    this.form.fieldset.className = "multi-dialog-fieldset";
-    this.form.appendChild(this.form.fieldset);
-
-    this.form.fieldset.legend = document.createElement("legend");
-    this.form.fieldset.legend.id = Math.round(Date.now()).toString(36);
-    this.form.fieldset.legend.className = "multi-dialog-message";
-    this.form.fieldset.legend.innerText = title;
-    this.form.fieldset.setAttribute("role", "document");
-    this.form.fieldset.appendChild(this.form.fieldset.legend);
-
-    this.setAttribute("aria-labelledby", this.form.fieldset.legend.id);
-    this.setAttribute("tabindex", -1);
-
-    if (content) {
-      this.form.fieldset.appendChild(content);
-    }
-
-    this.form.fieldset.buttonArea = document.createElement("menu");
-    this.form.fieldset.buttonArea.className = "multi-dialog-buttons";
-    this.form.fieldset.appendChild(this.form.fieldset.buttonArea);
-    this.form.fieldset.buttons = [];
-    for (let option of options) {
-      let button = document.createElement("button");
-      button.type = "button";
-      button.title = option.text;
-      button.className = "multi-dialog-button";
-      button.innerText = option.text;
-      button.value = option.value;
-      this.form.fieldset.buttonArea.appendChild(button);
-      this.form.fieldset.buttons.push(button);
-      button.addEventListener("click", (event) =>
-        this.submit(button.value, callback)
-      );
-      button.addEventListener("click", (event) => this.close());
-    }
-    // Trap Focus - on Firefox the focus escapes into the window if we do not do this
-    this.addEventListener("keydown", (event) => {
-      // modal: keep keys (e.g. arrows) from reaching Reveal behind the dialog
-      event.stopPropagation();
-      if (event.key === "Enter") {
-        event.preventDefault();
-        event.stopPropagation();
-        this.confirm();
-      }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        this.cancel();
-      }
-      if (event.key === "Tab") {
-        event.preventDefault();
-        let len = this.focusable.length - 1;
-        let index = this.focusable.indexOf(event.target);
-        index = event.shiftKey ? index - 1 : index + 1;
-        if (index < 0) index = len;
-        if (index > len) index = 0;
-        this.focusable[index].focus();
-      }
-    });
-  }
-
-  submit(submitValue, callback) {
-    let object = this.collectFormData(new FormData(this.form));
-    object.submit = submitValue;
-    callback(object);
-  }
-
-  collectFormData(formData) {
-    const result = {};
-    formData.forEach((value, key) => {
-      if (!(key in result)) {
-        result[key] = value;
-        return;
-      }
-      if (!Array.isArray(result[key])) {
-        result[key] = [result[key]];
-      }
-      result[key].push(value);
-    });
-    return result;
-  }
-
-  confirm() {
-    this.form.fieldset.buttons[0].dispatchEvent(new Event("click"));
-  }
-
-  cancel() {
-    let last = this.form.fieldset.buttons.length - 1;
-    this.form.fieldset.buttons[last].dispatchEvent(new Event("click"));
-  }
-
-  close() {
-    super.close();
-    this.parentElement.removeChild(this);
-  }
-
-  get focusable() {
-    return [
-      ...this.querySelectorAll(
-        'button,[href],select,textarea,input:not([type="hidden"]),[tabindex]:not([tabindex="-1"])'
-      ),
-    ];
-  }
+function labels() {
+  return LABELS[window.Decker?.uiLanguage?.()] ?? LABELS.en;
 }
 
-window.customElements.define("multi-dialog-two", CustomDialog, {
-  extends: "dialog",
-});
-
-window.showDialog = (message, content, options, severity) => {
-  return new Promise((resolve, reject) => {
-    let callback = (value) => {
-      resolve(value);
-    };
-    let dialog = new CustomDialog({
-      title: message,
-      content: content,
-      options: options,
-      severity: severity,
-      callback: callback,
-    });
-
-    document.body.appendChild(dialog);
-    dialog.showModal();
-    dialog.focus();
+/**
+ * Collects the values of the form's fields, repeated names as arrays.
+ */
+function collectFormData(form) {
+  const result = {};
+  new FormData(form).forEach((value, key) => {
+    if (!(key in result)) {
+      result[key] = value;
+    } else if (Array.isArray(result[key])) {
+      result[key].push(value);
+    } else {
+      result[key] = [result[key], value];
+    }
   });
-};
+  return result;
+}
 
-window.showInformation = (message, content) => {
-  return new Promise((resolve, reject) => {
-    let callback = (value) => {
-      resolve(value);
-    };
-    let dialog = new CustomDialog({
-      title: message,
-      content: content,
-      options: [{ text: "OK", value: "confirmed" }],
-      severity: "information",
-      callback: callback,
-    });
-
-    document.body.appendChild(dialog);
-    dialog.showModal();
-    dialog.focus();
-  });
-};
-
-window.showChoice = (message, options, severity) => {
-  severity = severity ? severity : "information";
-  return new Promise((resolve, reject) => {
-    let callback = (value) => {
-      resolve(value);
-    };
-    let dialog = new CustomDialog({
-      title: message,
-      content: null,
-      options: options,
-      severity: severity,
-      callback: callback,
-    });
-
-    document.body.appendChild(dialog);
-    dialog.showModal();
-    dialog.focus();
-  });
-};
-
-(function () {
-  localization = {
-    submit: "OK",
-    deny: "Cancel",
-  };
-  if (Decker.uiLanguage() === "de") {
-    localization = {
-      submit: "OK",
-      deny: "Abbrechen",
-    };
+function openDialog({ title, content, options, severity }) {
+  const l10n = labels();
+  options ??= [
+    { text: l10n.submit, value: "SUBMIT" },
+    { text: l10n.deny, value: "CANCEL" },
+  ];
+  if (options.length < 1) {
+    return Promise.reject(new Error("A dialog needs at least one option."));
   }
-})();
+
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "multi-dialog-container";
+    // the severity class sets border color and icon (components.css)
+    if (severity) dialog.classList.add(severity);
+    dialog.tabIndex = -1;
+
+    const form = document.createElement("form");
+    form.method = "dialog";
+    dialog.append(form);
+
+    const fieldset = document.createElement("fieldset");
+    fieldset.className = "multi-dialog-fieldset";
+    form.append(fieldset);
+
+    const legend = document.createElement("legend");
+    legend.id = `multi-dialog-title-${++dialogCount}`;
+    legend.className = "multi-dialog-message";
+    legend.textContent = title;
+    fieldset.append(legend);
+    dialog.setAttribute("aria-labelledby", legend.id);
+
+    if (content) fieldset.append(content);
+
+    const buttonArea = document.createElement("div");
+    buttonArea.className = "multi-dialog-buttons";
+    fieldset.append(buttonArea);
+
+    // Resolves once, with the given option, and removes the dialog
+    let finished = false;
+    const finish = (value) => {
+      if (finished) return;
+      finished = true;
+      const result = collectFormData(form);
+      result.submit = value;
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      resolve(result);
+    };
+    const first = options[0].value;
+    const last = options[options.length - 1].value;
+
+    for (const option of options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "multi-dialog-button";
+      button.textContent = option.text;
+      button.value = option.value;
+      button.addEventListener("click", () => finish(option.value));
+      buttonArea.append(button);
+    }
+
+    dialog.addEventListener("keydown", (event) => {
+      // modal: keep keys (e.g. arrows) from reaching Reveal behind the dialog
+      event.stopPropagation();
+      const target = event.target;
+      if (event.key === "Enter") {
+        // a focused button or link handles Enter itself, a text area inserts
+        // a line break
+        if (target.closest("button, a[href], textarea")) return;
+        event.preventDefault();
+        finish(first);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        finish(last);
+      } else if (event.key === "Tab") {
+        // keep focus inside (Firefox lets it escape into the window)
+        const focusable = [
+          ...dialog.querySelectorAll(
+            'button, [href], select, textarea, input:not([type="hidden"]), [tabindex]:not([tabindex="-1"])'
+          ),
+        ];
+        if (focusable.length === 0) return;
+        event.preventDefault();
+        let index = focusable.indexOf(target);
+        index = event.shiftKey ? index - 1 : index + 1;
+        if (index < 0) index = focusable.length - 1;
+        if (index >= focusable.length) index = 0;
+        focusable[index].focus();
+      }
+    });
+
+    // closed by other means (e.g. a close request of the browser)
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      finish(last);
+    });
+    dialog.addEventListener("close", () => finish(last));
+
+    document.body.append(dialog);
+    dialog.showModal();
+    // focus the first form field of the content, otherwise the default button
+    const field = fieldset.querySelector(
+      'input:not([type="hidden"]), select, textarea'
+    );
+    (field || buttonArea.firstElementChild).focus();
+  });
+}
+
+const okOnly = () => [{ text: labels().submit, value: "OK" }];
+
+window.showInfoDialog = (title, content = null, options = null) =>
+  openDialog({
+    title,
+    content,
+    options: options ?? okOnly(),
+    severity: "information",
+  });
+
+window.showErrorDialog = (title, content = null, options = null) =>
+  openDialog({ title, content, options: options ?? okOnly(), severity: "error" });
+
+window.showWarningDialog = (title, content = null, options = null) =>
+  openDialog({ title, content, options, severity: "warning" });
+
+window.showQuestionDialog = (title, content = null, options = null) =>
+  openDialog({ title, content, options, severity: "question" });
+
+// general form, also for the severities "alert" and "success"
+window.showDialog = (title, content, options, severity) =>
+  openDialog({ title, content, options, severity });
+
+/** @deprecated use showInfoDialog */
+window.showInformation = (title, content) =>
+  window.showInfoDialog(title, content, [
+    { text: labels().submit, value: "confirmed" },
+  ]);
+
+/** @deprecated use showQuestionDialog, or showWarningDialog */
+window.showChoice = (title, options, severity = "question") =>
+  openDialog({ title, content: null, options, severity });

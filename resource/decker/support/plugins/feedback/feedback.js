@@ -548,8 +548,8 @@ async function runAction(action, { refreshSlideMenu = true } = {}) {
  * @returns A promise that resolves to true if confirmed
  */
 async function confirmDelete(message) {
-  if (!window.showDialog) return confirm(message);
-  const choice = await window.showDialog(message, null, [
+  if (!window.showWarningDialog) return confirm(message);
+  const choice = await window.showWarningDialog(message, null, [
     { text: l10n.delete_button, value: "DELETE" },
     { text: l10n.cancel_button, value: "CANCEL" },
   ]);

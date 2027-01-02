@@ -66,6 +66,7 @@
     - Links to slides of the same deck (`#id`) open in the same tab instead of a new one.
     - "Continue on slide …?": **Space** no longer skips a slide, **Esc** closes the dialog, and it also closes when scrolling to another slide in handout mode.
     - Handout mode: **H,H,H** leaves it again, **Space**/**Shift+Space** scroll by a page, and embedded content (iframes, videos) is only unloaded when it is more than half a screen away, so small scrolls no longer reset it. The current slide (URL, menu, progress, slide shown when leaving handout mode) follows scrolling instead of lagging one slide behind.
+    - Decker's dialogs (e.g. clearing the whiteboard, deleting questions, exporting a PDF) are plain `<dialog>` elements, so they also work in Safari. **Enter** activates the focused button instead of always the first one, and a dialog closed by the browser counts as canceled. The default button is focused when the dialog opens, and an icon shows whether it is an information, question, warning or error.
     - `date: today` shows the local date instead of the UTC date.
     - The image comparison slider follows the pointer also over captions and on scaled slides.
     - Decks work with browser storage blocked; the last slide and progress are then not kept.
@@ -112,6 +113,7 @@
 - Resource packs and theming:
     - `support/css/pack.css` is loaded after the Decker styles in all templates, as a hook for resource packs.
     - `--resource-base=URI` replaces the base resource pack, e.g. to test changes to it.
+    - Dialogs for plugins and resource packs: `showInfoDialog`, `showQuestionDialog`, `showWarningDialog` and `showErrorDialog(title, content, options)`. `showInformation` and `showChoice` are deprecated; `showDialog` remains for the `alert` and `success` severities. New CSS variable `--color-question`.
     - mono: palette-based colors, Noto Sans and JetBrains Mono fonts, exam questions on pages, Chatty in the style of the slides.
     - tudo: logos on the title page (German/English TU logo, logos can be links), styled dialogs, optional glass look for buttons, and a Star Wars theme (`starwars: true`).
 

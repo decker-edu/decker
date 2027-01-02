@@ -33,7 +33,8 @@
   --color-alert: var(--orangeish);
   --color-warn: var(--orangeish);
   --color-success: var(--greenish);
-  --color-info: var(--tealish);
+  --color-info: var(--blueish);
+  --color-question: var(--blueish);
 
   /* Semantic color defaults from the palette. There is no need to use the
      current palette. Colors can be set arbitrarily. */

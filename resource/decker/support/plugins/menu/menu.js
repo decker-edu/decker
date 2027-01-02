@@ -164,10 +164,10 @@ function openSearchbar() {
 async function printPDF() {
   closeMenu();
   let confirmed;
-  if (window.showDialog) {
+  if (window.showWarningDialog) {
     const note = document.createElement("p");
     note.textContent = l10n.print_confirmation;
-    const choice = await window.showDialog(l10n.print_pdf_label, note, [
+    const choice = await window.showWarningDialog(l10n.print_pdf_label, note, [
       { text: l10n.print_button, value: "PRINT" },
       { text: l10n.cancel_button, value: "CANCEL" }
     ]);

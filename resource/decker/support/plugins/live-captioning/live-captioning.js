@@ -103,10 +103,10 @@ class LiveCaptioning {
       { text: localization.accept, value: "ACCEPT" },
       { text: localization.abort, value: "ABORT" },
     ];
-    let choice = await window.showChoice(
+    let choice = await window.showWarningDialog(
       localization.caption_warning,
-      options,
-      "warning"
+      null,
+      options
     );
     if (choice.submit !== "ACCEPT") {
       return false;
@@ -217,7 +217,7 @@ class LiveCaptioning {
     container.style.flexDirection = "column";
     container.style.gap = "1rem";
     container.style.alignItems = "center";
-    let noop = await window.showInformation(
+    let noop = await window.showInfoDialog(
       localization.qrcode_message,
       container
     );
@@ -250,11 +250,10 @@ class LiveCaptioning {
       { text: localization.stop, value: "true" },
       { text: localization.abort, value: "false" },
     ];
-    return window.showDialog(
+    return window.showWarningDialog(
       localization.stop_title,
       container,
-      options,
-      "warning"
+      options
     );
   }
 

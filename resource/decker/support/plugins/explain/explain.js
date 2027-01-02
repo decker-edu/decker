@@ -639,11 +639,10 @@ async function startRecording() {
       messageList.appendChild(item);
     }
     messageElement.appendChild(messageList);
-    let choice = await window.showDialog(
+    let choice = await window.showWarningDialog(
       localization.replacement_title,
       messageElement,
-      options,
-      "warning"
+      options
     );
     if (choice.submit === "APPEND") {
       explainTimes = await fetchResourceJSON(explainTimesUrl);
@@ -1674,7 +1673,7 @@ function setupGreenScreen() {
 function toggleCamera() {
   if (uiState.in("RECORDER_READY", "RECORDER_PAUSED", "RECORDING")) {
     if (!cameraStream) {
-      window.showInformation(localization.no_camera_stream);
+      window.showInfoDialog(localization.no_camera_stream);
       return;
     }
     if (cameraPanel.classList.toggle("visible")) {

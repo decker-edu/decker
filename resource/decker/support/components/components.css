@@ -1,37 +1,60 @@
+/* a modal <dialog>: centered and on top by the browser; the severity class
+   sets the border color and the icon (a Font Awesome glyph) */
 .multi-dialog-container {
-  position: fixed;
-  z-index: 1024;
-  top: 50%;
-  left: 50%;
-  transform: translateX(-50%) translateY(-50%);
+  --dialog-color: var(--color-info);
   font-size: 1.2rem;
   color: var(--foreground-color);
-  border: 3px outset var(--color-info);
+  border: 3px outset var(--dialog-color);
   border-radius: 0.5em;
   padding: 0.5em;
   background: var(--shade1);
-  max-width: 50%;
-  margin: 0;
+  max-width: min(40rem, 90vw);
+  /* lift the dialog off the slide */
+  box-shadow: 0 0.5rem 2rem rgba(0, 0, 0, 0.6);
 }
 
 .multi-dialog-container.error {
-  border-color: var(--color-error);
+  --dialog-color: var(--color-error);
+  --dialog-icon: "\f057"; /* circle-xmark */
 }
 
 .multi-dialog-container.warning {
-  border-color: var(--color-warn);
+  --dialog-color: var(--color-warn);
+  --dialog-icon: "\f071"; /* triangle-exclamation */
 }
 
 .multi-dialog-container.alert {
-  border-color: var(--color-alert);
+  --dialog-color: var(--color-alert);
+  --dialog-icon: "\f06a"; /* circle-exclamation */
 }
 
 .multi-dialog-container.information {
-  border-color: var(--color-info);
+  --dialog-color: var(--color-info);
+  --dialog-icon: "\f05a"; /* circle-info */
+}
+
+.multi-dialog-container.question {
+  --dialog-color: var(--color-question, var(--color-info));
+  --dialog-icon: "\f059"; /* circle-question */
 }
 
 .multi-dialog-container.success {
-  border-color: var(--color-success);
+  --dialog-color: var(--color-success);
+  --dialog-icon: "\f058"; /* circle-check */
+}
+
+/* severity icon in the top left corner, hidden from screen readers (empty
+   alternative text); without --dialog-icon there is none */
+.multi-dialog-container::before {
+  content: var(--dialog-icon) / "";
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  font-family: "Font Awesome 7 Free";
+  font-weight: 900;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--dialog-color);
 }
 
 .multi-dialog-container::backdrop {
@@ -42,23 +65,23 @@
 .multi-dialog-buttons {
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   justify-content: space-around;
   margin-top: 1rem;
 }
 
 .multi-dialog-button {
   padding: 0.5rem;
-  border: none;
-  color: var(--background-color);
-  font-size: inherit;
+  font: inherit;
   border-radius: 0.25em;
-  border: 2px solid transparent;
-  background: var(--primary-color);
-  color: white;
+  border: 2px solid var(--shade4);
+  background: var(--shade2);
+  color: inherit;
 }
 
 .multi-dialog-button:hover {
-  border: 2px solid var(--shade4);
+  border-color: var(--shade6);
 }
 
 .multi-dialog-fieldset {
@@ -66,28 +89,29 @@
   border: none;
 }
 
+/* centered, clear of the icon */
 .multi-dialog-fieldset legend {
   margin: auto;
+  padding-inline: 2rem;
 }
 
-@keyframes ping {
-  0% {
-    background: var(--accent5-bbg);
-    outline-offset: 0.25rem;
-  }
-  10% {
+/* focus: outline with a short pulse; :focus, not :focus-visible, so the
+   initially focused button also shows it when the dialog was opened by mouse
+   (a mouse click on a button closes the dialog anyway) */
+.multi-dialog-button:focus {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 0.25rem;
+  animation: multi-dialog-pulse 0.6s ease-out;
+}
+
+@keyframes multi-dialog-pulse {
+  30% {
     outline-offset: 0.5rem;
   }
-  30% {
-    outline-offset: 0.25rem;
-  }
-  100% {
-    background: var(--accent5);
-  }
 }
 
-.multi-dialog-button:focus {
-  outline: 2px solid var(--focus-color) !important;
-  outline-offset: 0.25rem;
-  animation: ping 1s linear;
+@media (prefers-reduced-motion: reduce) {
+  .multi-dialog-button:focus {
+    animation: none;
+  }
 }

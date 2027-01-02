@@ -28,10 +28,10 @@ async function toggleCaptioning() {
       { text: localization.accept, value: "ACCEPT" }, // Object not yet defined
       { text: localization.abort, value: "ABORT" }, // Object not yet defined
     ];
-    let choice = await window.showChoice(
+    let choice = await window.showWarningDialog(
       localization.speech_warning,
-      options,
-      "warning"
+      null,
+      options
     );
     if (choice.submit !== "ACCEPT") {
       return;

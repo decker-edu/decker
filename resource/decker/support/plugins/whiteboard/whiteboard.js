@@ -918,15 +918,14 @@ async function openClearDialog() {
   note.textContent = l10n.clear_dialog.note;
 
   // Enter picks the first option, Escape the last one
-  const choice = await window.showDialog(
+  const choice = await window.showWarningDialog(
     l10n.clear_dialog.title,
     note,
     [
       { text: l10n.clear_dialog.slide, value: "SLIDE" },
       { text: l10n.clear_dialog.all, value: "ALL" },
       { text: l10n.clear_dialog.cancel, value: "CANCEL" }
-    ],
-    "warning"
+    ]
   );
   if (choice.submit === "SLIDE") clearSlide();
   else if (choice.submit === "ALL") clearAllSlides();
