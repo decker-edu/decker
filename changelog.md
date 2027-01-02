@@ -127,6 +127,7 @@
     - Fixed streaming and rendering of responses; output is sanitized.
 
 - Recordings (explain plugin):
+    - Upgrade video.js to 8.24.1.
     - Uploads of large recordings no longer slow down quadratically, and a failed conversion no longer loses the recording.
     - `decker crunch` no longer joins recordings of decks that share a name prefix.
     - Microphone, camera and desktop audio are released after recording; slide changes are ignored while a recording is paused.
