@@ -1,6 +1,6 @@
 export default setup;
 export { getChattyIdentity, getLocalizedText, renderIcon, setButtonIcon };
-import "./marked.min.js";
+import { marked } from "../vendor/marked.esm.js";
 import "../vendor/purify.min.js"; // provides global DOMPurify
 
 // config

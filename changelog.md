@@ -119,6 +119,8 @@
     - In lecture mode (`-l`), the values below `publish.lecture-mode` override other meta values, e.g. to disable Chatty in lecture mode.
 
 - Chatty:
+    - Upgrade marked, which renders the answers, to 18.4.5.
+    - Upgrade DOMPurify to 3.5.3. It sanitizes Chatty's answers and the questions and answers of the feedback plugin and handouts.
     - Launcher, bot and user avatars, display names and help texts can be configured below `chatty.identity`.
     - `chatty.scale-font` scales the dialog with page and slides.
     - Sources of rendered diagrams and included code are now part of the vector store; content with class `comment` is left out.
