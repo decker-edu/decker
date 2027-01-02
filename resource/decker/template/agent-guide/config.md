@@ -99,14 +99,16 @@ and the `meta-data` files of the front matter.
 ## Plugins and features
 
 `decker-plugins` switches `zoom`, `jingles`, `quiz`, `quiz-wue`, `feedback`, `notes`,
-`chatty` and `quizzer`. `page-features` switches `codapi` and `math-module` for pages
+`examiner`, `chatty`, `quizzer`, `live-captions` and `starwars`. `page-features` switches `codapi` and `math-module` for pages
 and index pages. Check `config.deckerPlugins` and `config.pageFeatures` in `decker info
 --json` before you use such a feature.
 
-- `quiz-wue` is what makes quizzes work. `quiz` has no effect.
+- `quiz-wue` is what makes quizzes work. `quiz` is the old implementation (checkbox
+  lists on slides with class `quiz`), off by default and on in `tudo`.
 - `mono` has other defaults. It turns `quiz-wue` off, among others, so its quizzes do
   not react until you set `decker-plugins.quiz-wue: true`.
-- Only the base pack and `mono` read these keys. `mario`, `tudo`, `nwburg` and `wburg`
+- The deck templates of the base pack, `mono` and `tudo` read `decker-plugins`, and
+  only the base pack and `mono` read `page-features`. `mario`, `nwburg` and `wburg`
   load a fixed list of plugins, although `decker info --json` still reports the keys.
 - `chatty.scale-font: true` gives the Chatty dialog the font size of the page, and in
   decks scales it with the slides. `css-variables: {chatty-font-factor: 0.75}` sets

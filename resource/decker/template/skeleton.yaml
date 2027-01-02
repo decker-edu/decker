@@ -81,7 +81,8 @@ explain:
 
 # Configures server to sync to
 
-# live-captions: true | false 
+# decker-plugins:
+#   live-captions: true | false
 # caption-server: 'https://decker.cs.tu-dortmund.de/captions' # This is the only server running this right now
 # speech-recognition-language: language code (e.g. 'de-DE' | 'en-GB'), 'Deutsch', 'German', 'Englisch', 'English', 'deu' or 'eng'
 

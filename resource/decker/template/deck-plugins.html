@@ -23,7 +23,9 @@ $if(decker-plugins.quiz-wue)$
   import quizWuePlugin from './$decker-support-dir$/plugins/quiz-wue/quiz-wue.js';
 $endif$
   import explainPlugin from './$decker-support-dir$/plugins/explain/explain.js';
+$if(decker-plugins.examiner)$
   import examinerPlugin from "./$decker-support-dir$/plugins/examiner/examiner.js";
+$endif$
   import chartsPlugin from './$decker-support-dir$/plugins/charts/charts.js';
   import menuPlugin from './$decker-support-dir$/plugins/menu/menu.js';
 $if(decker-plugins.feedback)$
@@ -35,8 +37,11 @@ $endif$
 $if(decker-plugins.notes)$
   import notesPlugin from './$decker-support-dir$/vendor/reveal/plugin/notes/notes.esm.js';
 $endif$
-$if(live-captions)$
+$if(decker-plugins.live-captions)$
   import captionPlugin from './$decker-support-dir$/plugins/live-captioning/live-captioning.js';
+$endif$
+$if(decker-plugins.starwars)$
+  import starwarsPlugin from './$decker-support-dir$/plugins/starwars/starwars.js';
 $endif$
   $for(reveal-plugins)$
     import $it.name$ from './$it.url$';
@@ -85,11 +90,16 @@ $endif$
 $if(decker-plugins.jingles)$
        jinglesPlugin,
 $endif$
+$if(decker-plugins.quiz)$
+       quizPlugin,
+$endif$
 $if(decker-plugins.quiz-wue)$
        quizWuePlugin,
 $endif$
        explainPlugin,
+$if(decker-plugins.examiner)$
        examinerPlugin,
+$endif$
        menuPlugin,
 $if(decker-plugins.feedback)$
        feedbackPlugin,
@@ -100,8 +110,11 @@ $endif$
 $if(decker-plugins.notes)$
        notesPlugin,
 $endif$
-$if(live-captions)$
+$if(decker-plugins.live-captions)$
        captionPlugin,
+$endif$
+$if(decker-plugins.starwars)$
+       starwarsPlugin,
 $endif$
 $if(decker-plugins.chatty)$
        chattyPlugin,

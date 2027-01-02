@@ -26,12 +26,15 @@ compiling-banner: true
 decker-plugins:
   zoom: true
   jingles: true
-  quiz: true
+  quiz: false
   quiz-wue: true
   feedback: true
   notes: true
+  examiner: true
   chatty: false
   quizzer: false
+  live-captions: false
+  starwars: false
 
 # Optional features of the page and index templates.
 page-features:

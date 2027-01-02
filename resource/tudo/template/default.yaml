@@ -18,6 +18,19 @@
 
 includeTULogo: true
 
+# Built-in plugins loaded by `deck-plugins.html` (see Decker's default.yaml).
+decker-plugins:
+  chatty: true
+  examiner: false
+  feedback: true
+  jingles: true
+  live-captions: true
+  notes: true
+  quiz: true
+  quiz-wue: true
+  quizzer: true
+  zoom: true
+
 reveal:
   scrollActivationWidth: null
   backgroundTransition: "none"
@@ -71,8 +84,7 @@ chart:
       colors:
         enabled: false
 
-# live captions through WebSpeech API
-live-captions: true
+# live captions through WebSpeech API (switched on in `decker-plugins`)
 caption-server: https://decker.cs.tu-dortmund.de/captions
 speech-recognition-language: de-DE
 

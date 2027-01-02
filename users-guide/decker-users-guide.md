@@ -1098,10 +1098,10 @@ Decker's test suite only builds the examples of its own guide and bundled packs.
 | `nwburg` | 1244 × 700  | its own        | University of Würzburg: Roboto, banner on the title slide |
 | `wburg`  | 1280 × 720  | its own        | Older version of `nwburg`. **Handouts cannot be built** |
 
-`decker-plugins` and `page-features` are only read by the templates of `decker`, so
-they work with `decker` and `mono`. The deck templates of the other packs load a
-fixed list of plugins, and these keys have no effect there, although `decker info
---json` still reports them.
+`decker-plugins` is read by the deck templates of `decker`, so it works with
+`decker`, `mono` and `tudo`. `page-features` works with `decker` and `mono`. The deck
+templates of the other packs load a fixed list of plugins, and these keys have no
+effect there, although `decker info --json` still reports them.
 
 ### mono
 
@@ -1163,6 +1163,8 @@ overview, and the transition is `none`.
 
 - **Title slide:** `includeTULogo` (defaults to `true`) shows the logo of the
   university, and `showDeckerLink` is on.
+- **Plugins:** all of [`decker-plugins`](#plugins-and-page-features) are on, except
+  `examiner` and `starwars`.
 - **Live features:** [live captions](#live-captions) are on, with `caption-server` and
   `speech-recognition-language` set, and `quizzer.url` points to `quiz.jetzt`.
 - **Recording:** `explain` sets the sizes of the recording and of the camera.
@@ -1748,23 +1750,25 @@ An image, as used by `logo`, `teaser` and `logos`, is a path or a map with the k
 
 `decker-plugins`
 :   Switches the optional deck plugins on and off, with the templates of the base
-    pack and `mono`. Other [bundled packs](#bundled-packs) ignore it. `mono` has other
-    defaults, and `decker info --json` shows the result.
+    pack, `mono` and `tudo`. Other [bundled packs](#bundled-packs) ignore it. `mono`
+    and `tudo` have other defaults, and `decker info --json` shows the result.
 
     | Key        | Default | Purpose                                        |
     |------------|---------|------------------------------------------------|
     | `zoom`     | `true`  | Zooming into a slide                           |
     | `jingles`  | `true`  | Jingles that are played with a keyboard shortcut |
     | `quiz-wue` | `true`  | [Quizzes](#quizzes)                            |
-    | `quiz`     | `true`  | An old implementation. It is loaded, but not started, and has no effect |
+    | `quiz`     | `false` | Old quizzes: checkbox lists on slides with class `quiz`, with a poll in presenter mode. On in `tudo` |
     | `feedback` | `true`  | [Audience feedback](#audience-feedback)        |
     | `notes`    | `true`  | Speaker view                                   |
+    | `examiner` | `true`  | [Exam questions](#exam-questions) in decks. Off in `tudo` |
     | `chatty`   | `false` | Chat assistant, see [Chatty](#chatty)          |
     | `quizzer`  | `false` | [Live quizzes](#live-quizzes)                  |
+    | `live-captions` | `false` | [Live captions](#live-captions)           |
+    | `starwars` | `false` | Star Wars theme, with options below `starwars`, see `support/plugins/starwars/readme.txt` |
 
     The other plugins are always loaded, except for the highlight plugin, which
-    needs `highlightjs`, and [live captions](#live-captions), which need
-    `live-captions`.
+    needs `highlightjs`.
 
 `reveal-plugins`
 :   A list of additional Reveal.js plugins, each a map with the name of the plugin
@@ -3646,7 +3650,8 @@ Speech API, such as Chrome. Depending on the browser, the speech goes to a servi
 vendor, and Decker asks you to agree to that first.
 
 ``` yaml
-live-captions: true
+decker-plugins:
+  live-captions: true
 speech-recognition-language: en-US # default is the language of the browser
 caption-server: https://captions.example.com
 ```

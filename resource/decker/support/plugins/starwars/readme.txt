@@ -48,13 +48,15 @@ astronaut bunny are used.
 Installation
 ------------
 
-The plugin is part of the "tudo" resource pack, so nothing needs to be
-copied or registered. To enable it, add the following to decker.yaml:
+The plugin is part of Decker's base resources, so it is available in all
+resource packs that use Decker's deck-plugins.html (decker, mono and
+tudo), and nothing needs to be copied or registered. To enable it, add the following to
+decker.yaml:
 
-  starwars: true
+  decker-plugins:
+    starwars: true
 
-Parameters below "starwars" (see below) enable the plugin, too. Without
-either, the plugin is not loaded. Instead of decker.yaml, "starwars" can also
+Without it, the plugin is not loaded. Instead of decker.yaml, this can also
 go into the YAML header of a single deck, so that only this deck uses the
 theme.
 
@@ -81,7 +83,7 @@ Parameters
 ----------
 
 All parameters are optional. Set them in decker.yaml below the key
-"starwars" (instead of "starwars: true"); except for hyperspace, deathstar,
+"starwars" (in addition to "decker-plugins.starwars: true"); except for hyperspace, deathstar,
 astrobunny, camera-background and camera-tint, each value overrides the CSS variable
 --sw-<name> (see :root in starwars.css). The defaults are:
 
@@ -141,7 +143,7 @@ Files
   astrobunny.mov        the same, HEVC with alpha (for Safari)
   readme.txt            this file
 
-The generators of these files are in resource/tudo/starwars of the Decker
+The generators of these files are in resource/decker/starwars of the Decker
 repository (not part of the support files); the commands below are run
 there. They write into this folder.
 

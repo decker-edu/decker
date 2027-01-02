@@ -19,11 +19,12 @@
  *
  * Usage in decker.yaml (or in a deck's YAML header):
  *
- *   starwars: true   # without this (or options below), the plugin does nothing
+ *   decker-plugins:
+ *     starwars: true   # without this, the plugin is not loaded
  *
- *   # or, with options (enables the plugin, too); each value (except camera-*,
- *   # hyperspace, deathstar and astrobunny) overrides the CSS variable
- *   # --sw-<key> (see :root in starwars.css)
+ *   # optional; each value (except camera-*, hyperspace, deathstar and
+ *   # astrobunny) overrides the CSS variable --sw-<key> (see :root in
+ *   # starwars.css)
  *   starwars:
  *     travel-duration: 240s
  *     slide-opacity: 85%
@@ -55,13 +56,12 @@ import * as colorScheme from "../../js/color-scheme.js";
  */
 
 // the plugin only does something if the deck's meta data (decker.yaml or the
-// deck's YAML header) contains `starwars: true` or options below `starwars`
-const META = window.Decker?.meta?.starwars;
-const HAS_OPTIONS = typeof META === "object" && META !== null;
-const ENABLED = META === true || HAS_OPTIONS;
+// deck's YAML header) contains `decker-plugins.starwars: true`
+const ENABLED = window.Decker?.meta?.["decker-plugins"]?.starwars === true;
 
 // options below the key `starwars` in decker.yaml / the deck's YAML header
-const OPTIONS = HAS_OPTIONS ? META : {};
+const META = window.Decker?.meta?.starwars;
+const OPTIONS = typeof META === "object" && META !== null ? META : {};
 
 // options that are not CSS variables
 const CAMERA_BACKGROUND = OPTIONS["camera-background"] !== false;
@@ -690,7 +690,7 @@ const Plugin = {
   id: "starwars",
 
   init(deck) {
-    // not enabled by `starwars`: no stylesheet, no listeners
+    // not enabled by `decker-plugins.starwars`: no stylesheet, no listeners
     if (!ENABLED) return;
 
     // options from decker.yaml override the CSS variables

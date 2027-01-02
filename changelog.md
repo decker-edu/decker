@@ -11,6 +11,7 @@
     - In accessibility mode, formula speech is off by default, also when slides are opened with `?a11y`. Select a formula with **Tab** and press **s** to start speech output.
     - The CSS variable `--header-color` is now `--heading-color`. The old name still wins if a deck sets it.
     - Zooming into slide elements is triggered by triple-click (new default) or Alt-click (`zoom.trigger: tripleClick | altClick`). Double-click no longer zooms, since it blocked selecting words; decks configured with `doubleClick` fall back to triple-click with a warning in the browser console.
+    - Live captions are switched on with `decker-plugins.live-captions: true` instead of `live-captions: true`. The old key is ignored, except by the `nwburg` pack.
     - The `ui-anchors` plugin only offers `placeButton(button, position)`; `addTopLeftButton`, `addTopRightButton`, `addBottomLeftButton`, `addBottomCenterButton` and `addBottomRightButton` are gone. Plugins of resource packs that use them must switch to `placeButton`.
 
 - Math:
@@ -132,7 +133,10 @@
     - `--resource-base=URI` replaces the base resource pack, e.g. to test changes to it.
     - Dialogs for plugins and resource packs: `showInfoDialog`, `showQuestionDialog`, `showWarningDialog` and `showErrorDialog(title, content, options)`. `showInformation` and `showChoice` are deprecated; `showDialog` remains for the `alert` and `success` severities. New CSS variable `--color-question`.
     - mono: palette-based colors, Noto Sans and JetBrains Mono fonts, exam questions on pages, Chatty in the style of the slides.
-    - tudo: logos on the title page (German/English TU logo, logos can be links), styled dialogs, optional glass look for buttons, and a Star Wars theme (`starwars: true`).
+    - tudo: logos on the title page (German/English TU logo, logos can be links), styled dialogs, optional glass look for buttons. tudo decks use Decker's `deck-plugins.html`, so the `decker-plugins` switches work in tudo, too.
+    - `decker-plugins.quiz` starts the old quiz plugin (checkbox lists on slides with class `quiz`) and defaults to `false`; before, it was loaded but never started. tudo turns it on.
+    - `decker-plugins.examiner` switches the plugin for exam questions in decks (default `true`, `false` in tudo).
+    - Star Wars theme for decks (`decker-plugins.starwars: true`, options below `starwars`), in the packs that use Decker's plugin list (`decker`, `mono`, `tudo`).
 
 - Development server and build:
     - The development server shows a "compiling ..." banner during rebuilds (`compiling-banner: false` turns it off).

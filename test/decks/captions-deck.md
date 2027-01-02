@@ -1,7 +1,8 @@
 ---
 title: Live Captioning Test Deck
 
-live-captions: true
+decker-plugins:
+  live-captions: true
 
 caption-server: https://decker.cs.tu-dortmund.de/captions
 speech-recognition-language: de-DE
@@ -20,12 +21,13 @@ speech-recognition-language: de-DE
 # Deck Configuration
 
 ```
-live-captions: true
+decker-plugins:
+  live-captions: true
 caption-server: https://decker.cs.tu-dortmund.de/captions
 speech-recognition-language: de-DE
 ```
 
-- `live-captions: true` : Enable the feature in the default template.
+- `decker-plugins.live-captions: true` : Enable the feature.
 - `caption-server` : An address to a running live-captioning sync service.
 - `speech-recognition-language` : If not supplied, the WebSpeechAPI uses your browser's default language. If supplied it takes a BCP 47 language tag.
 
