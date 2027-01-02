@@ -74,6 +74,6 @@ codejar:
 highlight:
 	@echo "Update highlight css"
 	@mkdir -p $(support)/highlight
-	@rsync -r highlight/* $(support)/highlight
+	@rsync -r --delete highlight/ $(support)/highlight/
 
 .PHONY: upgrade clean prepare fontawesome reveal.js highlight.js mathjax videojs purify marked chartjs codapi-js codejar highlight

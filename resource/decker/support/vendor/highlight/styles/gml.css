@@ -15,18 +15,29 @@ GML Theme - Meseta <meseta@gmail.com>
   background: #222222;
   color: #C0C0C0
 }
-.hljs-keyword {
+.hljs-keyword,
+.hljs-type,
+.hljs-meta {
   color: #FFB871;
   font-weight: bold
 }
-.hljs-built_in {
+.hljs-title.function_ {
   color: #FFB871
 }
-.hljs-literal {
+.hljs-literal,
+.hljs-number,
+.hljs-char.escape_,
+.hljs-doctag,
+.hljs-variable.constant_ {
   color: #FF8080
 }
-.hljs-symbol {
+.hljs-variable.language_ {
   color: #58E55A
+}
+.hljs-property,
+.hljs-variable,
+.hljs-params {
+  color: #b2b1ff
 }
 .hljs-comment {
   color: #5B995B
@@ -34,33 +45,23 @@ GML Theme - Meseta <meseta@gmail.com>
 .hljs-string {
   color: #FFFF00
 }
-.hljs-number {
-  color: #FF8080
-}
 .hljs-attribute,
 .hljs-selector-tag,
-.hljs-doctag,
 .hljs-name,
 .hljs-bullet,
 .hljs-code,
 .hljs-addition,
 .hljs-regexp,
-.hljs-variable,
 .hljs-template-variable,
 .hljs-link,
 .hljs-selector-attr,
 .hljs-selector-pseudo,
-.hljs-type,
 .hljs-selector-id,
 .hljs-selector-class,
 .hljs-quote,
 .hljs-template-tag,
 .hljs-deletion,
-.hljs-title,
 .hljs-section,
-.hljs-function,
-.hljs-meta .hljs-keyword,
-.hljs-meta,
 .hljs-subst {
   color: #C0C0C0
 }

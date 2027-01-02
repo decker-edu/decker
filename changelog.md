@@ -47,6 +47,7 @@
 - Live code:
     - The new `result` attribute places the result of a live code block without growing the slide: `split`, `flip`, `overlay`, `float`, `reserve` (with `result-height`) or `below` (the old behavior). The default `auto` splits code boxes of six or more lines and flips smaller ones.
     - Fixed line breaks in results.
+    - Upgrade highlight.js to 11.13.0. All 194 languages of the stock release are available (before: 58).
 
 - Sage cells:
     - Sage cells (`.sageCell`) are compiled by Decker instead of a plugin of the `mario` and `tudo` packs, so they work with all resource packs, on pages and in handout mode.
