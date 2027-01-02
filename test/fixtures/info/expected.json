@@ -17,12 +17,15 @@
     "csl": null,
     "deckerPlugins": {
       "chatty": false,
+      "examiner": true,
       "feedback": true,
       "jingles": true,
+      "live-captions": false,
       "notes": true,
-      "quiz": true,
+      "quiz": false,
       "quiz-wue": true,
       "quizzer": false,
+      "starwars": false,
       "zoom": true
     },
     "excludeDirectories": [

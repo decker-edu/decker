@@ -487,13 +487,17 @@ agentGuideTests = describe "Agent guide" $ do
         html <- T.readFile (dir </> "public/a-deck.html")
         html `shouldNotSatisfy` T.isInfixOf "#171f27"
 
-    it "switches plugins with mono, but not with packs that have own templates" $ do
+    it "switches plugins with mono and tudo, but not with packs that have own plugin lists" $ do
       mono <- plugins "resource-pack: exe:mono\n"
       mono `shouldNotSatisfy` T.isInfixOf "import quizWuePlugin"
       monoQuiz <- plugins "resource-pack: exe:mono\ndecker-plugins:\n  quiz-wue: true\n"
       monoQuiz `shouldSatisfy` T.isInfixOf "import quizWuePlugin"
-      tudo <- plugins "resource-pack: exe:tudo\ndecker-plugins:\n  quiz-wue: false\n"
-      tudo `shouldSatisfy` T.isInfixOf "quizWuePlugin"
+      tudo <- plugins "resource-pack: exe:tudo\n"
+      tudo `shouldSatisfy` T.isInfixOf "import quizWuePlugin"
+      tudoQuiz <- plugins "resource-pack: exe:tudo\ndecker-plugins:\n  quiz-wue: false\n"
+      tudoQuiz `shouldNotSatisfy` T.isInfixOf "import quizWuePlugin"
+      mario <- plugins "resource-pack: exe:mario\ndecker-plugins:\n  quiz-wue: false\n"
+      mario `shouldSatisfy` T.isInfixOf "import quizWuePlugin"
 
   it "fails on an unknown topic" $
     withProject [] $ \dir -> do
