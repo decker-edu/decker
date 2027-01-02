@@ -65,8 +65,10 @@ $body$
 
   <script src="$decker-support-dir$/vendor/videojs/video.min.js"></script>
   <script src="$decker-support-dir$/vendor/chartjs/chart.umd.js"></script>
-  <script src="$decker-support-dir$/plugins/quizzer/wordcloud2.js"></script>
-  <script src="$decker-support-dir$/plugins/quizzer/d3-sankey.min.js"></script>
+$if(decker-plugins.quizzer)$
+  <script src="$decker-support-dir$/vendor/wordcloud2.js"></script>
+  <script src="$decker-support-dir$/vendor/d3-sankey.min.js"></script>
+$endif$
   <script type="module" src="$decker-support-dir$/components/custom-dialog.js"></script>
   <script type="module" src="./$decker-support-dir$/js/color-scheme.js"></script>
 

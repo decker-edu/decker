@@ -10,7 +10,7 @@ import {
 import localization from "./localization.js";
 
 // shoot confetti from center of element
-import "./confetti.min.js";
+import "../../vendor/confetti.min.js";
 function showConfetti(elem, count) {
   const rect = elem.getBoundingClientRect();
   const x = rect.x + rect.width / 2;

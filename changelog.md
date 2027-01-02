@@ -44,6 +44,7 @@
     - Fixed quiz answers being marked wrong after reloading a published deck in Firefox.
     - Fixed audio settings of the quizzer.
     - Upgrade the socket.io client of the quizzer to 4.8.4.
+    - Decks load the word cloud and Sankey libraries of the quizzer only when `decker-plugins.quizzer` is on.
 
 - Live code:
     - The new `result` attribute places the result of a live code block without growing the slide: `split`, `flip`, `overlay`, `float`, `reserve` (with `result-height`) or `below` (the old behavior). The default `auto` splits code boxes of six or more lines and flips smaller ones.
