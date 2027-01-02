@@ -62,6 +62,9 @@
 - GeoGebra:
     - Upgrade the bundled GeoGebra apps to 5.4.940. Only the build that Decker uses is shipped, so the support files are about 50 MB smaller.
 
+- Icons:
+    - Upgrade Font Awesome to 7.3.1.
+
 - 3D models:
     - Upgrade model-viewer (for `.glb` and `.gltf` files) to 4.4.0, with three.js r183.
 
