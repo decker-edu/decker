@@ -61,6 +61,9 @@
 - GeoGebra:
     - Upgrade the bundled GeoGebra apps to 5.4.940. Only the build that Decker uses is shipped, so the support files are about 50 MB smaller.
 
+- 3D models:
+    - Upgrade model-viewer (for `.glb` and `.gltf` files) to 4.4.0, with three.js r183.
+
 - Slides and pages:
     - Layout areas (e.g. `{.left}`) declared more than once on a slide are now concatenated instead of only the first being used.
     - Speaker notes headers (`## Title {.notes}`) are now also recognized after a `. . .` pause and inside fenced divs, and a notes section ends at the next pause.
