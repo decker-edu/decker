@@ -11,6 +11,7 @@
     - In accessibility mode, formula speech is off by default, also when slides are opened with `?a11y`. Select a formula with **Tab** and press **s** to start speech output.
     - The CSS variable `--header-color` is now `--heading-color`. The old name still wins if a deck sets it.
     - Zooming into slide elements is triggered by triple-click (new default) or Alt-click (`zoom.trigger: tripleClick | altClick`). Double-click no longer zooms, since it blocked selecting words; decks configured with `doubleClick` fall back to triple-click with a warning in the browser console.
+    - The `ui-anchors` plugin only offers `placeButton(button, position)`; `addTopLeftButton`, `addTopRightButton`, `addBottomLeftButton`, `addBottomCenterButton` and `addBottomRightButton` are gone. Plugins of resource packs that use them must switch to `placeButton`.
 
 - Math:
     - Upgrade to MathJax 4.1.3.
@@ -78,6 +79,15 @@
     - Zoom: **Esc** zooms out, and so does resizing the window. Clicks in text fields, buttons, editable code and on the active whiteboard never zoom.
     - Search: the input is searched as a phrase, also with umlauts and special characters (`größe`, `c++`), and no longer in speaker notes or hidden screen-reader text. **Ctrl/Cmd+F** always opens the search, **Enter** after reopening or pasting searches again. The search runs while typing, starts at the current slide, steps through single matches (also inside fragments, which are then shown) and highlights the current one.
     - Whiteboard: while zoomed in, laser strokes, the eraser lasso and the lightsaber follow the pointer instead of appearing far off.
+    - Jingles: switching between jingles no longer leaves a frozen frame of the previous one, pressing the same shortcut again or **Esc** stops a jingle, up to 9 jingles (**Ctrl+Shift+Alt+1** to **9**), `vol: 0` mutes a jingle, and a missing video file is reported clearly.
+
+- Charts:
+    - Upgrade to Chart.js 4.6.5.
+    - Charts appear in PDF exports (they had size 0 before).
+    - `&`, `<` and `>` in labels are shown as written instead of as entities.
+    - Title, stacking and log scale are merged into the chart options instead of replacing the plugins and scales of a JSON configuration. Log scale works on the value axis, also for horizontal bars.
+    - Percentage widths are applied once (`70%` no longer became `49%`).
+    - Empty CSV cells become gaps, dataset labels are trimmed and CRLF line endings are accepted. `data-chart-src` reports HTTP errors, JSON errors name the chart's slide.
 
 - Feedback:
     - The feedback panel is a native modal dialog: the page behind it is inert, **Esc** closes it and focus returns to where it was.
@@ -96,6 +106,9 @@
     - Links to decks and pages point to their PDF versions; `publish.base-url` sets the URL they resolve against.
     - Backgrounds cover the whole page; editor links and live-code buttons are hidden; vertical stacks print correctly.
     - Chrome and the server are started per export on free ports.
+    - Scaled slides no longer lose parts of their content (text, chart canvases) in the PDF, and slides that end just below the page no longer get a second, blank page.
+    - PDFs are always exported in light mode, also when the system uses dark mode.
+    - Decks in subfolders get the right PDF title; footers and video poster frames are placed reliably.
 
 - Publishing:
     - `decker publish [KIND ...]` additionally builds and publishes the given kinds of targets (`pdf`, `page-pdf`, `handouts`). `publish.include` sets them in `decker.yaml`.
@@ -124,6 +137,8 @@
 - Development server and build:
     - The development server shows a "compiling ..." banner during rebuilds (`compiling-banner: false` turns it off).
     - The index is no longer rebuilt on every source change, only when a title, date, author, etc. actually changes.
+    - Index page: fixed deck links outside the icon grid stopping the page setup. Only decks of the project get mode links, progress and keyboard navigation; progress updates when another tab changes it.
+    - Live reload also works on `127.0.0.1` and `[::1]`. Decks whose meta data cannot be loaded report it in the browser console and still start.
     - Content problems that do not fail the build (e.g. unknown citations) are reported as diagnostics; `--strict` (or `strict: true`) makes them fail the build.
     - `decker info --json` prints project facts, `decker agent-guide [TOPIC]` prints a guide for coding agents.
 
