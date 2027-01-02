@@ -65,6 +65,7 @@
     - Videos with a start time (`start=`) no longer jump back to it when resumed after a pause; start times may have fractions or minutes (`1.5`, `1:30`).
     - Links to slides of the same deck (`#id`) open in the same tab instead of a new one.
     - "Continue on slide …?": **Space** no longer skips a slide, **Esc** closes the dialog, and it also closes when scrolling to another slide in handout mode.
+    - Handout mode: **H,H,H** leaves it again, **Space**/**Shift+Space** scroll by a page, and embedded content (iframes, videos) is only unloaded when it is more than half a screen away, so small scrolls no longer reset it. The current slide (URL, menu, progress, slide shown when leaving handout mode) follows scrolling instead of lagging one slide behind.
     - `date: today` shows the local date instead of the UTC date.
     - The image comparison slider follows the pointer also over captions and on scaled slides.
     - Decks work with browser storage blocked; the last slide and progress are then not kept.

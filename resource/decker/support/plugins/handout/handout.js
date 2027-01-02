@@ -80,6 +80,17 @@ if (Decker.uiLanguage() === "de") {
   localization.comment_header = "Fragen und Kommentare";
 }
 
+/* H,H,H toggles handout mode: bound in Reveal, and in handout mode (where
+Reveal's keyboard is off) in onWindowKeydown */
+const toggleByKey = Decker.tripleClick(() => {
+  toggleHandoutMode();
+  Decker.flashMessage(
+    handoutSlideMode
+      ? localization.handout_mode_on
+      : localization.handout_mode_off,
+  );
+});
+
 /* clicking on a slide will set it to the current slide */
 handoutSlides.addEventListener(
   "click",
@@ -535,12 +546,14 @@ function createVisibleSlideIntersectionObserver(slideElementList) {
 
 /**
  * Create an intersection observer that observes all video, audio and iframe
- * elements to only load their src if they are close to being visible.
+ * elements to only load their src if they are close to being visible. They are
+ * unloaded when they are more than half a screen away, so that scrolling a bit
+ * does not reset them (e.g. the results of a Sage cell).
  */
 function createSRCIntersectionObserver() {
   const observerOptions = {
     root: document.body,
-    rootMargin: "10%",
+    rootMargin: "50%",
     threshold: [0],
   };
 
@@ -628,6 +641,9 @@ function scaling() {
  * Do not use smooth scrolling, since it messes with intersection observers
  */
 function onWindowKeydown(event) {
+  // a key that was already handled, e.g. the H that switched handout mode on
+  if (event.defaultPrevented) return;
+
   // do not interfere with typing in text fields
   const target = event.target;
   if (
@@ -669,6 +685,25 @@ function onWindowKeydown(event) {
       event.preventDefault();
       break;
 
+    // the page itself does not scroll, the viewport does
+    case " ":
+      // Space on a button or link activates it
+      if (target instanceof Element && target.closest("button, a, [role=button]"))
+        break;
+      viewport.scrollBy({
+        left: 0,
+        top: event.shiftKey ? -pageHeight : pageHeight,
+        behavior: "smooth",
+      });
+      event.preventDefault();
+      break;
+
+    // Reveal's keyboard is off, so H,H,H is handled here to leave handout mode
+    case "h":
+    case "H":
+      if (!event.ctrlKey && !event.metaKey && !event.altKey) toggleByKey();
+      break;
+
     case "Home": {
       const first = handoutSlides.firstElementChild;
       if (first) {
@@ -693,20 +728,42 @@ function onWindowKeydown(event) {
 }
 
 /**
- * Add resize event listener to window
+ * Update the current slide while scrolling, at most once per frame. The
+ * intersection observer only reports slides entering or leaving the view,
+ * which is not enough to follow the slide in the center.
+ */
+let scrollFrame = undefined;
+function onViewportScroll() {
+  if (scrollFrame) return;
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = undefined;
+    updateCurrentSlide();
+  });
+}
+
+/**
+ * Add resize, key and scroll event listeners
  */
 function attachWindowEventListeners() {
   window.addEventListener("resize", onWindowResize);
   window.addEventListener("keydown", onWindowKeydown);
+  document
+    .querySelector(".reveal-viewport")
+    ?.addEventListener("scroll", onViewportScroll, { passive: true });
   window.dispatchEvent(new Event("resize"));
 }
 
 /**
- * Remove resize event listener from window
+ * Remove resize, key and scroll event listeners
  */
 function detachWindowEventListeners() {
   window.removeEventListener("resize", onWindowResize);
   window.removeEventListener("keydown", onWindowKeydown);
+  document
+    .querySelector(".reveal-viewport")
+    ?.removeEventListener("scroll", onViewportScroll);
+  if (scrollFrame) cancelAnimationFrame(scrollFrame);
+  scrollFrame = undefined;
 }
 
 /**
@@ -810,14 +867,7 @@ const Plugin = {
         key: "H",
         description: "Toggle Handout Mode (Triple Click)",
       },
-      Decker.tripleClick(() => {
-        toggleHandoutMode();
-        Decker.flashMessage(
-          handoutSlideMode
-            ? localization.handout_mode_on
-            : localization.handout_mode_off,
-        );
-      }),
+      toggleByKey,
     );
     if (a11y || handout) {
       Reveal.addEventListener("ready", () => {
