@@ -43,6 +43,7 @@
     - Quizzer: balanced grid of choice buttons with letter tabs, tinted answer colors, and solution popovers anchored at the quiz element. Assignment quizzes show their categories as drop zones; free-text answers show the reason of the entered answer.
     - Fixed quiz answers being marked wrong after reloading a published deck in Firefox.
     - Fixed audio settings of the quizzer.
+    - Upgrade the socket.io client of the quizzer to 4.8.4.
 
 - Live code:
     - The new `result` attribute places the result of a live code block without growing the slide: `split`, `flip`, `overlay`, `float`, `reserve` (with `result-height`) or `below` (the old behavior). The default `auto` splits code boxes of six or more lines and flips smaller ones.

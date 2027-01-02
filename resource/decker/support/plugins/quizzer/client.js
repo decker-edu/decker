@@ -1,4 +1,4 @@
-import { io } from "./libraries/socket.io/socket.io.esm.min.js";
+import { io } from "../../vendor/socket.io/socket.io.esm.min.js";
 
 export default class Client {
   events = ["error", "ready", "result", "participants", "state", "pong"];
